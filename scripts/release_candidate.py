@@ -1,4 +1,4 @@
-"""Record and verify the three native installer sets for a single release."""
+"""Record and verify the installer sets for a single release (Nuguna ships Windows only)."""
 import argparse
 import base64
 import hashlib
@@ -8,10 +8,7 @@ from urllib.parse import unquote
 
 MANIFEST = "candidate.json"
 ASSETS = {
-    "Windows": ["EasyRead-Setup-{v}.exe", "EasyRead-Setup-{v}.exe.blockmap", "latest.yml"],
-    "macOS": ["EasyRead-{v}-arm64.dmg", "EasyRead-{v}-arm64.dmg.blockmap",
-              "EasyRead-{v}-arm64-mac.zip", "EasyRead-{v}-arm64-mac.zip.blockmap", "latest-mac.yml"],
-    "Linux": ["EasyRead-{v}.AppImage", "latest-linux.yml"],
+    "Windows": ["Nuguna-Setup-{v}.exe", "Nuguna-Setup-{v}.exe.blockmap", "latest.yml"],
 }
 
 
@@ -72,7 +69,7 @@ def main():
         (args.folder / MANIFEST).write_text(json.dumps(data, indent=2), encoding="utf-8")
     else:
         for platform in ASSETS:
-            verify(args.folder / ("easyread-" + platform), platform, args.sha, args.version)
+            verify(args.folder / ("nuguna-" + platform), platform, args.sha, args.version)
 
 
 if __name__ == "__main__":

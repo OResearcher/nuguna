@@ -19,13 +19,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
+        include:  # Nuguna ships the Windows installer only
           - name: Windows
             os: windows-latest
-          - name: macOS
-            os: macos-latest
-          - name: Linux
-            os: ubuntu-22.04  # 用老系统打包：24.04 上打的 libpython 要新 glibc，22.04 及更老的机器打不开（AppImage 目录测试就挂在这）
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -71,7 +67,7 @@ jobs:
       - name: Upload installer artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: easyread-${{ matrix.name }}
+          name: nuguna-${{ matrix.name }}
           # 只要安装包本身；dist/electron 里还有解包后的程序目录（Mac 的 .app 里有上百个文件）
           path: |
             dist/electron/candidate.json
@@ -111,7 +107,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           path: release-assets
-          pattern: easyread-*
+          pattern: nuguna-*
           run-id: ${{ inputs.candidate_run }}
           github-token: ${{ github.token }}
       - name: Verify package and updater digests
@@ -123,7 +119,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           files=()
-          for asset in release-assets/easyread-*/*; do
+          for asset in release-assets/nuguna-*/*; do
             [[ "${asset##*/}" == candidate.json ]] || files+=("$asset")
           done
           gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
