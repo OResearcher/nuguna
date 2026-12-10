@@ -176,6 +176,7 @@
     if (act === "drawer") PR.toggleDrawer();
     if (act === "dock") PR.toggleDock();
     if (act === "notes") PR.toggleNotesPanel();
+    if (act === "chat") PR.toggleChat();
     if (act === "settings") { PR.renderSettings(); PR.$("#settings").classList.toggle("open"); }
   });
   document.addEventListener("mousedown", (e) => {
