@@ -4,7 +4,7 @@ from __future__ import annotations
 from urllib.parse import urlsplit
 
 from ..chat import answer_styles, chat_models
-from ..app import config
+from ..app import config, prefs
 from ..app.api_keys import resolve, saved_keys
 from ..engines import engines, openai_api
 from ..translate import langs, instructions, prompt_style
@@ -116,6 +116,18 @@ def list_models(body: dict) -> dict:
         return {"ok": False, "message": str(e)[:300]}
 
 
+def reset_settings(body: dict) -> dict:
+    """设置页“恢复默认”：translation 只还原翻译设置，all 再清掉界面偏好。模型、Key、文献库位置和语言不动。"""
+    scope = body.get("scope")
+    if scope not in ("translation", "all"):
+        raise ValueError("scope must be 'translation' or 'all'")
+    cfg = config.reset(config.RESET_ALL if scope == "all" else config.RESET_TRANSLATION)
+    out = {"config": config.public(cfg)}
+    if scope == "all":
+        out["prefs"] = prefs.reset()
+    return out
+
+
 POST = {"/api/config": save_config, "/api/chat/models": save_chat_models,
-        "/api/chat/templates": save_answer_template,
+        "/api/chat/templates": save_answer_template, "/api/settings/reset": reset_settings,
         "/api/config/test": test_engine, "/api/models/list": list_models}

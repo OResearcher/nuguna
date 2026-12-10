@@ -101,6 +101,26 @@ def save(patch: dict) -> dict:
         return load()
 
 
+# 设置页“恢复默认”还原的项。模型、API Key、文献库位置、界面语言和译文语言不在里面：
+# 还原了要重新填 Key，换回默认文献库会像论文丢了，默认译文语言是中文，对其他语言的读者不对
+RESET_TRANSLATION = ("batch_pages", "concurrency", "paper_concurrency", "page_cap", "translate_figure_text",
+                     "translation_instructions", "translation_prompt")
+RESET_ALL = RESET_TRANSLATION + ("auto_translate", "check_updates")
+
+
+def reset(keys) -> dict:
+    """把这些项从 config.json 里拿掉，读的时候就用 DEFAULTS。"""
+    with write_lock:
+        raw = _saved()
+        for key in keys:
+            raw.pop(key, None)
+        if "translate_figure_text" in keys and isinstance(raw.get("figure_images"), dict):
+            # “图中文字的输出形式”由这两项一起决定；译图的接口地址、模型和 Key 留着
+            raw["figure_images"]["enabled"] = DEFAULTS["figure_images"]["enabled"]
+        write_json_atomic(CONFIG_PATH, raw)
+        return load()
+
+
 def with_key(o: dict, section: str = "openai") -> dict:
     """页面提交的 API 设置 → 要存的样子。按配置区和服务地址分别保存 Key，换来换去不用重填；
     页面发回来的打码 Key 或空 Key 表示不改。"""

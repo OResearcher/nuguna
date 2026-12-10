@@ -30,7 +30,8 @@
         }).join("") + "</div>" +
         '<h4 class="set-h">' + PR.t("我的分类") + '</h4><div class="sb-list">' +
         (cats.map((c) => row({ name: c, label: PR.catTree.label(c), sub: PR.t("{n} 篇", { n: count((x) => L.inCat(x, c)) }), pinKey: "c:" + c, hideKey: "c:" + c, custom: true, renaming: s.libRename === c })).join("") || '<p class="hint">' + PR.t("还没有自建分类。") + "</p>") +
-        '</div><div class="cm-form-acts" style="margin-top:10px"><input class="input" id="libNewInput" placeholder="' + PR.t("新分类名称") + '" maxlength="' + PR.catTree.MAX_NAME + '" style="max-width:280px"><button class="btn sm line" data-lib="add">' + PR.icon("plus", "sm") + PR.t("新建分类") + "</button></div>";
+        '</div><div class="cm-form-acts" style="margin-top:10px"><input class="input" id="libNewInput" placeholder="' + PR.t("新分类名称") + '" maxlength="' + PR.catTree.MAX_NAME + '" style="max-width:280px"><button class="btn sm line" data-lib="add">' + PR.icon("plus", "sm") + PR.t("新建分类") + "</button></div>" +
+        '<div class="keys-foot set-reset"><button class="btn sm" data-lib="reset">' + PR.t("恢复本页默认") + "</button></div>";
     },
     async click(e, s) {
       const b = e.target.closest("[data-lib]");
@@ -46,6 +47,11 @@
         s.libRename = null;
       }
       if (act === "del") await L.deleteCat(c, b);
+      if (act === "reset") {  // 这页改了就生效，所以先问；只还原显示和置顶，分类本身和里面的论文不动
+        if (!(await PR.confirm({ title: PR.t("恢复侧栏默认显示？"), body: PR.t("所有分类都会显示在侧栏，置顶全部取消。分类本身和其中的论文不变。"), ok: PR.t("恢复默认") }))) return false;
+        L.side.hidden = []; L.side.pinned = [];
+        L.saveSide(); L.render();
+      }
       return true;
     },
     change(e) {

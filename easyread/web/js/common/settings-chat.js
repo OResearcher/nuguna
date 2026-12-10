@@ -257,6 +257,14 @@
     },
     async click(e, s) {
       if (e.target.closest('[data-edit-translation-prompt]')) { PR.editTranslationPrompt(); return false; }
+      if (e.target.closest("[data-translation-reset]")) {  // 这页改了就存，所以先问；模型和 Key 不动
+        if (!(await PR.confirm({ title: PR.t("恢复默认翻译设置？"), ok: PR.t("恢复默认"),
+          body: PR.t("每批页数、并行数、整篇翻译确认阈值、图中文字的输出形式和翻译提示词都会恢复默认并立即保存。已添加的模型和 API Key 不变。") }))) return false;
+        try { await PR.resetSettings("translation"); } catch (err) { PR.toast(PR.t("恢复失败：{msg}", { msg: PR.esc(err.message) })); return false; }
+        PR.toast(PR.t("已恢复默认翻译设置"));
+        PR.emit("settings-saved", s);
+        return true;
+      }
       if (e.target.closest("#testBtn")) {
         readTranslation(s);
         const res = PR.$("#testRes");

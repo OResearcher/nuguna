@@ -21,6 +21,7 @@
         imageField('base_url', PR.t("译图接口地址"), 'https://api.openai.com/v1') +
         imageField('model', PR.t("图片编辑模型"), PR.t("输入模型 ID")) +
         imageField('api_key', 'API Key', PR.t("留空保留已存密钥"), 'password') + '</div>' : '') +
-      '<div class="translation-prompt-row"><span>' + PR.t("翻译提示词") + '</span><button class="btn sm line" data-edit-translation-prompt>' + PR.t("编辑提示词") + '</button></div>';
+      '<div class="translation-prompt-row"><span>' + PR.t("翻译提示词") + '</span><button class="btn sm line" data-edit-translation-prompt>' + PR.t("编辑提示词") + '</button></div>' +
+      '<div class="keys-foot set-reset"><button class="btn sm" data-translation-reset>' + PR.t("恢复默认翻译设置") + '</button></div>';
   };
 })(window.PR);

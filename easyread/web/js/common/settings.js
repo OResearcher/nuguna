@@ -66,7 +66,8 @@
       return '<div class="actions set-foot"><button class="btn" data-cm="cancel">' + (adding ? PR.t("取消") : PR.t("完成")) +
         '</button>' + (adding ? '<button class="btn accent" data-cm="ok">' + PR.t("添加模型") + '</button>' : "") + '</div>';
     }
-    return '<div class="actions set-foot"><button class="linkish" id="showLog">' + PR.t("运行日志") + '</button><span class="grow"></span><button class="btn" id="setCancel">' + (st.tab === "chat" ? PR.t("关闭") : PR.t("取消")) + '</button>' + (st.tab === "chat" ? "" : '<button class="btn primary" id="setSave">' + PR.t("保存") + "</button>") + "</div>";
+    return '<div class="actions set-foot"><button class="linkish" id="showLog">' + PR.t("运行日志") + '</button>' +
+      (location.protocol === "file:" ? "" : '<button class="linkish" id="setResetAll">' + PR.t("恢复所有设置") + "</button>") + '<span class="grow"></span><button class="btn" id="setCancel">' + (st.tab === "chat" ? PR.t("关闭") : PR.t("取消")) + '</button>' + (st.tab === "chat" ? "" : '<button class="btn primary" id="setSave">' + PR.t("保存") + "</button>") + "</div>";
   }
 
   function saveStatusHtml() {
@@ -129,6 +130,28 @@
     PR.emit("settings-saved", st);
   }
 
+  /* 恢复默认：后端还原（范围见 settings_api.reset_settings；模型、API Key、文献库位置和语言都不动）。
+     先等自动保存发完，免得旧值随后又写回去 */
+  PR.resetSettings = async function (scope) {
+    await modelSaveQueue;
+    const r = await PR.api("/api/settings/reset", { method: "POST", body: { scope } });
+    st.cfg = r.config;
+    return r;
+  };
+  /* 本机缓存的偏好，真正的值在 prefs.json 和 config.json。看过的提示、导出位置这类不是设置，留着 */
+  const PREF_CACHE = ["easyread-prefs", "easyread-ui", "easyread-keys", "easyread-lib-side", "easyread-dock-left", "easyread-auto-translate",
+    "easyread-sort", "easyread-side-w", "easyread-note-split", "easyread-note-layout", "easyread-note-zoom",
+    "easyread-cite-style", "easyread-cite-order", "easyread-export", "easyread-import"];
+  async function resetAll() {
+    if (!(await PR.confirm({ title: PR.t("恢复所有设置？"), ok: PR.t("恢复默认"), danger: true,
+      body: PR.t("排版、主题、阅读工具、快捷键、侧栏显示和翻译设置都会恢复默认。已添加的模型和 API Key、文献库位置、界面语言和译文语言保持不变，论文和笔记也不受影响。") }))) return;
+    if (PR.flushPrefs) await PR.flushPrefs();  // 还在排队的偏好先发掉，不然刷新页面时会把旧值写回去
+    await PR.resetSettings("all");
+    PREF_CACHE.forEach((k) => PR.ls.del(k));
+    try { Object.keys(localStorage).filter((k) => k.startsWith("easyread-web-layout-")).forEach((k) => PR.ls.del(k)); } catch (e) { /* 读不到就算了 */ }
+    location.reload();
+  }
+
   PR.showText = function (title, text) {
     const d = PR.$("#textDlg");
     d.querySelector(".dialog").innerHTML = "<h2>" + PR.esc(title) + '</h2><pre class="logview">' + PR.esc(text || PR.t("（还没有记录）")) + '</pre><div class="actions"><button class="btn" data-close>' + PR.t("关闭") + "</button></div>";
@@ -149,6 +172,7 @@
     if (tb) { sync(); st.tab = tb.dataset.setTab; st.recording = null; st.editing = null; render(); return; }
     if (e.target.closest("#showLog")) { const r = await PR.api("/api/log"); PR.showText(PR.t("运行日志"), r.text + "\n\n" + PR.t("（完整日志：{path}）", { path: r.path })); return; }
     if (e.target.closest("#setSave")) { try { await save(); } catch (err) { PR.toast(PR.t("保存失败：{msg}", { msg: PR.esc(err.message) })); } return; }
+    if (e.target.closest("#setResetAll")) { try { await resetAll(); } catch (err) { PR.toast(PR.t("恢复失败：{msg}", { msg: PR.esc(err.message) })); } return; }
     const t = PR.settingsTabs[st.tab];
     if (t && t.click && (await t.click(e, st, dlg()))) render();
   });

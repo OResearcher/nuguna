@@ -19,6 +19,26 @@ def load() -> dict:
     return read_json(path(), {}) or {}
 
 
+# “恢复所有设置”清掉的偏好：排版、主题、阅读工具、快捷键和导入选项；
+# 侧栏只清显示方式（隐藏、置顶、展开），自建分类留着；界面语言留着
+RESET_SECTIONS = ("reader", "keys", "import")
+RESET_KEYS = {"ui": ("features", "keys_on"), "library": ("hidden", "pinned", "collapsed", "expanded")}
+
+
+def reset() -> dict:
+    data = load()
+    for section in RESET_SECTIONS:
+        data.pop(section, None)
+    for section, keys in RESET_KEYS.items():
+        kept = {k: v for k, v in (data.get(section) or {}).items() if k not in keys}
+        if kept:
+            data[section] = kept
+        else:
+            data.pop(section, None)
+    write_json_atomic(path(), data)
+    return data
+
+
 def save(patch: dict) -> dict:
     data = load()
     for k, v in (patch or {}).items():

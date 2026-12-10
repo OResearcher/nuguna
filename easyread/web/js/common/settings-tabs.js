@@ -32,9 +32,17 @@
         (location.protocol === "file:" ? "" : '<label class="field"><span>' + PR.t("界面语言") + '</span><select class="input" id="langSel">' +
           PR.opt([["auto", PR.t("跟随系统")], ["zh", PR.t("简体中文")], ["zh-Hant", PR.t("繁体中文")], ["en", PR.t("英文")], ["ko", PR.t("韩文")]], s.lang || PR.langChoice) + "</select></label>") +
         (location.protocol === "file:" ? "" : '<label class="field"><span>' + PR.t("默认译文语言") + '</span><select class="input" id="targetSel">' +
-          PR.opt(PR.TARGETS, s.target || PR.target) + "</select></label>") + "</div>";
+          PR.opt(PR.TARGETS, s.target || PR.target) + "</select></label>") + "</div>" +
+        '<div class="keys-foot set-reset"><button class="btn sm" data-tab-reset>' + PR.t("恢复本页默认") + "</button></div>";
     },
     click(e, s) {
+      if (e.target.closest("[data-tab-reset]")) {  // 整页回默认，界面语言和译文语言不动；和别的改动一样，点“保存”才生效
+        s.type = Object.assign({}, PR.TYPE_DEFAULTS, { mode: "zh", lead: "translation", biOrder: "translation", dockSide: "right" });
+        s.ui.features = Object.fromEntries(PR.FEATURES.map(([id, , on]) => [id, on]));
+        s.theme = "auto"; PR.applyTheme(s.theme);
+        PR.toast(PR.t("已恢复默认，点“保存”后生效"));
+        return true;
+      }
       if (!e.target.closest("[data-type-reset]")) return false;
       s.type = Object.assign({}, s.type, PR.TYPE_DEFAULTS);  // 只重置排版，显示方式保留
       return true;
@@ -65,13 +73,13 @@
         h += "<span>" + label + (off ? ' <small class="hint">' + PR.t("（功能已关）") + "</small>" : "") + '</span><button class="kcap' + (s.recording === id ? " rec" : k ? "" : " off") + '" data-krec="' + id + '">' +
           (s.recording === id ? PR.t("请按键") : k ? PR.esc(PR.keyName(k)) : PR.t("未设置")) + '</button><button class="kx" data-koff="' + id + '" title="' + PR.t("不用这个快捷键") + '">' + PR.t("清除") + "</button>";
       }
-      return h + '</div><div class="keys-foot"><span class="hint">' + PR.t("选中文字后 1–4 四色划线、N 笔记、Q 提问，跟着总开关。") + '</span><button class="btn sm" data-kreset>' + PR.t("恢复默认键位") + "</button></div>";
+      return h + '</div><div class="keys-foot"><span class="hint">' + PR.t("选中文字后 1–4 四色划线、N 笔记、Q 提问，跟着总开关。") + '</span><button class="btn sm" data-kreset>' + PR.t("恢复本页默认") + "</button></div>";
     },
     click(e, s) {
       const r = e.target.closest("[data-krec]"), off = e.target.closest("[data-koff]");
       if (r) { s.recording = s.recording === r.dataset.krec ? null : r.dataset.krec; return true; }
       if (off) { s.ui.keys[off.dataset.koff] = ""; s.recording = null; return true; }
-      if (e.target.closest("[data-kreset]")) { s.ui.keys = PR.defaultKeys(); s.recording = null; return true; }
+      if (e.target.closest("[data-kreset]")) { s.ui.keys = PR.defaultKeys(); s.ui.keys_on = true; s.recording = null; PR.toast(PR.t("已恢复默认，点“保存”后生效")); return true; }
       return false;
     },
     change(e, s) { if (e.target.id === "keysOn") { s.ui.keys_on = e.target.checked; return true; } return false; },
