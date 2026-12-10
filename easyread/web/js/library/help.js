@@ -22,7 +22,7 @@
 
   PR.openHelp = function () {
     dlg.querySelector(".dialog").innerHTML =
-      '<div class="help-head">' + PR.logo("hero sm") + '<div><h2>EasyRead</h2><div class="hint">' + PR.t("本地运行，论文和笔记只存在你的电脑上") + "</div></div></div>" +
+      '<div class="help-head">' + PR.logo("hero sm") + '<div><h2>' + PR.APP + '</h2><div class="hint">' + PR.t("本地运行，论文和笔记只存在你的电脑上") + "</div></div></div>" +
       (PR.updatePanel ? PR.updatePanel() : "") +
       '<h4 class="help-h">' + PR.t("常见问题") + '</h4><div class="help-faq">' +
       faq().map(([q, a]) => "<details><summary>" + q + "</summary><p>" + a + "</p></details>").join("") + "</div>" +

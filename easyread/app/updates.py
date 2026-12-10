@@ -38,7 +38,7 @@ def newer(latest: str, current: str = __version__) -> bool:
 
 
 def _fetch() -> dict:
-    req = urllib.request.Request(API, headers={"Accept": "application/vnd.github+json", "User-Agent": f"EasyRead/{__version__}"})
+    req = urllib.request.Request(API, headers={"Accept": "application/vnd.github+json", "User-Agent": f"Nuguna/{__version__}"})
     with http.urlopen(req, timeout=8) as r:
         rel = json.loads(r.read())
     return {"latest": (rel.get("tag_name") or "").lstrip("v"), "url": rel.get("html_url") or f"https://github.com/{REPO}/releases/latest",

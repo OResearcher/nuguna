@@ -50,7 +50,7 @@
       (reader?.resumeDeferredReader || reader?.resumeWebSnapshot)?.();
     }
     syncTheme(tab);
-    document.title = tab.button.textContent + " · EasyRead";
+    document.title = tab.button.textContent + " · Nuguna";
     tab.node.scrollIntoView({ block: "nearest", inline: "nearest" });
     tab.frame.contentWindow.focus();
     rememberTabs();
@@ -143,10 +143,10 @@
     }, true);
     doc.addEventListener("keydown", keyboard, true);
     const updateTitle = () => {
-      const title = tab.id === "library" ? t("文献库") : (doc.title.replace(/\s*[·|–-]\s*EasyRead.*$/i, "") || t("论文"));
+      const title = tab.id === "library" ? t("文献库") : (doc.title.replace(/\s*[·|–-]\s*(?:Nuguna|EasyRead).*$/i, "") || t("论文"));
       tab.button.textContent = title; tab.button.title = title;
       tab.frame.title = title;
-      if (active === tab.id) document.title = title + " · EasyRead";
+      if (active === tab.id) document.title = title + " · Nuguna";
     };
     tab.observer?.disconnect();
     tab.observer = new MutationObserver(updateTitle);

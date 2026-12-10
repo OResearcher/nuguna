@@ -1,6 +1,6 @@
 """配置和数据位置。
 
-从源码目录运行时，数据就放在源码目录（library/、config.json）；pip 安装后放在 ~/EasyRead。
+从源码目录运行时，数据就放在源码目录（library/、config.json）；pip 安装后放在 ~/Nuguna。
 环境变量 EASYREAD_HOME 改数据目录，EASYREAD_LIBRARY 临时指定文献库（测试、多库）。
 """
 from __future__ import annotations

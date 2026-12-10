@@ -53,6 +53,15 @@ class I18nTest(unittest.TestCase):
             with mock.patch.object(i18n, "lang", lambda: "zh"):
                 self.assertEqual(i18n.tr("已导入 {n} 篇", n=3), "已导入 3 篇")
 
+    def test_tr_shows_the_app_name(self):
+        # Entries keep EasyRead's source text; tr shows Nuguna, but never rewrites filled-in values.
+        fake = {"重启 EasyRead 后打开《{title}》": "Restart EasyRead to open {title}"}
+        with mock.patch.object(i18n, "en_dict", lambda: fake):
+            with mock.patch.object(i18n, "lang", lambda: "en"):
+                self.assertEqual(i18n.tr("重启 EasyRead 后打开《{title}》", title="EasyRead notes"), "Restart Nuguna to open EasyRead notes")
+            with mock.patch.object(i18n, "lang", lambda: "zh"):
+                self.assertEqual(i18n.tr("重启 EasyRead 后打开《{title}》", title="X"), "重启 Nuguna 后打开《X》")
+
     def test_inject(self):
         page = '<html lang="zh-CN">\n<head><title>EasyRead</title></head>'
         self.assertNotIn("pr-i18n", i18n.inject(page, "zh"))

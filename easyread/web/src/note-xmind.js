@@ -50,7 +50,7 @@ export async function exportXmind(root, filename) {
   await Promise.all(pending);
   const files = {
     'content.json': [{ id: 'sheet-1', class: 'sheet', title: rootTopic.title, rootTopic }],
-    'metadata.json': { creator: { name: 'EasyRead', version: '1.4.6' } },
+    'metadata.json': { creator: { name: 'Nuguna', version: '1.4.6' } },
     'manifest.json': { 'file-entries': { 'content.json': {}, 'metadata.json': {}, ...Object.fromEntries(Object.keys(resources).map(path => [path, {}])) } },
   };
   const data = zipSync({ ...resources, ...Object.fromEntries(Object.entries(files).map(([name, value]) => [name, strToU8(JSON.stringify(value))])) });

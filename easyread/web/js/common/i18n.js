@@ -10,8 +10,11 @@ window.PR = window.PR || {};
   PR.langChoice = document.documentElement.dataset.langChoice || "auto";  // 设置里选的：auto 跟随系统
   PR.target = document.documentElement.dataset.target || "zh";  // 译文语言（论文翻成什么），名字表在 util.js
 
+  // 程序名：词条沿用 EasyRead 的原文（方便合并上游），显示时换成 Nuguna；先换名再填变量，论文标题等内容不受影响
+  PR.APP = "Nuguna";
+  const brand = (s) => s.replace(/EasyRead/g, PR.APP);
   const fill = (s, vars) => vars ? s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m)) : s;
-  PR.t = (zh, vars) => fill(PR.lang !== "zh" ? dict[zh] || zh : zh, vars);
+  PR.t = (zh, vars) => fill(brand(PR.lang !== "zh" ? dict[zh] || zh : zh), vars);
 
   /* 写死在 HTML 里的中文：按原文整句对照替换，HTML 不用改 */
   const CJK = /[一-鿿]/;
@@ -22,11 +25,11 @@ window.PR = window.PR || {};
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       const raw = n.nodeValue, key = raw.trim();
-      if (key && CJK.test(key) && dict[key]) n.nodeValue = raw.replace(key, dict[key]);
+      if (key && CJK.test(key) && dict[key]) n.nodeValue = raw.replace(key, brand(dict[key]));
     }
     root.querySelectorAll("*").forEach((el) => ATTRS.forEach((a) => {
       const v = el.getAttribute(a);
-      if (v && CJK.test(v) && dict[v.trim()]) el.setAttribute(a, dict[v.trim()]);
+      if (v && CJK.test(v) && dict[v.trim()]) el.setAttribute(a, brand(dict[v.trim()]));
     }));
   };
   if (PR.lang !== "zh") {

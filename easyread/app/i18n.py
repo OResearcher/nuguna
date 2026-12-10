@@ -110,9 +110,12 @@ def lang() -> str:
     return value if value in CHOICES[1:] else system_lang()
 
 
+APP = "Nuguna"  # 程序名：词条沿用 EasyRead 的原文（方便合并上游），显示时换成 Nuguna
+
+
 def tr(text: str, **kw) -> str:
-    """中文原文 → 当前语言；{name} 占位符用 kw 填。"""
-    text = ui_dict(lang()).get(text) or text
+    """中文原文 → 当前语言；{name} 占位符用 kw 填。先换程序名再填，填进来的内容不受影响。"""
+    text = (ui_dict(lang()).get(text) or text).replace("EasyRead", APP)
     return text.format(**kw) if kw else text
 
 
