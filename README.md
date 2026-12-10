@@ -1,23 +1,29 @@
-# EasyRead
+# Nuguna
 
-让你更舒服地读论文。导入 PDF，第一段译好就能开始读。遇到难句，展开原文或对照 PDF，在段落旁划线、记笔记、问 AI。也可以直接读英文原文。
+누구나 논문을 읽을 수 있도록.
 
-[下载桌面版](https://github.com/Edwardxlai/easyread/releases/latest) · [在线试读](https://edwardxlai.github.io/easyread/demo/) · [项目主页](https://edwardxlai.github.io/easyread/) · [English](README.en.md)
+PDF를 넣으면 첫 번역 단락이 나오는 대로 바로 읽기 시작할 수 있습니다. 번역문을 원본 페이지와 대조하고, 밑줄을 긋고, 여백에 메모를 남기거나 질문할 수 있습니다. 영어 원문 그대로 읽을 수도 있습니다.
 
-![译文与 PDF 原页对照](docs/images/pages.jpg)
+[English](README.en.md)
 
-## 安装
+## 설치
 
-从上方下载 Windows 安装程序（`.exe`）、Apple 芯片 Mac 安装包（`.dmg`）或 Linux 应用（`.AppImage`）。首次打开遇到系统提示时，见[分平台安装说明](docs/guide.md#安装)。
+첫 릴리스를 준비하고 있습니다. 릴리스가 나오면 [다운로드 페이지](https://github.com/OResearcher/nuguna/releases/latest)에서 Windows 설치 파일(`.exe`)을 받을 수 있습니다.
 
-<a id="run-from-source"></a>
+소스에서 바로 실행하려면 Python 3.10 이상을 설치한 뒤 `start.cmd`를 더블클릭합니다.
 
-也可以用 Python 3.10+ 从源码启动。Windows 双击 `start.cmd`，macOS 或 Linux 运行 `./start.sh`。
+## 첫 논문 읽기
 
-## 读第一篇论文
+1. PDF를 끌어다 놓거나, arXiv ID를 입력하거나, 블로그 주소를 붙여 넣습니다. 번역할 언어를 고르거나 원문으로 읽습니다.
+2. 번역과 질문에는 로그인해 둔 CLI(Claude Code, Codex 등)를 고르거나, 설정에서 모델 API를 연결합니다. 라이브러리는 내 컴퓨터에 저장되고, 고른 모델에는 요청에 필요한 내용만 전달됩니다.
+3. PDF와 내 노트를 나란히 엽니다. 예전에 읽은 내용을 찾을 때는 **라이브러리 전체에 질문**을 고르고, 인용을 따라 해당 단락으로 돌아갑니다.
 
-1. 把 PDF 拖进文献库，输入 arXiv 编号，或粘贴博客链接。选择目标语言，也可以直接读原文。
-2. 要翻译或提问时，在设置中选择已登录的受支持 CLI，或配置模型 API。文献库存放在本机，翻译和提问会把相关内容交给所选模型处理。
-3. 在侧栏并排看 PDF、写笔记。想找以前读过的内容，在文献库点「全库问 AI」，从回答中的引文回到原段落。
+[사용 설명서(영어)](docs/guide.en.md)
 
-[完整使用指南](docs/guide.md) · [贡献指南](CONTRIBUTING.md) · [版本记录](CHANGELOG.md) · [贡献者](docs/guide.md#贡献者) · [MIT 许可及演示论文署名](docs/guide.md#许可)
+## 출처
+
+Nuguna는 [EasyRead](https://github.com/Edwardxlai/easyread)(MIT)를 바탕으로 만들었습니다.
+
+## 라이선스
+
+MIT. 원저작권 표시와 함께 [LICENSE](LICENSE)에 있습니다.
