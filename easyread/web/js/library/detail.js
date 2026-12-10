@@ -21,13 +21,14 @@
 
   function jobHtml(i) {
     const j = i.job || {};
-    if (j.state === "confirm") return PR.pageCapHtml(j);
+    if (j.state === "confirm") return PR.pageCapHtml(j, PR.paperTarget(j, i));
     const running = ["queued", "running"].includes(j.state);
     const pct = j.total ? Math.round((j.done / j.total) * 100) : 0;
     let h = '<div class="jobbox">';
     if (running) {
       h += '<div><span class="spin"></span> ' + PR.esc(j.message || PR.t("处理中")) + (j.total ? (j.type === "figure-images" ? PR.t("（{done}/{total} 张）", {done: j.done, total: j.total}) : PR.t("（{done}/{total} 页）", { done: j.done, total: j.total })) : "") + "</div>" +
-        (PR.usageShort(j.usage) ? '<div class="hint">' + PR.esc(PR.usageShort(j.usage)) + "</div>" : "") +
+        // 译文任务提一句译成什么；整理原文、译图不提
+        ((!j.read && j.type !== "figure-images") || PR.usageShort(j.usage) ? '<div class="hint">' + [!j.read && j.type !== "figure-images" ? PR.targetLine(PR.paperTarget(j, i)) : "", PR.esc(PR.usageShort(j.usage))].filter(Boolean).join(" · ") + "</div>" : "") +
         '<div class="bar"><i style="width:' + pct + '%"></i></div><div class="row2"><button class="btn sm line" data-d="cancel">' + PR.t("取消") + "</button>" +
         '<button class="btn sm" data-d="read">' + PR.t("边译边读") + "</button></div>";
     } else {
@@ -62,7 +63,7 @@
       h += '<div class="row2" style="margin-top:8px">' +
         (i.pending_boundaries && j.state !== "partial" ? '<button class="btn sm accent" data-d="retry-boundaries">' + PR.t("只补跨页句") + "</button>" : "") +
         (j.state === "partial" && failed.length ? '<button class="btn sm accent" data-d="retry-failed">' + (boundary.size === failed.length ? PR.t("只补跨页句") : boundary.size ? PR.t("重试未完成的部分") : PR.t("重试这 {n} 页", { n: failed.length })) + "</button>" : "") +
-        (en ? '<button class="btn sm accent" data-d="translate-en">' + PR.t("翻译成{lang}", { lang: PR.targetName(PR.target) }) + "</button>" : "") +
+        (en ? '<button class="btn sm accent" data-d="translate-en">' + PR.t("翻译成{lang}", { lang: PR.targetName(PR.paperTarget(j, i)) }) + "</button>" : "") +
         (!full && !(j.state === "partial" && failed.length) ? '<button class="btn sm ' + (en ? "line" : "accent") + '" data-d="' + (read ? "read-rest" : "translate") + '">' + (read ? (j.state === "error" ? PR.t("重试整理原文") : PR.t("继续整理剩下的页")) : i.done_pages ? PR.t("继续翻译剩下的页") : PR.t("开始翻译")) + "</button>" : "") +
         (!full && j.state === "partial" && failed.length && i.pages - i.done_pages > failed.length ? '<button class="btn sm line" data-d="' + (read ? "read-rest" : "translate") + '">' + (read ? PR.t("继续整理剩下的页") : PR.t("继续翻译剩下的页")) + "</button>" : "") +
         (!full && i.todo ? '<button class="btn sm line" data-d="pick-pages">' + PR.t("选页翻译…") + "</button>" : "") +
@@ -200,8 +201,8 @@
     else if (act === "retry-boundaries") { await PR.api("/api/p/" + i.id + "/translate", { method: "POST", body: { boundaries: true } }); PR.toast(PR.t("正在重试")); L.load(); }
     else if (act === "log") { const r = await PR.api("/api/p/" + i.id + "/log"); PR.showText(PR.t("翻译记录"), r.text); }
     else if (act === "pick-pages") PR.pickPages(i, d);
-    else if (act === "translate") { if (await PR.startTranslation(i.id)) { PR.toast(PR.t("已开始翻译")); L.load(); } }
-    else if (act === "translate-en") { if (await PR.startTranslation(i.id, {en:true})) { PR.toast(PR.t("已开始翻译，笔记和划线都保留")); L.load(); } }
+    else if (act === "translate") { if (await PR.startTranslation(i.id, {}, { target: PR.paperTarget(i.job, i) })) { PR.toast(PR.t("已开始翻译")); L.load(); } }
+    else if (act === "translate-en") { if (await PR.startTranslation(i.id, {en:true}, { target: PR.paperTarget(i.job, i) })) { PR.toast(PR.t("已开始翻译，笔记和划线都保留")); L.load(); } }
     else if (act === "read-rest") {
       try {
         await PR.api("/api/p/" + i.id + "/translate", { method: "POST", body: { read: true, ...((i.job || {}).state === "error" ? { scope: i.job.scope || "all" } : {}) } });
@@ -210,7 +211,7 @@
     }
   });
   async function retranslateAll(i) {
-    if (!(await PR.startTranslation(i.id, {pages:'1-' + i.pages}, {title:PR.t("全部重新翻译？"), body:PR.t("会消耗模型额度。你改过的译文、笔记都保留。"), ok:PR.t("重新翻译")}))) return;
+    if (!(await PR.startTranslation(i.id, {pages:'1-' + i.pages}, {target:PR.paperTarget(i.job, i), title:PR.t("全部重新翻译？"), body:PR.t("会消耗模型额度。你改过的译文、笔记都保留。"), ok:PR.t("重新翻译")}))) return;
     PR.toast(PR.t("已开始重新翻译")); L.load();
   }
 

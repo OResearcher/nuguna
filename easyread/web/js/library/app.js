@@ -146,7 +146,8 @@
     if (j && j.state === "confirm") return '<span class="stat">' + PR.t("等你确认") + "</span>";
     if (j && ["queued", "running"].includes(j.state)) {
       const pct = j.total ? " " + (j.type === "figure-images" ? PR.t("（{done}/{total} 张）", {done: j.done, total: j.total}) : PR.t("{done}/{total} 页", { done: j.done, total: j.total })) : "";
-      return '<span class="stat job"><span class="spin"></span>' + PR.esc(j.state === "queued" ? PR.t("排队中") : (j.message || PR.t("处理中"))) + pct + "</span>";
+      const lang = j.read || j.type === "figure-images" ? "" : ' title="' + PR.esc(PR.t("译成：{lang}", { lang: PR.targetName(PR.paperTarget(j, i)) })) + '"';
+      return '<span class="stat job"' + lang + '><span class="spin"></span>' + PR.esc(j.state === "queued" ? PR.t("排队中") : (j.message || PR.t("处理中"))) + pct + "</span>";
     }
     if (j && j.state === "error") return '<span class="stat err">' + (j.read ? PR.t("整理原文出错") : PR.t("翻译出错")) + "</span>";
     if (j && j.state === "partial") return '<span class="stat err">' + (j.type === "figure-images" || j.boundary_failed?.length ? PR.esc(j.message || "") : j.read ? PR.t("{n} 页没整理成功", { n: Object.keys(j.failed || {}).length }) : PR.t("{n} 页没译成功", { n: Object.keys(j.failed || {}).length })) + "</span>";

@@ -178,6 +178,7 @@ label.check input { accent-color: var(--accent); width: 15px; height: 15px; marg
 .translation-dialog { z-index:1000; }
 .translation-dialog .dialog { width:min(620px, 94vw); max-height:90vh; overflow:auto; }
 .translation-dialog .hint { margin:0 0 14px; }
+.translation-target { margin:6px 0 8px; font-size:14px; overflow-wrap:anywhere; }
 .translation-prompt-editor { width:100%; min-height:260px; max-height:55vh; resize:vertical; line-height:1.7; }
 .translation-extra { margin:14px 0; }
 .translation-extra summary { cursor:pointer; color:var(--muted); font-size:13px; }

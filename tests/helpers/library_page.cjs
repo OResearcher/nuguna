@@ -52,6 +52,7 @@ function page(url = "http://127.0.0.1:8765/", storage = new Map(), state = null,
     applyTheme() {}, useServerUi() {}, renderSide() {}, renderDetail() {}, savePrefs() {},
     loadPrefs: async () => prefsResult || { library: { cats: categories } },
     icon: () => "", logo: () => "", esc: text => String(text || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;"),
+    target: "zh", targetName: code => code || "zh", paperTarget: (job, meta) => (job && !job.read && job.target) || (meta && meta.target) || "zh",
     debounce: fn => fn, throttle: fn => fn, el: () => node("element:" + (++seq)), on() {},
     api: async url => url === "/api/engines" ? { ready: true } : { items: structuredClone(items), engine: "none" },
   };

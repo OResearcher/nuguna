@@ -23,6 +23,10 @@ window.PR = window.PR || {};
   PR.TARGETS = [["zh", PR.t("简体中文")], ["zh-Hant", PR.t("繁体中文")], ["en", PR.t("英语")], ["ja", PR.t("日语")], ["ko", PR.t("韩语")], ["es", PR.t("西班牙语")], ["fr", PR.t("法语")], ["de", PR.t("德语")], ["it", PR.t("意大利语")]];
   // 按钮上（“翻译成中文”）简体照旧叫中文，只在选语言的下拉里分简繁
   PR.targetName = (code) => code === "zh" || !code ? PR.t("中文") : (PR.TARGETS.find(([k]) => k === code) || PR.TARGETS[0])[1];
+  // 这篇论文译成什么：任务指定的 > 论文记下的 > 默认
+  PR.paperTarget = (job, meta) => (job && !job.read && job.target) || (meta && meta.target) || PR.target;
+  // 开始前、进行中提一句译成什么，只提一次
+  PR.targetLine = (code) => PR.t("译成：{lang}", { lang: "<b>" + [].concat(code).map((c) => PR.esc(PR.targetName(c))).join(" / ") + "</b>" });
 
   /* 论文标题哪个当主标题：译文语言和界面语言一样时用译文标题（中文界面看中文译文），
      繁体也算中文；否则用英文原标题，译文标题放第二行。short 是侧栏用的短标题。

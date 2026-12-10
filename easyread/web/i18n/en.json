@@ -2069,5 +2069,7 @@
   "已恢复默认翻译设置": "Translation settings reset",
   "恢复侧栏默认显示？": "Reset the sidebar display?",
   "所有分类都会显示在侧栏，置顶全部取消。分类本身和其中的论文不变。": "All folders show in the sidebar again and every pin is removed. The folders and the papers in them stay as they are.",
-  "恢复失败：{msg}": "Reset failed: {msg}"
+  "恢复失败：{msg}": "Reset failed: {msg}",
+  "译成：{lang}": "Target language: {lang}",
+  "这篇要译成{lang}，共 {n} 页，超过了你设的 {cap} 页，确认后再开始": "This paper has {n} pages to translate into {lang}, above your {cap}-page limit. Confirm to start"
 }

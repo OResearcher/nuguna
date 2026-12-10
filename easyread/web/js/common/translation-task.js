@@ -8,6 +8,7 @@
       const editor = options.editor;
       const backdrop = PR.el('div', {class:'dialog-backdrop open translation-dialog'},
         '<div class="dialog" role="dialog" aria-modal="true" aria-label="' + PR.esc(options.title || PR.t("开始翻译")) + '"><h2>' + PR.esc(options.title || PR.t("开始翻译")) + '</h2>' +
+        (options.target ? '<p class="translation-target">' + PR.targetLine(options.target) + '</p>' : '') +
         (options.body ? '<p class="hint">' + PR.esc(options.body) + '</p>' : '') +
         (editor ? '<textarea class="input translation-prompt-editor" data-translation-extra maxlength="12000" rows="10" aria-label="' + PR.t("翻译提示词") + '"></textarea>' : PR.translationExtraHtml()) +
         '<div class="actions">' + (editor ? '<button class="btn line" data-translation-reset>' + PR.t("恢复默认") + '</button><span class="grow"></span>' : '') +
@@ -37,6 +38,9 @@
   };
 
   PR.startTranslation = async function (id, body = {}, options = {}) {
+    // 阅读页不传 target 时按当前论文算
+    const paper = PR.state && PR.state.paper;
+    if (!options.target && !options.editor) options = {...options, target:PR.paperTarget(PR.state && PR.state.job, paper && paper.meta)};
     const extra = await PR.translationDialog(options);
     if (extra === null) return false;
     await PR.api('/api/p/' + id + '/translate', {method:'POST', body:{...body, translation_extra:extra}});

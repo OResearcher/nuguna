@@ -26,7 +26,7 @@
     const todo = pages(i.todo), picked = new Set();
     const box = PR.el("dialog", { class: "confirm pick-pages", "aria-label": PR.t("选几页翻译") },
       '<div class="cf-title">' + PR.t("选几页翻译") + "</div>" +
-      '<div class="cf-body">' + PR.t("这里只列还没译的 {n} 页，点页码选中。", { n: todo.length }) + "</div>" +
+      '<div class="cf-body">' + PR.t("这里只列还没译的 {n} 页，点页码选中。", { n: todo.length }) + "</div>" + '<p class="translation-target">' + PR.targetLine(PR.paperTarget(i.job, i)) + "</p>" +
       '<div class="pp-grid">' + todo.map((n) => '<button class="pp-page" data-pp="' + n + '">' + n + "</button>").join("") + "</div>" +
       PR.translationExtraHtml() + '<div class="cf-acts"><button class="btn sm pp-all" data-pp-all>' + PR.t("全选") + '</button><span class="pp-gap"></span>' +
       '<button class="btn sm" data-pp-cancel>' + PR.t("取消") + '</button><button class="btn sm accent" data-pp-go disabled></button></div>');

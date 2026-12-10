@@ -7,7 +7,7 @@ const { test } = require("node:test");
 function setup() {
   const calls = [];
   const en = JSON.parse(fs.readFileSync(path.join(__dirname, "../../easyread/web/i18n/en.json"), "utf8"));
-  const PR = { target: "zh", esc: String, toast() {},
+  const PR = { target: "zh", esc: String, toast() {}, targetName: (code) => ({ ja: "Japanese", zh: "Chinese" })[code] || code,
     t: (s, args = {}) => (en[s] || s).replace(/\{(\w+)\}/g, (_, k) => args[k]),
     api: async (url, opts) => calls.push({ url, ...opts }) };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../../easyread/web/js/common/page-cap.js"), "utf8"), { window: { PR } });
