@@ -11,8 +11,10 @@ ALLOWED = {"reader", "keys", "ui", "library", "import"}  # ui：功能开关 fea
 
 
 def path():
-    # 测试用的临时文献库各自带一份，不碰真实偏好
-    return config.library_dir() / ".prefs.json" if config.temp_library() else config.HOME / "prefs.json"
+    # 测试用的临时文献库各自带一份，不碰真实偏好。位置直接取环境变量，不读配置：
+    # 读配置时要知道界面语言（译文语言跟着它），界面语言又存在这份偏好里
+    lib = config.temp_library_dir()
+    return config.library_dir({"library_dir": lib}) / ".prefs.json" if lib else config.HOME / "prefs.json"
 
 
 def load() -> dict:

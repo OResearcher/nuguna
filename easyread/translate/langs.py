@@ -1,4 +1,4 @@
-"""译文语言：论文翻成哪种语言。默认中文；设置里可以改，每篇论文第一次翻译时记下当时的语言。
+"""译文语言：论文翻成哪种语言。默认跟着界面语言（AUTO）；设置里可以选定一种，每篇论文第一次翻译时记下当时的语言。
 
 数据格式不变：译文仍然存在 zh / caption_zh / title_zh 这些字段里，字段名只是历史叫法。
 """
@@ -17,10 +17,21 @@ TARGETS = {
     "it": ("Italiano", "意大利语（Italiano）", "Italian"),  # i18n-ok
 }
 DEFAULT = "zh"
+AUTO = "auto"  # 设置里的默认：跟着界面语言（韩文界面译成韩文、繁体界面译成繁体……），换界面语言就跟着换
 
 
 def valid(code: str | None) -> str:
     return code if code in TARGETS else DEFAULT
+
+
+def choice(code: str | None) -> str:
+    """设置里存的那一项：具体语言，或 auto。认不出的当成 auto。"""
+    return code if code == AUTO or code in TARGETS else AUTO
+
+
+def of_ui(ui_lang: str) -> str:
+    """跟着界面语言时实际译成的语言。界面语言（简繁中文、英文、韩文）都在 TARGETS 里。"""
+    return valid(ui_lang)
 
 
 def of_paper(meta: dict | None, cfg: dict | None = None) -> str:

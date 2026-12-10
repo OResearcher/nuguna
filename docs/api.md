@@ -48,7 +48,9 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 
 智能分类使用内部接口 `POST /api/library/similar`。传主论文 ID `focus` 和选填备注 `note`，立即返回后台任务 `id`。默认问答模型分批比较 AI 目录中其他论文的标题和摘要。有备注时按备注筛选。通过 `GET /api/library/similar` 取回任务状态与推荐的论文 ID。失败时可向启动接口追加 `retry`（原任务 ID）从进度断点继续。搜索结果可带 `suggested_folder`。旧结果可用 `POST /api/library/similar/recommend` 传任务 `id` 和已有分类 `folders` 请求推荐名称。确认时向 `POST /api/library/similar/file` 传任务 `id`、文件夹名称 `folder` 及勾选的推荐论文 ID 列表 `papers`，主论文自动计入，同一请求可以安全重试。向 `POST /api/library/similar/delete` 传 `id` 可删除该查找记录，并取消尚未完成的查找。
 
-设置页的“恢复默认”使用内部接口 `POST /api/settings/reset`，传 `scope`。`translation` 只还原翻译设置：每批页数、并行数、整篇翻译确认阈值、图中文字的输出形式和翻译提示词。`all` 另外还原导入后自动翻译和检查更新，并清掉 `prefs.json` 里的排版、主题、阅读工具、快捷键、导入选项和侧栏的隐藏、置顶、展开状态。模型、API Key、文献库位置、界面语言、译文语言和自建分类都保留。还原的项从 `config.json` 里删掉，读取时用默认值。返回 `{"config": …}`（密钥打码），`all` 另带还原后的 `prefs`。
+`config.json` 的 `target` 可以是具体语言代码，也可以是 `auto`（默认）：跟随界面语言，读取时换成界面语言对应的代码。`GET /api/config` 返回的 `target` 总是具体语言，`target_choice` 是设置里选的那一项。
+
+设置页的“恢复默认”使用内部接口 `POST /api/settings/reset`，传 `scope`。`translation` 只还原翻译设置：每批页数、并行数、整篇翻译确认阈值、图中文字的输出形式和翻译提示词。`all` 另外还原导入后自动翻译、检查更新和译文语言（改回 `auto`），并清掉 `prefs.json` 里的排版、主题、阅读工具、快捷键、导入选项和侧栏的隐藏、置顶、展开状态。模型、API Key、文献库位置、界面语言和自建分类都保留。还原的项从 `config.json` 里删掉，读取时用默认值。返回 `{"config": …}`（密钥打码），`all` 另带还原后的 `prefs`。
 
 单篇核对原文的内部接口 `POST /api/p/{id}/match-category` 接受 `rule`。返回状态为 `match` 时附可核对的 `quote`、`page` 和可用的 `anchor`，其余状态为 `no_match`、`no_source` 或 `excluded`。
 

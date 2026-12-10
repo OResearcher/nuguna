@@ -28,7 +28,7 @@ DEFAULTS = {
     "port": 8765,
     "engine": "claude",          # claude | codex | codebuddy | grok | agy | cursor（本机 CLI 无头）| openai（任意 OpenAI 兼容接口）| none
     "auto_translate": True,      # 导入后自动开始翻译
-    "target": os.environ.get("EASYREAD_TARGET") or "zh",  # 译文语言，见 langs.py；环境变量只改默认值，设置里选的仍然优先
+    "target": os.environ.get("EASYREAD_TARGET") or "auto",  # 译文语言，见 langs.py；auto 跟着界面语言。环境变量只改默认值，设置里选的仍然优先
     "translation_instructions": "",
     "translation_prompt": None,
     "translate_figure_text": True,
@@ -76,19 +76,38 @@ def _saved() -> dict:
     elif raw.get("concurrency_v") != 2 and isinstance(raw.get("concurrency"), int) and raw["concurrency"] > 4:
         raw["concurrency"] = 4  # 以前的 6 是“同时 6 批”，现在是“同时 6 段”：升级时不替老用户开到 4 段以上
     raw["concurrency_v"] = 2
+    if raw.get("target_v") != 2 and raw.get("target") == "zh":
+        # 以前默认中文，存别的设置时也会把这个默认值写进来，分不出是不是自己选的：当成跟着界面语言（中文界面照样译成中文）。
+        # 存过一次之后带上 target_v，再选中文就是真的要中文
+        raw["target"] = "auto"
+    raw["target_v"] = 2
     return raw
 
 
 def load() -> dict:
     cfg = _merge(DEFAULTS, _saved())
-    lib = os.environ.get("EASYREAD_LIBRARY") or os.environ.get("COREAD_LIBRARY")
+    lib = temp_library_dir()
     if lib:  # 测试或多库时临时指定文献库
         cfg["library_dir"] = lib
+    _resolve_target(cfg)
     return cfg
 
 
+def _resolve_target(cfg: dict) -> None:
+    """target 给翻译和页面用，总是具体语言；target_choice 是设置里选的那项，可能是 auto（跟着界面语言）。"""
+    from ..translate import langs  # 用到时再导入：langs 也会回头读配置
+    from . import i18n
+    choice = langs.choice(cfg.get("target"))
+    cfg["target_choice"] = choice
+    cfg["target"] = langs.of_ui(i18n.lang()) if choice == langs.AUTO else choice
+
+
+def temp_library_dir() -> str:
+    return os.environ.get("EASYREAD_LIBRARY") or os.environ.get("COREAD_LIBRARY") or ""
+
+
 def temp_library() -> bool:
-    return bool(os.environ.get("EASYREAD_LIBRARY") or os.environ.get("COREAD_LIBRARY"))
+    return bool(temp_library_dir())
 
 
 write_lock = RLock()
@@ -101,11 +120,11 @@ def save(patch: dict) -> dict:
         return load()
 
 
-# 设置页“恢复默认”还原的项。模型、API Key、文献库位置、界面语言和译文语言不在里面：
-# 还原了要重新填 Key，换回默认文献库会像论文丢了，默认译文语言是中文，对其他语言的读者不对
+# 设置页“恢复默认”还原的项。模型、API Key、文献库位置和界面语言不在里面：
+# 还原了要重新填 Key，换回默认文献库会像论文丢了。译文语言还原成跟着界面语言
 RESET_TRANSLATION = ("batch_pages", "concurrency", "paper_concurrency", "page_cap", "translate_figure_text",
                      "translation_instructions", "translation_prompt")
-RESET_ALL = RESET_TRANSLATION + ("auto_translate", "check_updates")
+RESET_ALL = RESET_TRANSLATION + ("auto_translate", "check_updates", "target")
 
 
 def reset(keys) -> dict:

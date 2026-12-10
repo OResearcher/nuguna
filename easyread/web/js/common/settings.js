@@ -116,7 +116,7 @@
       PR.ls.set("easyread-prefs", Object.assign(PR.ls.get("easyread-prefs", {}), st.type));
       if (PR.resetAllType) PR.resetAllType(st.type); else PR.savePrefs("reader", st.type);
     }
-    if (st.target && st.target !== PR.target) {  // 译文语言存在 config.json，按钮文字跟着变，所以也刷新一下
+    if (st.target && st.target !== PR.targetChoice) {  // 译文语言存在 config.json，按钮文字跟着变，所以也刷新一下
       await PR.api("/api/config", { method: "POST", body: { target: st.target } });
       if (!st.lang || st.lang === PR.langChoice) return location.reload();
     }
@@ -130,7 +130,7 @@
     PR.emit("settings-saved", st);
   }
 
-  /* 恢复默认：后端还原（范围见 settings_api.reset_settings；模型、API Key、文献库位置和语言都不动）。
+  /* 恢复默认：后端还原（范围见 settings_api.reset_settings；模型、API Key、文献库位置和界面语言都不动）。
      先等自动保存发完，免得旧值随后又写回去 */
   PR.resetSettings = async function (scope) {
     await modelSaveQueue;
@@ -144,7 +144,7 @@
     "easyread-cite-style", "easyread-cite-order", "easyread-export", "easyread-import"];
   async function resetAll() {
     if (!(await PR.confirm({ title: PR.t("恢复所有设置？"), ok: PR.t("恢复默认"), danger: true,
-      body: PR.t("排版、主题、阅读工具、快捷键、侧栏显示和翻译设置都会恢复默认。已添加的模型和 API Key、文献库位置、界面语言和译文语言保持不变，论文和笔记也不受影响。") }))) return;
+      body: PR.t("排版、主题、阅读工具、快捷键、侧栏显示和翻译设置都会恢复默认，译文语言改回跟随界面语言。已添加的模型和 API Key、文献库位置和界面语言保持不变，论文和笔记也不受影响。") }))) return;
     if (PR.flushPrefs) await PR.flushPrefs();  // 还在排队的偏好先发掉，不然刷新页面时会把旧值写回去
     await PR.resetSettings("all");
     PREF_CACHE.forEach((k) => PR.ls.del(k));

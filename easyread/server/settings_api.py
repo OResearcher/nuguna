@@ -15,6 +15,7 @@ def save_config(patch: dict) -> dict:
     patch.pop("answer_prompts", None)  # Template changes use their own endpoint.
     patch.pop("translation_prompt_default", None)
     patch.pop("translation_prompt_effective", None)
+    patch.pop("target_choice", None)  # 读配置时算出来的，不存
     patch.pop("translation_extra", None)  # Task-only instructions must never become global.
     if "translation_prompt" in patch:
         patch["translation_prompt"] = prompt_style.validate(patch["translation_prompt"])
@@ -29,7 +30,7 @@ def save_config(patch: dict) -> dict:
                                          or not 1 <= patch["paper_concurrency"] <= 4):
         raise ValueError(tr("同时翻译的论文数必须是 1 到 4 的整数"))
     if "target" in patch:
-        patch["target"] = langs.valid(patch["target"])
+        patch["target"] = langs.choice(patch["target"])
     if isinstance(patch.get("openai"), dict):
         patch["openai"] = config.with_key(patch["openai"])
     if "figure_images" in patch:
@@ -117,7 +118,7 @@ def list_models(body: dict) -> dict:
 
 
 def reset_settings(body: dict) -> dict:
-    """设置页“恢复默认”：translation 只还原翻译设置，all 再清掉界面偏好。模型、Key、文献库位置和语言不动。"""
+    """设置页“恢复默认”：translation 只还原翻译设置，all 再清掉界面偏好、译文语言改回跟着界面语言。模型、Key、文献库位置和界面语言不动。"""
     scope = body.get("scope")
     if scope not in ("translation", "all"):
         raise ValueError("scope must be 'translation' or 'all'")

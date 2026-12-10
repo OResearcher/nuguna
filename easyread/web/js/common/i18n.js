@@ -9,6 +9,7 @@ window.PR = window.PR || {};
   PR.lang = ["en", "zh-Hant", "ko"].includes(document.documentElement.lang) ? document.documentElement.lang : "zh";
   PR.langChoice = document.documentElement.dataset.langChoice || "auto";  // 设置里选的：auto 跟随系统
   PR.target = document.documentElement.dataset.target || "zh";  // 译文语言（论文翻成什么），名字表在 util.js
+  PR.targetChoice = document.documentElement.dataset.targetChoice || PR.target;  // 设置里选的：auto 跟着界面语言
 
   // 程序名：词条沿用 EasyRead 的原文（方便合并上游），显示时换成 Nuguna；先换名再填变量，论文标题等内容不受影响
   PR.APP = "Nuguna";

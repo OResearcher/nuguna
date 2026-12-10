@@ -147,7 +147,8 @@ class LangsTest(unittest.TestCase):
 
     def test_settings_rejects_unknown_target(self):
         with mock.patch.object(settings_api.config, "save", lambda patch: patch), mock.patch.object(settings_api.config, "public", lambda c: c):
-            self.assertEqual(settings_api.save_config({"target": "xx"})["config"]["target"], "zh")
+            self.assertEqual(settings_api.save_config({"target": "xx"})["config"]["target"], "auto")  # 认不出的跟着界面语言
+            self.assertEqual(settings_api.save_config({"target": "auto"})["config"]["target"], "auto")
             self.assertEqual(settings_api.save_config({"target": "es"})["config"]["target"], "es")
             for code in ("zh-Hant", "it", "en"):
                 self.assertEqual(settings_api.save_config({"target": code})["config"]["target"], code)

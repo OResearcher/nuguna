@@ -1,4 +1,4 @@
-"""设置页“恢复默认”：只还原该还原的，模型、Key、文献库位置、语言和自建分类都留着。"""
+"""设置页“恢复默认”：只还原该还原的，模型、Key、文献库位置、界面语言和自建分类都留着。"""
 import json
 import tempfile
 import unittest
@@ -15,7 +15,8 @@ class SettingsResetTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         home = Path(temp.name)
         for p in (patch.object(config, "HOME", home), patch.object(config, "CONFIG_PATH", home / "config.json"),
-                  patch.object(prefs, "path", return_value=home / "prefs.json")):
+                  patch.object(prefs, "path", return_value=home / "prefs.json"),
+                  patch("easyread.app.i18n.lang", return_value="en")):  # 跟着界面语言时译成英文，和存的韩文分得开
             p.start()
             self.addCleanup(p.stop)
         config.save({
@@ -59,8 +60,10 @@ class SettingsResetTest(unittest.TestCase):
         out = settings_api.reset_settings({"scope": "all"})
         cfg = config.load()
         for key in config.RESET_ALL:
-            self.assertEqual(cfg[key], config.DEFAULTS[key], key)
-        self.assertEqual((cfg["engine"], cfg["target"], cfg["openai"]["model"]), ("openai", "ko", "deepseek-chat"))
+            self.assertEqual(cfg["target_choice" if key == "target" else key], config.DEFAULTS[key], key)
+        # 译文语言改回跟着界面语言
+        self.assertEqual((cfg["target_choice"], cfg["target"]), ("auto", "en"))
+        self.assertEqual((cfg["engine"], cfg["openai"]["model"]), ("openai", "deepseek-chat"))
         self.assertTrue(cfg["library_dir"].endswith("elsewhere"))
         expected = {"ui": {"lang": "ko"}, "library": {"cats": ["Vision", "Vision/Faces"]}}
         self.assertEqual(prefs.load(), expected)

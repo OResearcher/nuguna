@@ -152,7 +152,7 @@ See `easyread --help` for all commands and [docs/data-format.md](data-format.md)
 
 **Does it cost anything?** EasyRead is free and open source. Translation uses your own model: Claude Code / Codex use your existing subscription, local and free-tier models cost nothing, paid APIs bill per use.
 
-**Changed too many settings and want the defaults back?** Each settings tab has **Reset this tab** at the bottom (on the Model tab it is **Reset translation settings**), which restores only that tab; on Reading and Keyboard shortcuts it takes effect when you click **Save**. **Reset all settings** at the bottom of the dialog restores layout, theme, reading tools, keyboard shortcuts, sidebar display and translation settings in one go. Your models and API keys, library location, interface language and translation language are kept, and your papers and notes are not affected.
+**Changed too many settings and want the defaults back?** Each settings tab has **Reset this tab** at the bottom (on the Model tab it is **Reset translation settings**), which restores only that tab; on Reading and Keyboard shortcuts it takes effect when you click **Save**. **Reset all settings** at the bottom of the dialog restores layout, theme, reading tools, keyboard shortcuts, sidebar display and translation settings in one go, and sets the translation language back to following the interface language. Your models and API keys, library location and interface language are kept, and your papers and notes are not affected.
 
 **Where is my data? Is anything uploaded?** By default, files stay on your machine: `data\library\` inside the install folder for the Windows installer (1.3.1 and earlier used `~/EasyRead`; the first launch after upgrading moves it over), `library/` in the project folder when run from source, `~/EasyRead/library/` after pip install. One folder per paper holds the original PDF, page images and JSON files. Settings → Cloud library can move the library to your synced folder; your cloud drive client then handles uploads and syncing. Translation and AI questions send the relevant content to the model you chose.
 
@@ -160,7 +160,7 @@ See `easyread --help` for all commands and [docs/data-format.md](data-format.md)
 
 To publish on a site such as GitHub Pages, use `easyread demo ID --out DIR`: images are saved as separate files and loaded on demand, and AI chats are included (read-only).
 
-**Can it translate into languages other than Chinese?** Yes: Simplified and Traditional Chinese, English (for papers written in other languages), Japanese, Korean, Spanish, French, German and Italian are available under Settings → Reading → Translate papers into, and in the import dialog. You can also read the English original. Interface language is independent: choose Chinese, English or Korean under Settings → Reading → Language.
+**Can it translate into languages other than Chinese?** Yes: Simplified and Traditional Chinese, English (for papers written in other languages), Japanese, Korean, Spanish, French, German and Italian are available. By default papers are translated into the interface language (Korean for the Korean interface, Chinese for the Chinese one) and follow it when you switch; to fix one language, choose it under Settings → Reading → Default translation language, or pick one in the import dialog. You can also read the English original. Interface language is independent: choose Chinese, English or Korean under Settings → Reading → Language.
 
 ## Development
 

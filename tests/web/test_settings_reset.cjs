@@ -7,7 +7,9 @@ const { test } = require("node:test");
 function load() {
   const toasts = [];
   const PR = {
-    settingsTabs: {}, ls: { get: (key, fallback) => fallback }, t: (key) => key, opt: () => "",
+    settingsTabs: {}, ls: { get: (key, fallback) => fallback }, t: (key, vars) => (vars ? key.replace("{lang}", vars.lang) : key),
+    lists: [], opt(list, value) { PR.lists.push({ list, value }); return ""; },
+    lang: "ko", target: "ko", targetChoice: "auto", TARGETS: [["zh", "Chinese"], ["ko", "Korean"]], targetName: (code) => code + "-name",
     typeValues: () => [], readingFontField: () => "", savedDockSide: () => "right",
     FEATURES: [["chat", "Ask AI", true, ""], ["retranslate", "Retranslate", false, ""]],
     KEY_ACTIONS: [["next", "Next", "j", "Reading"]], keyName: (k) => k, esc: (s) => s,
@@ -22,10 +24,10 @@ function load() {
 }
 const click = (selector) => ({ target: { closest: (s) => (s === selector ? {} : null) } });
 
-test("reading tab reset restores layout, tools and theme but keeps both languages", () => {
+test("reading tab reset restores layout, tools, theme and the follow-interface target, but keeps the interface language", () => {
   const { PR, toasts } = load();
   const state = {
-    theme: "dark", lang: "ko", target: "ko",
+    theme: "dark", lang: "ko", target: "zh",
     type: { ...PR.TYPE_DEFAULTS, fs: 26, measure: 44, font: "sans", mode: "bi", lead: "original", biOrder: "original", dockSide: "left" },
     ui: { features: { chat: false, retranslate: true }, keys_on: true, keys: {} },
   };
@@ -35,8 +37,22 @@ test("reading tab reset restores layout, tools and theme but keeps both language
   assert.deepEqual({ ...state.ui.features }, { chat: true, retranslate: false });
   assert.equal(state.theme, "auto");
   assert.deepEqual(PR.applied, ["auto"]);
-  assert.deepEqual([state.lang, state.target], ["ko", "ko"]);
+  assert.deepEqual([state.lang, state.target], ["ko", "auto"]);
   assert.equal(toasts.length, 1);
+});
+
+test("the default translation language offers following the interface language first", () => {
+  const { PR } = load();
+  const state = { theme: "auto", ui: { features: {}, keys: {} } };
+  PR.settingsTabs.reading.render(state);
+  const targetList = () => PR.lists.find(({ list }) => list[1] === PR.TARGETS[0]);  // 主题、界面语言也有 auto，按语言表认
+  const target = targetList();
+  assert.deepEqual(JSON.parse(JSON.stringify(target.list)), [["auto", "跟随界面语言（ko-name）"], ...PR.TARGETS]);  // 沙箱里的数组原型不同，比内容
+  assert.equal(target.value, "auto");
+  state.target = "zh";
+  PR.lists.length = 0;
+  PR.settingsTabs.reading.render(state);
+  assert.equal(targetList().value, "zh");
 });
 
 test("reading tab layout reset still keeps the display mode", () => {

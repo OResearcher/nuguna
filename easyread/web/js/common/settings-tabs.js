@@ -32,14 +32,15 @@
         (location.protocol === "file:" ? "" : '<label class="field"><span>' + PR.t("界面语言") + '</span><select class="input" id="langSel">' +
           PR.opt([["auto", PR.t("跟随系统")], ["zh", PR.t("简体中文")], ["zh-Hant", PR.t("繁体中文")], ["en", PR.t("英文")], ["ko", PR.t("韩文")]], s.lang || PR.langChoice) + "</select></label>") +
         (location.protocol === "file:" ? "" : '<label class="field"><span>' + PR.t("默认译文语言") + '</span><select class="input" id="targetSel">' +
-          PR.opt(PR.TARGETS, s.target || PR.target) + "</select></label>") + "</div>" +
+          PR.opt([["auto", PR.t("跟随界面语言（{lang}）", { lang: PR.targetName(PR.lang) })]].concat(PR.TARGETS), s.target || PR.targetChoice) + "</select></label>") + "</div>" +
         '<div class="keys-foot set-reset"><button class="btn sm" data-tab-reset>' + PR.t("恢复本页默认") + "</button></div>";
     },
     click(e, s) {
-      if (e.target.closest("[data-tab-reset]")) {  // 整页回默认，界面语言和译文语言不动；和别的改动一样，点“保存”才生效
+      if (e.target.closest("[data-tab-reset]")) {  // 整页回默认，界面语言不动、译文语言改回跟着界面语言；和别的改动一样，点“保存”才生效
         s.type = Object.assign({}, PR.TYPE_DEFAULTS, { mode: "zh", lead: "translation", biOrder: "translation", dockSide: "right" });
         s.ui.features = Object.fromEntries(PR.FEATURES.map(([id, , on]) => [id, on]));
         s.theme = "auto"; PR.applyTheme(s.theme);
+        s.target = "auto";
         PR.toast(PR.t("已恢复默认，点“保存”后生效"));
         return true;
       }
