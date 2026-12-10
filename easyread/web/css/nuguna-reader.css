@@ -1,0 +1,279 @@
+/* Reader controls float above the document; the reading surface remains opaque. */
+:root {
+  --bar-h: 100px;
+  --desk-first-row: 48px;
+  --desk-padding: clamp(9px, 2.2vw, 31px);
+  --desk-sheet-edge: clamp(15px, 3.4vw, 62px);
+  --desk-glass: var(--ng-panel);
+}
+body.ng-reader { background: var(--ng-canvas); }
+#bar.ng-reader-bar {
+  display: grid; grid-template: var(--desk-first-row) minmax(0, 1fr) / auto minmax(0, 1fr) auto auto;
+  align-items: center; gap: 0 6px; padding: 0;
+  background: var(--desk-glass); color: var(--ng-text);
+  border: 0; border-bottom: 1px solid var(--ng-glass-rim); box-shadow: 0 4px 14px -10px #2028385a;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+@supports (backdrop-filter: blur(12px)) {
+  #bar.ng-reader-bar {
+    background: color-mix(in srgb, var(--desk-glass) 86%, transparent);
+    -webkit-backdrop-filter: blur(22px) saturate(1.25); backdrop-filter: blur(22px) saturate(1.25);
+  }
+}
+.ng-doc-nav, .ng-reader-utilities { display: flex; align-items: center; min-width: 0; gap: 2px; }
+.ng-doc-nav { grid-area: 1 / 1; margin-inline-start: var(--desk-padding); }
+#bar .ng-doc-nav:has(#backBtn[style*="none"]):has(#citationBack[hidden]) { margin-inline-start: 0; }
+#bar .bar-titles {
+  display: flex; flex-flow: column nowrap; align-items: flex-start; justify-content: center;
+  gap: 3px; grid-area: 1 / 2; min-width: 0; margin: 0 4px;
+}
+#bar .bar-title, #bar .bar-section { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#bar .bar-title { font: 700 .84rem/1.15 var(--ui); letter-spacing: -.022em; color: var(--ng-text); }
+#bar .bar-section { font: 520 .68rem/1.2 var(--ui); color: var(--ng-muted); }
+#bar .bar-section:not(:empty)::before { content: none; }
+#bar .bar-section:empty { display: none; }
+.ng-reader-utilities { grid-area: 1 / 3; justify-content: end; }
+#bar .ng-reading-settings { grid-area: 1 / 4; margin-inline-end: var(--desk-padding); }
+#bar .btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-width: 36px; height: 36px; padding: 0 8px; border-radius: 8px;
+  color: var(--ng-muted); font: 620 .78rem/1.15 var(--ui);
+}
+#bar .btn:is(:hover, [aria-expanded="true"]) { color: var(--ng-accent); background: var(--ng-accent-soft); }
+#bar .ng-reading-settings { border-radius: 10px; }
+#bar .ng-reader-command-group { display: flex; align-items: center; gap: 1px; padding: 2px; border-radius: 10px; }
+#bar .ng-reader-command-group > .btn { height: 32px; min-width: 35px; border-radius: 7px; }
+#bar .ng-reader-command-group > .btn:focus-visible { outline-offset: -2px; }
+#bar .ng-reading-settings b { font: 640 17px/1 var(--ng-title); color: var(--ng-text); }
+#bar .ng-doc-nav .brand-back { padding-inline: 5px; gap: 4px; }
+#bar .brand-back .mark { display: none; }
+#bar .brand-back .i { width: 14px; }
+#bar .citation-return {
+  display: block; min-width: 0; max-width: 15vw; line-height: 36px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#bar .save-state { color: var(--ng-muted); font-size: 11px; padding-inline: 3px 8px; }
+#bar .job-state:not(:empty) { max-width: 13vw; overflow: hidden; color: var(--ng-accent); font-size: 12px; }
+#bar .job-state .err { color: var(--danger); }
+#bar .ng-reader-utilities .demo-pill { color: var(--ng-accent); background: var(--ng-accent-soft); }
+.ng-reading-band {
+  grid-area: 2 / 1 / 3 / -1; display: grid; align-self: stretch; align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); padding-inline: var(--desk-padding); gap: 8px;
+  border-top: 1px solid var(--ng-line); background: color-mix(in srgb, var(--ng-drawer) 54%, transparent);
+}
+#bar .ng-reading-band > .btn { color: var(--ng-muted); }
+#bar .ng-reading-band > .btn:is(:hover, [aria-expanded="true"]) { color: var(--ng-accent); }
+.ng-outline { justify-self: start; }
+.ng-dock-toggle { justify-self: end; }
+.ng-workspace-modes { display: flex; align-items: center; justify-content: center; min-width: 0; gap: 8px; }
+.ng-mode-caption { display: none; }
+.ng-original-badge { font: 650 11px/1.2 var(--ui); color: var(--ng-muted); }
+.ng-original-badge { display: none; color: var(--ng-accent); }
+body.en-only:not(.web-inline) .ng-original-badge { display: inline; }
+body.en-only:not(.web-inline) .ng-mode-caption { display: none; }
+#bar .view-seg, #bar #webLayoutToggle {
+  align-items: center; border-radius: 10px; padding: 2px;
+  background: color-mix(in srgb, var(--ng-drawer) 68%, var(--ng-panel)); border: 1px solid var(--ng-glass-rim);
+}
+#bar .view-seg button, #bar #webLayoutToggle button {
+  height: 31px; border-radius: 7px; padding-inline: 11px;
+  color: var(--ng-muted); font: 630 .80rem/1 var(--ui);
+}
+#bar :is(.view-seg, #webLayoutToggle) button:not(.on):hover { background: var(--ng-accent-soft); color: var(--ng-text); }
+#bar .view-seg button.on, #bar #webLayoutToggle button.on {
+  color: var(--ng-accent); background: var(--ng-panel); box-shadow: inset 0 1px var(--ng-glass-light), 0 1px 3px #1d26301a;
+}
+#bar .view-seg [data-view="both"] { padding-inline-end: 7px; border-radius: 7px 0 0 7px; }
+#bar .view-seg .order-caret { width: 28px; padding: 0; border-radius: 0 7px 7px 0; }
+#bar .view-seg .order-caret::before { border-color: currentColor; opacity: .62; }
+#bar #webLayoutToggle button { font-size: 12px; padding-inline: 8px; }
+#bar:has(#webLayoutToggle) .ng-mode-caption { display: none; }
+#bar :is(a, button):focus-visible { outline: 2px solid var(--ng-focus); outline-offset: -2px; }
+#progress { height: 2px; }
+#progress i { background: var(--ng-accent); opacity: 1; }
+
+/* On a large window the most-used reading controls fit a single line. */
+@media (min-width: 1090px) {
+  :root { --desk-first-row: 62px; --bar-h: 62px; }
+  #bar.ng-reader-bar {
+    grid-template: var(--bar-h) / auto auto minmax(75px, 1fr) auto minmax(0, 1fr) auto auto;
+  }
+  .ng-reading-band { display: contents; }
+  #bar .ng-reading-band .ng-outline { grid-area: 1 / 2; padding-inline: 8px; margin-inline-start: 2px; }
+  #bar .bar-titles { grid-area: 1 / 3; }
+  .ng-workspace-modes { grid-area: 1 / 4; }
+  .ng-mode-caption { display: none; }
+  .ng-reader-utilities { grid-area: 1 / 5; }
+  #bar .ng-reading-band .ng-dock-toggle { grid-area: 1 / 6; }
+  #bar .ng-reading-settings { grid-area: 1 / 7; }
+}
+@media (min-width: 1090px) and (max-width: 1360px) {
+  #bar .ng-reader-utilities .btn > span, #bar .ng-reading-settings > span, #bar .save-state > span { display: none; }
+}
+/* A full-width outside frame, not interior padding: saved measure, font, and margin anchors are unchanged. */
+#stage { padding-top: calc(var(--bar-h) + clamp(42px, 5vw, 75px)); }
+#paper {
+  isolation: isolate; position: relative;
+  color: var(--ng-text);
+}
+#paper::before {
+  content: ""; position: absolute; pointer-events: none; z-index: -1;
+  inset: -28px calc(0px - var(--desk-sheet-edge)) -37px;
+  background: var(--ng-panel); border: 1px solid var(--ng-line);
+  border-radius: 5px; box-shadow: var(--ng-shadow);
+}
+#paper .paper-head {
+  position: relative; padding-top: .65em; margin-bottom: 2em;
+}
+#paper .paper-head .kicker {
+  color: var(--ng-muted); font: 630 .62em/1.55 var(--ui);
+  letter-spacing: .015em; margin: 0 0 1em; overflow-wrap: anywhere;
+}
+#paper .paper-head h1 {
+  font-size: 1.91em; line-height: 1.24; letter-spacing: -.035em; margin: 0 0 .46em;
+  overflow-wrap: anywhere; text-wrap: balance;
+}
+#paper .paper-head .title-en { color: var(--ng-muted); margin-bottom: .8em; }
+#paper .paper-head .byline { font-size: .69em; color: var(--ng-muted); }
+.ng-paper-meta {
+  margin-top: 1.35em; padding-top: .65em; border-top: 1px solid var(--ng-line);
+  display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: .35em 1em;
+  color: var(--ng-muted);
+}
+#paper .paper-head .scope, .ng-paper-guide {
+  font: 400 13px/1.65 var(--ui); border: 0; margin: 0; padding: 0; overflow-wrap: anywhere;
+  color: var(--ng-muted);
+}
+#paper .paper-head .scope b { color: var(--ng-accent); font-weight: 650; }
+.ng-paper-guide summary { width: fit-content; cursor: pointer; padding: 4px 2px; color: var(--ng-accent); }
+.ng-paper-guide[open] { flex-basis: 100%; }
+.ng-paper-guide p { margin: 2px 0; max-width: 66ch; }
+#paper .abstract {
+  padding: .8em 1.05em; background: var(--ng-drawer); color: var(--ng-text);
+  border: 1px solid var(--ng-line); border-inline-start: 3px solid var(--ng-accent); border-radius: 6px;
+}
+#paper .blk-heading.h1 { padding-top: .8em; border-top: 1px solid var(--ng-line); }
+#paper .blk-heading .num { color: var(--ng-accent); font-variant-numeric: tabular-nums; }
+#paper .blk-heading.appendix-start { padding-top: 2.2em; }
+@media screen and (min-width: 1240px) {
+  body.no-margin:not(.side-open) #stage, body:not(.side-open) #stage:has(> #margin:empty) {
+    grid-template-columns: var(--gutter) minmax(0, var(--measure)) var(--gutter);
+    width: calc(var(--measure) + 2 * var(--gutter));
+  }
+  body:not(.side-open) #stage > #margin:empty { display: none; }
+}
+
+/* The drawer is a labeled navigation sheet; the inspector stays clearly distinct from the article. */
+#drawer {
+  inset: 8px auto 8px 8px; width: min(348px, 90vw); max-width: 100%;
+  transform: translateX(calc(-100% - 16px)); background: var(--ng-panel);
+  border: 1px solid var(--ng-glass-rim); border-radius: 16px; color: var(--ng-text); box-shadow: var(--ng-float);
+}
+@supports (backdrop-filter: blur(14px)) {
+  #drawer { background: color-mix(in srgb, var(--ng-panel) 91%, transparent); backdrop-filter: blur(23px) saturate(1.16); }
+}
+.ng-outline-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 22px 18px 9px; }
+.ng-outline-head h2 { margin: 0; font: 660 23px/1.2 var(--ui); letter-spacing: -.035em; }
+.ng-outline-head .btn { width: 40px; height: 40px; border: 1px solid var(--ng-line); font-size: 22px; color: var(--ng-muted); }
+#drawer .drawer-tabs { overflow-x: auto; scrollbar-width: thin; flex-shrink: 0; padding: 5px 12px 10px; gap: 4px; }
+#drawer .drawer-tabs button {
+  flex: none; font: 550 12px/1.2 var(--ui); color: var(--ng-muted); border: 0;
+  border-radius: 7px; min-height: 34px; padding: 5px 8px; margin: 0;
+}
+#drawer .drawer-tabs button.on, #readerDock .dock-tab-item.active {
+  background: var(--ng-accent-soft); color: var(--ng-accent);
+}
+#drawer .drawer-body { padding: 14px 22px 36px; }
+#drawer .outline a[aria-current="location"] { background: var(--ng-accent-soft); color: var(--ng-accent); box-shadow: inset 3px 0 var(--ng-accent); }
+#readerDock { background: var(--ng-panel); border-color: var(--ng-line); }
+#readerDock .dock-head { min-height: 44px; background: var(--ng-canvas); border-color: var(--ng-line); }
+#readerDock .dock-tab-item.active { box-shadow: none; }
+#readerFind, #selbar, #blockbar, #settings.menu { border-radius: 12px; border: 1px solid var(--ng-line); box-shadow: var(--ng-shadow); }
+#readerFind { background: var(--ng-panel); }
+#selbar, #blockbar { background: var(--desk-glass); }
+@supports ((backdrop-filter: blur(10px)) or (-webkit-backdrop-filter: blur(10px))) and (background: color-mix(in srgb, white 90%, transparent)) {
+  #selbar, #blockbar {
+    background: color-mix(in srgb, var(--desk-glass) 92%, transparent);
+    -webkit-backdrop-filter: blur(16px) saturate(1.1); backdrop-filter: blur(16px) saturate(1.1);
+  }
+}
+@media (max-width: 960px) {
+  #bar .ng-reader-utilities .save-state > span { display: none; }
+  #bar .ng-reader-utilities .save-state { padding-inline: 3px; }
+  #bar .ng-reader-utilities .job-state:not(:empty) { max-width: 10vw; }
+}
+@media (min-width: 761px) and (max-width: 1179px) {
+  body.side-open #paper { --desk-sheet-edge: 8px; }
+}
+@media (max-width: 760px) {
+  :root { --desk-first-row: 46px; --bar-h: 94px; --desk-padding: 8px; }
+  #bar.ng-reader-bar { gap: 0 2px; }
+  #bar .btn { height: 42px; min-width: 42px; padding-inline: 6px; }
+  #bar .ng-reading-band > .btn { height: 40px; }
+  #bar .brand-back { gap: 2px; }
+  #bar .ng-reading-settings { padding: 0 6px; min-width: 40px; height: 36px; }
+  #bar .ng-reader-utilities { gap: 0; }
+  #bar .ng-reader-utilities :is(.btn > span, .job-state), #bar .ng-reading-settings > span,
+  #bar .bar-section { display: none; }
+  #bar .ng-reader-utilities .save-state { padding: 0 4px; }
+  #bar .ng-reading-band .btn > span { display: inline; }
+  #bar .bar-titles { display: flex; margin-inline: 3px; }
+  #bar .ng-reader-command-group { gap: 0; padding: 1px; }
+  #bar .ng-reader-command-group > .btn { width: 34px; min-width: 34px; height: 35px; padding: 0; }
+  .ng-reading-band { gap: 4px; }
+  .ng-workspace-modes { gap: 0; }
+  .ng-mode-caption { display: none; }
+  #bar .view-seg button { height: 38px; padding-inline: 11px; }
+  #bar .view-seg .order-caret { width: 28px; }
+  #settings.menu .view-row-narrow { display: none !important; }
+  :root:has(body.web-article:not(.mobile-read)) { --bar-h: 138px; }
+  .web-article .ng-reading-band {
+    grid-template-areas: "outline modes dock" "layout layout layout";
+    grid-template-columns: minmax(42px, 1fr) auto minmax(42px, 1fr); grid-template-rows: 48px 43px;
+  }
+  .web-article .ng-workspace-modes { display: contents; }
+  .web-article .ng-outline { grid-area: outline; }
+  .web-article .ng-dock-toggle { grid-area: dock; }
+  .web-article #bar .view-seg, .web-article .ng-original-badge { grid-area: modes; justify-self: center; }
+  .web-article #bar #webLayoutToggle { grid-area: layout; justify-self: center; }
+  #stage { padding-top: calc(var(--bar-h) + 26px); }
+  #paper { --desk-sheet-edge: 12px; }
+  #paper::before { inset-block-start: -14px; border-radius: 12px; box-shadow: none; }
+  #paper .paper-head { padding-top: 1em; margin-bottom: 1.8em; }
+  #paper .paper-head h1 { font-size: 1.58em; }
+}
+@media (max-width: 560px) {
+  #bar .ng-reading-band .btn > span, #bar .ng-doc-nav .brand-back span { display: none; }
+  #bar .ng-doc-nav { gap: 0; }
+  #bar .ng-reader-utilities .save-state { padding: 0 2px; }
+  #bar .ng-reading-band { padding-inline: 6px; }
+  #bar .ng-reader-utilities .demo-pill { padding-inline: 3px; font-size: 10px; }
+  #bar .view-seg button { font-size: 12px; padding-inline: 8px; }
+  #bar .view-seg .order-caret { width: 26px; }
+}
+@media (max-width: 359px) {
+  #bar .view-seg button { padding-inline: 5px; }
+  #bar .ng-reading-band { gap: 1px; padding-inline: 2px; }
+  #bar .ng-doc-nav .citation-return { max-width: 42px; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  #bar.ng-reader-bar, #drawer, #selbar, #blockbar {
+    background: var(--ng-panel); box-shadow: none;
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+}
+@media (forced-colors: active) {
+  #bar .view-seg button.on, #bar .btn[aria-expanded="true"], #drawer .drawer-tabs button.on,
+  #readerDock .dock-tab-item.active { outline: 2px solid Highlight; outline-offset: -2px; }
+  #bar .ng-reading-settings, #bar .ng-reading-band > .btn { border-color: ButtonText; }
+  #paper::before { box-shadow: none; }
+}
+@media print {
+  body { background: white; }
+  #paper { color: black; }
+  #stage { padding: 0; }
+  #paper::before { display: none; }
+  #paper .paper-head { border: 0; padding: 0; }
+  .ng-paper-guide { display: none; }
+}

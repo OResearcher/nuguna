@@ -40,7 +40,7 @@
   /* 顶栏和窄屏 Aa 共用一份按钮；窄屏没地方弹菜单，顺序直接排成第二行 */
   PR.viewSegHtml = function (narrow) {
     const L = PR.viewLabels(), v = PR.readingView();
-    const b = (k) => '<button data-view="' + k + '" class="' + (v === k ? "on" : "") + '" title="' + PR.esc(viewTitle(k, L)) + '">' + PR.esc(L[k]) + "</button>";
+    const b = (k) => '<button data-view="' + k + '" class="' + (v === k ? "on" : "") + '" aria-pressed="' + (v === k) + '" title="' + PR.esc(viewTitle(k, L)) + '">' + PR.esc(L[k]) + "</button>";
     if (!narrow) return '<div class="seg view-seg">' + b("original") + b("translation") + b("both") + "</div>";
     const o = (k) => '<button data-order="' + k + '" class="' + (PR.prefs.biOrder === k ? "on" : "") + '">' + PR.esc(PR.t("{what}在前", { what: L[k] })) + "</button>";
     return '<div class="seg view-seg">' + b("original") + b("translation") + b("both") + "</div>" +
@@ -84,6 +84,7 @@
       const k = btn.dataset.view;
       btn.textContent = L[k];
       btn.classList.toggle("on", v === k);
+      btn.setAttribute("aria-pressed", String(v === k));
       btn.title = viewTitle(k, L);
     });
     const caret = PR.$("#bar [data-order-menu]");

@@ -1,4 +1,10 @@
 {
+  "阅读状态": "Reading status",
+  "显示方式": "View options",
+  "列表视图": "List view",
+  "网格视图": "Grid view",
+  "我的文献库": "My library",
+  "清除搜索": "Clear search",
   "粘贴链接、arXiv 编号、DOI 或论文标题": "Paste a link, arXiv ID, DOI, or paper title",
   "单句补译未返回译文": "No sentence translation was returned",
   "正文已变更，请重试单句补译": "The saved text changed. Retry the sentence repair.",

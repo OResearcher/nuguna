@@ -251,7 +251,8 @@
     const r = pendingSel.rect, w = bar.offsetWidth;
     const x = Math.min(innerWidth - w - 8, Math.max(8, r.left + r.width / 2 - w / 2));
     const above = r.top - bar.offsetHeight - 8;
-    const y = Math.max(58, Math.min(innerHeight - bar.offsetHeight - 8, above < 58 ? r.bottom + 8 : above));
+    const first = PR.readerToolsTop?.() ?? 58;
+    const y = Math.max(first, Math.min(innerHeight - bar.offsetHeight - 8, above < first ? r.bottom + 8 : above));
     bar.style.left = x + "px"; bar.style.top = y + "px";
     if (selected.liveToken) PR.displayLiveSelection?.(bar, selected.liveToken);
   }

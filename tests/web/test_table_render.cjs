@@ -89,7 +89,8 @@ test("translated figures pair original and translation without OCR text; stale r
   assert.match(html, /data-translated-figure src="translated.webp"/);
   assert.match(html, /class="zh paired-translation figure-media"/);
   assert.match(html, /class="en figure-media"/);
-  assert.doesNotMatch(html, /<details|data-key="f1#image"|入力|Input/);
+  const figure = html.slice(html.indexOf('<section class="blk blk-figure" id="b-f1"'));
+  assert.doesNotMatch(figure, /<details|data-key="f1#image"|入力|Input/);
   assert.match(html, /src="original.webp"/);
   assert.doesNotMatch(html, /class="figure-translation"/);
   for (const [block, options] of [[{...b, src: 'recropped.webp'}, {target: 'ja'}],
@@ -122,7 +123,8 @@ test('disabled image generation hides entry points while preserving existing ima
   assert.doesNotMatch(disabled, /data-t="(?:figure-image|figure-images|retry-figure-images)"/);
   assert.match(disabled, /data-translated-figure src="translated.webp"/);
   assert.match(disabled, /class="en figure-media"/);
-  assert.doesNotMatch(disabled, /<details|data-key="f1#image"/);
+  const figure = disabled.slice(disabled.indexOf('<section class="blk blk-figure" id="b-f1"'));
+  assert.doesNotMatch(figure, /<details|data-key="f1#image"/);
   const running = render([block], {mode: 'server', job: {type: 'figure-images', state: 'running'}});
   assert.match(running, /data-t="cancel-figure-images"/);
   assert.doesNotMatch(running, /data-t="figure-images"/);

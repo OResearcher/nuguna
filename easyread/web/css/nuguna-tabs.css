@@ -1,0 +1,49 @@
+/* The tab strip is window navigation, separate from document content. */
+body.ng-window { background: var(--ng-canvas); color: var(--ng-text); }
+.ng-window .tabs-bar {
+  height: 47px; flex: 0 0 47px; gap: 12px; display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+  padding: 0 13px; background: var(--ng-rail); border-color: var(--ng-line);
+}
+.ng-window-brand {
+  display: inline-flex; align-items: center; gap: 7px;
+  color: var(--ng-text); font: 740 .84rem/1 var(--ui); letter-spacing: -.035em;
+}
+.ng-window-brand img { width: 24px; height: 24px; border-radius: 6px; }
+.ng-window #tabs {
+  height: 100%; align-items: center; gap: 4px; scrollbar-width: thin; padding: 3px 1px;
+}
+.ng-window .paper-tab {
+  height: 34px; border-radius: 8px; color: var(--ng-muted); min-width: 72px;
+  background: transparent; border: 1px solid transparent;
+}
+.ng-window .paper-tab:not(.active):hover { background: var(--ng-accent-soft); color: var(--ng-accent); }
+.ng-window .paper-tab.active { color: var(--ng-text); background: var(--ng-panel); border-color: var(--ng-glass-rim);
+  box-shadow: inset 0 1px var(--ng-glass-light), var(--ng-glass-shadow); }
+.ng-window .paper-tab.active::after { display: none; }
+.ng-window .paper-tab .tab-title { color: inherit; font-size: .79rem; font-weight: 580; padding: 7px 9px; }
+.ng-window .paper-tab.active .tab-title { font-weight: 720; }
+.ng-window .paper-tab.is-library:not(.active) { margin-inline-end: 4px; background: var(--ng-canvas); }
+.ng-window .paper-tab.is-library .tab-title::before {
+  content: ""; display: inline-block; width: 10px; height: 8px;
+  border: 1px solid currentColor; border-inline-start-width: 3px;
+  border-radius: 2px; margin-inline-end: 7px;
+}
+.ng-window .paper-tab .tab-close { color: inherit; opacity: .85; border-radius: 6px; margin-inline-end: 4px; }
+.ng-window .paper-tab .tab-close:hover { background: var(--ng-accent-soft); color: var(--ng-accent); }
+.ng-window #newTab {
+  display: grid; place-items: center; width: 33px; height: 33px; border-radius: 7px;
+  color: var(--ng-muted); border: 1px solid var(--ng-line); font-size: 1.25rem;
+}
+.ng-window #newTab:hover { background: var(--ng-accent-soft); color: var(--ng-accent); }
+.ng-window .tabs-bar :is(button, a):focus-visible { outline-offset: -2px; }
+.ng-window .interactive-toolbar { background: var(--ng-panel); border-color: var(--ng-line); }
+@media (max-width: 520px) {
+  .ng-window .tabs-bar { gap: 6px; padding-inline: 8px; }
+  .ng-window-brand span { display: none; }
+  .ng-window .paper-tab { max-width: 154px; }
+  .ng-window #newTab { width: 40px; height: 40px; }
+}
+@media (forced-colors: active) {
+  .ng-window .paper-tab.active { outline: 1px solid Highlight; outline-offset: -1px; }
+}

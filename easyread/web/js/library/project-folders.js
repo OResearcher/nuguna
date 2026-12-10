@@ -295,7 +295,7 @@
     }
     const row = e.target.closest("[data-project]");
     if (row) showProject(row.dataset.project);
-    if (row || e.target.closest("[data-view], [data-cat]")) toggleSidebar(false);
+    if (narrow.matches && (row || e.target.closest("[data-view], [data-cat]"))) toggleSidebar(false);
   });
   side.addEventListener("contextmenu", (e) => {
     const row = e.target.closest(".srow[data-project]");
@@ -306,14 +306,27 @@
   });
 
   const narrow = matchMedia("(max-width: 760px)");
-  const toggle = PR.$("#librarySidebarBtn"), backdrop = PR.$("#librarySideBackdrop");
-  toggle.innerHTML = PR.icon("menu", "sm");
+  const toggle = PR.$("#librarySidebarBtn"), backdrop = PR.$("#librarySideBackdrop"), lib = PR.$(".lib");
+  const sidebarKey = "nuguna-library-sidebar";
+  let desktopOpen = PR.ls.get(sidebarKey, true) !== false;
   function toggleSidebar(open) {
-    side.classList.toggle("side-open", open);
+    side.classList.toggle("side-open", narrow.matches && open);
+    lib.classList.toggle("ng-side-hidden", !narrow.matches && !open);
     toggle.setAttribute("aria-expanded", String(open));
-    backdrop.hidden = !open;
+    backdrop.hidden = !narrow.matches || !open;
   }
-  toggle.onclick = () => toggleSidebar(backdrop.hidden);
+  const fitSidebar = () => toggleSidebar(!narrow.matches && desktopOpen);
+  toggle.onclick = () => {
+    if (narrow.matches) {
+      const open = backdrop.hidden;
+      toggleSidebar(open);
+      if (open) (side.querySelector('[aria-current="true"]') || side.querySelector('a,button,[tabindex]'))?.focus();
+    } else {
+      desktopOpen = !desktopOpen;
+      PR.ls.set(sidebarKey, desktopOpen);
+      toggleSidebar(desktopOpen);
+    }
+  };
   backdrop.onclick = () => { toggleSidebar(false); toggle.focus(); };
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !e.defaultPrevented && !backdrop.hidden &&
@@ -321,5 +334,6 @@
       toggleSidebar(false); toggle.focus();
     }
   });
-  narrow.addEventListener("change", () => toggleSidebar(false));
+  narrow.addEventListener("change", fitSidebar);
+  fitSidebar();
 })(window.PR);

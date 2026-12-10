@@ -12,6 +12,11 @@
   if (stableLayout) document.documentElement.classList.add("stable-text-layout");
   let current = null;
   const bar = () => PR.$("#blockbar");
+  // Toolbar height varies by viewport and mode; its actual bottom also accounts for mobile export auto-hide.
+  PR.readerToolsTop = () => {
+    const header = PR.$("#bar");
+    return Math.max(0, header?.getBoundingClientRect?.().bottom ?? header?.offsetHeight ?? 0) + 8;
+  };
 
   PR.currentBlock = () => current;
   PR.toggleEn = function (id, force) {
@@ -73,9 +78,10 @@
     if (!el) return PR.hideBlockbar();
     const r = rectOf(el), w = bar().offsetWidth;
     const top = r.top - bar().offsetHeight - 6;
-    if (r.bottom < 60 || r.top > innerHeight) { bar().classList.remove("open"); return; }
+    const first = PR.readerToolsTop();
+    if (r.bottom < first || r.top > innerHeight) { bar().classList.remove("open"); return; }
     bar().style.left = Math.max(8, Math.min(innerWidth - w - 8, r.right - w + 8)) + "px";
-    bar().style.top = Math.max(58, top) + "px";
+    bar().style.top = Math.max(first, top) + "px";
   }
   PR.hideBlockbar = () => bar().classList.remove("open");
   window.addEventListener("scroll", PR.throttle(placeBar, 30), { passive: true });

@@ -19,6 +19,10 @@
     ["translating", PR.t("翻译中"), "sparkle", (i) => i.job && ["queued", "running"].includes(i.job.state) && i.job.type !== "prepare"],
   ];
   L.VIEWS = BUILTIN.concat(AUTO);
+  // Native quick filters and the full sidebar share one navigation path.
+  L.chooseView = function (view) {
+    L.view = view; L.tag = null; L.select(null); PR.$(".main").scrollTop = 0; L.render();
+  };
   const RECENT_SHORT = 5, RECENT_MAX = 10;
   const ui = { adding: false, renaming: null, recentOpen: false };
   const T = PR.catTree;
@@ -30,7 +34,8 @@
   /* “分类”这一组的行（内置分类和自建分类树）左边都留箭头槽，使图标对齐；内置分类悬停不出“⋯”保持清爽（右键可置顶/隐藏），置顶区保留“⋯”方便取消置顶 */
   function viewRow(v, pinnedRow) {
     const [k, label, icon, fn] = v;
-    return '<div class="srow' + (pinnedRow ? "" : " tree") + (L.view === k && !L.tag ? " on" : "") + '" data-view="' + k + '"' + (pinnedRow ? " data-pinrow" : "") + ">" +
+    const active = L.view === k && !L.tag;
+    return '<div class="srow' + (pinnedRow ? "" : " tree") + (active ? " on" : "") + '" data-view="' + k + '" role="button" tabindex="0"' + (active ? ' aria-current="true"' : "") + (pinnedRow ? " data-pinrow" : "") + ">" +
       (pinnedRow ? "" : PR.foldSlot(false)) + PR.icon(icon, "sm") + '<span class="t">' + label + '</span><span class="n">' + count(fn) + "</span>" + (pinnedRow ? more : "") + "</div>";
   }
   function catRow(c, pinnedRow, kids, open, depth) {
@@ -46,7 +51,8 @@
     const display = pinnedRow ? T.label(c) : T.leaf(c);
     const pathTip = info?.path || (hasPath && T.parent(c) ? L.folderInfo?.(T.parent(c))?.path : "");
     const tip = [T.label(c), pathTip || "", hasAuto ? PR.t("加入后自动翻译") : ""].filter(Boolean).join(" · ");
-    return '<div class="srow' + tree + (L.tag === c ? " on" : "") + '" data-cat="' + PR.esc(c) + '"' + (pinnedRow ? " data-pinrow" : ' draggable="true"') + lvl + ' title="' + PR.esc(tip) + '">' +
+    const active = L.tag === c;
+    return '<div class="srow' + tree + (active ? " on" : "") + '" data-cat="' + PR.esc(c) + '" role="button" tabindex="0"' + (active ? ' aria-current="true"' : "") + (pinnedRow ? " data-pinrow" : ' draggable="true"') + lvl + ' title="' + PR.esc(tip) + '">' +
       slot + fIcon + '<span class="t">' + PR.esc(display) + "</span>" + badge + '<span class="n">' + count((i) => L.inCat(i, c)) + "</span>" + more + "</div>";
   }
   const addRow = () => '<div class="srow tree editing">' + PR.foldSlot(false) + PR.icon("tag", "sm") + '<input class="side-input" data-new placeholder="' + PR.t("分类名，回车") + '" maxlength="' + T.MAX_NAME + '"></div>';
@@ -75,9 +81,10 @@
       return view ? viewRow(view, true) : "";
     }).join("");
     let h = pinned ? "<h3>" + PR.t("置顶") + '</h3><div class="sgroup">' + pinned + "</div>" : "";
-    h += "<h3>" + PR.t("分类") + '<button class="h-add" data-add title="' + PR.t("新建分类") + '">' + PR.icon("plus", "sm") + '</button></h3><div class="sgroup" data-drop-zone>' +
+    h += "<h3>" + PR.t("文献库") + '</h3><div class="sgroup" data-drop-zone>' +
       BUILTIN.filter(([k]) => k === "all" || (!L.side.hidden.includes(k) && !isPinned("v:" + k))).map((v) => viewRow(v)).join("") +
-      AUTO.filter(([k, , , fn]) => count(fn) && !L.side.hidden.includes(k)).map((v) => viewRow(v)).join("") +
+      AUTO.filter(([k, , , fn]) => count(fn) && !L.side.hidden.includes(k)).map((v) => viewRow(v)).join("") + "</div>";
+    h += "<h3>" + PR.t("分类") + '<button class="h-add" data-add aria-label="' + PR.t("新建分类") + '" title="' + PR.t("新建分类") + '">' + PR.icon("plus", "sm") + '</button></h3><div class="sgroup" data-drop-zone>' +
       catTree(cats) + extraProjects +
       (ui.adding ? addRow() : "") +
       (!ui.adding ? '<button class="srow tree hint-row' + (hasFolders ? " new-drop-row" : "") + '" data-add>' + PR.foldSlot(false) + PR.icon("plus", "sm") + '<span class="t">' + (hasFolders ? PR.t("拖到这里新建分类") : PR.t("新建分类，把论文拖进来")) + "</span></button>" : "") + "</div>";
@@ -161,9 +168,10 @@
     if (addBtn) return startAdd(null, addBtn);
     if (e.target.closest("[data-recent]")) { ui.recentOpen = !ui.recentOpen; return L.render(); }
     if (!row) return;
-    if (row.dataset.view) { L.view = row.dataset.view; L.tag = null; L.render(); }
+    if (row.dataset.view) L.chooseView(row.dataset.view);
     else if (row.dataset.cat) {
       L.tag = L.tag === row.dataset.cat ? null : row.dataset.cat; L.view = "all";
+      PR.$(".main").scrollTop = 0;
       if (e.detail === 2 && row.querySelector("[data-fold]")) return L.toggleFold(row.dataset.cat);
       L.render();
     }
@@ -193,7 +201,16 @@
   }
   side.addEventListener("keydown", (e) => {
     const inp = e.target.closest(".side-input");
-    if (!inp) return;
+    if (!inp) {
+      const row = e.target.closest('.srow[role="button"]');
+      if (!row) return;
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault(); e.stopPropagation(); row.click();
+        if (matchMedia("(max-width: 760px)").matches) PR.$("#list").focus({ preventScroll: true });
+        else (PR.$('.srow[aria-current="true"]', side) || side.querySelector(".srow[tabindex]"))?.focus();
+      }
+      return;
+    }
     if (e.key === "Enter") { e.preventDefault(); commitInput(inp); }
     if (e.key === "Escape") { e.preventDefault(); commitInput(inp, true); }
     e.stopPropagation();

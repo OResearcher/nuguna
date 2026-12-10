@@ -1,4 +1,11 @@
 /* 手机版（mobile.js）：顶栏只剩标题和 Aa，正文只剩论文本身 */
+:root:has(body.mobile-read) { --bar-h: 48px; --desk-first-row: 48px; }
+body.mobile-read #bar.ng-reader-bar { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 1fr; }
+body.mobile-read #bar.ng-reader-bar .bar-titles { grid-area: 1 / 1; margin-inline-start: var(--desk-padding); }
+body.mobile-read #bar.ng-reader-bar .bar-title { color: var(--ng-text); }
+body.mobile-read #bar.ng-reader-bar .ng-reading-settings { grid-area: 1 / 2; }
+body.mobile-read .ng-paper-meta { display: none; }
+body.mobile-read #settings.menu .view-row-narrow { display: block !important; }
 body.mobile-read #bar > :not(.bar-titles):not(.grow):not([data-act="settings"]) { display: none !important; }
 body.mobile-read #bar .bar-titles { display: block !important; flex: 1; min-width: 0; overflow: hidden; padding-left: 6px; }
 body.mobile-read #bar .bar-title { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: none; font-size: 14px; color: var(--ink-2); }

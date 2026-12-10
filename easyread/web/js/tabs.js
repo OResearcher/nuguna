@@ -159,6 +159,7 @@
   }
   function create(id, url, title) {
     const node = document.createElement("div"); node.className = "paper-tab";
+    if (id === "library") node.classList.add("is-library");
     const button = document.createElement("button"); button.className = "tab-title";
     button.setAttribute("role", "tab"); button.id = "tab-" + id;
     button.textContent = title; button.onclick = () => select(id); node.append(button);

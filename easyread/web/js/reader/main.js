@@ -14,7 +14,7 @@
   PR.on("figure-images-setting", () => { PR.hideBlockbar(); PR.rerenderKeepingPlace(); });
 
   /* 当前阅读的块：视口上部 30% 那条线穿过的块 */
-  PR.readingLine = () => innerHeight * 0.3;
+  PR.readingLine = () => Math.max(innerHeight * 0.3, Math.min(innerHeight - 1, PR.readerToolsTop?.() ?? 0));
   PR.readingBlock = function (line = PR.readingLine()) {
     let best = null;
     for (const el of PR.$$("#paper > .blk, #paper > .paper-head")) {
@@ -165,6 +165,10 @@
     PR.renderPaper(true);
     PR.citationNav.setup();
     PR.$('[data-act="dock"]').disabled = false;
+    for (const act of ["drawer", "notes"]) {
+      const shortcut = PR.$('[data-act="' + act + '"]');
+      if (shortcut) shortcut.disabled = false;
+    }
     PR.setupDemo();  // 署名要放在论文标题下面，得等正文渲染出来
     PR.applyMarks();
     PR.renderMargin();

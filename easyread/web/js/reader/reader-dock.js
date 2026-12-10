@@ -78,6 +78,7 @@
       document.body.classList.toggle(cls, next.has(key));
     PR.side = dock.hidden ? null : groups[current].active;
     toggle.setAttribute("aria-expanded", String(!dock.hidden));
+    PR.$('[data-act="notes"]')?.setAttribute("aria-expanded", String(next.has("notes")));
     PR.setSideSpace(!dock.hidden);
     if (next.has("notes") && !previous.has("notes")) PR.renderNotesPanel();
     if (next.has("pages") && !previous.has("pages") && !(PR.$(".pv-scroll .pv-page img")?.getAttribute("src"))) PR.syncPage(true);

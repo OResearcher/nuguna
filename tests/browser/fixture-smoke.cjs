@@ -32,12 +32,34 @@ async function main() {
     page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 1000 } });
     page.setDefaultTimeout(8000);
     await page.goto(url);
-    await page.locator('.row[data-id="sample-paper"]').click();
-    const reader = page.locator('#detail a[href^="/read/sample-paper"]');
+    await page.locator('#q').waitFor();
+    for (const width of [320, 390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      const search = await page.locator('#q').boundingBox();
+      const add = await page.locator('#importBtn').boundingBox();
+      assert.ok(search && search.width >= 84 && search.x >= 0 && search.x + search.width <= width + 1, 'Search is visible at ' + width + 'px');
+      assert.ok(add && add.width >= 32 && add.x >= 0 && add.x + add.width <= width + 1, 'Import is visible at ' + width + 'px');
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    }
+    const row = page.locator('.row[data-id="sample-paper"]');
+    const details = row.locator('[data-paper-detail]');
+    await details.click();
+    assert.equal(await details.getAttribute('aria-expanded'), 'true');
+    await details.click();
+    assert.equal(await details.getAttribute('aria-expanded'), 'false');
+    await page.locator('#q').fill('no-sample-matches-this');
+    await page.locator('[data-clear-library-search]').click();
+    const reader = row.locator('[data-open-paper]');
     await Promise.all([page.waitForURL('**/read/sample-paper*'), reader.click()]);
     await page.waitForLoadState('load');
     const paragraph = page.locator('#b-p1-1 .zh');
     await paragraph.waitFor();
+    for (const width of [320, 390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      const article = await page.locator('#paper').boundingBox();
+      assert.ok(article && article.width >= 180 && article.x >= 0, 'Reading surface is visible at ' + width + 'px');
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    }
     await paragraph.evaluate(el => {
       const range = document.createRange();
       range.selectNodeContents(el);

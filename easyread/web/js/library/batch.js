@@ -174,6 +174,7 @@
   list.addEventListener("click", (e) => {
     const r = e.target.closest(".row");
     if (!r) return;
+    if (!L.picking && e.target.closest("[data-open-paper]")) return;
     const box = e.target.closest("[data-pick]"), mod = e.ctrlKey || e.metaKey;
     if (!L.picking && !box && !mod) return;
     e.stopPropagation(); e.preventDefault();

@@ -32,7 +32,7 @@
         const pop = root.parentElement, r = selection.rect;
         let top = r.bottom + 8;
         if (top + pop.offsetHeight > window.innerHeight - 10) top = r.top - pop.offsetHeight - 8;
-        pop.style.top = Math.max(58, top) + "px";
+        pop.style.top = Math.max(PR.readerToolsTop?.() ?? 58, top) + "px";
       });
       sizeObserver.observe(root);
     }

@@ -21,17 +21,19 @@
   function readerUrl(id) {
     const main = PR.$(".main"), row = PR.$$(".row").find((r) => r.dataset.id === id);
     const bounds = main.getBoundingClientRect(), rect = row && row.getBoundingClientRect();
+    const top = PR.$(".ng-workspace-top")?.getBoundingClientRect().bottom;
+    const visibleTop = top && top > bounds.top && top < bounds.bottom ? top : bounds.top;
     const view = L.VIEWS.find((v) => v[0] === L.view) || L.VIEWS[0];
     return PR.libraryNav.readerUrl(id, {
       view: L.view, tag: L.tag, q: L.q, sort: L.sort, label: view[1],
       scroll: main.scrollTop,
-      offset: rect && rect.top >= bounds.top && rect.bottom <= bounds.bottom ? rect.top - bounds.top : null,
+      offset: rect && rect.top >= visibleTop && rect.bottom <= bounds.bottom ? rect.top - bounds.top : null,
     });
   }
   L.openReader = (id) => { location.href = readerUrl(id); };
   function prepareReaderLink(e) {
     const link = e.target.closest("a[href]");
-    if (!link || !link.closest("#detail, #side")) return;
+    if (!link || !link.closest("#detail, #side, #ngResume, #list [data-open-paper]")) return;
     const match = (link.getAttribute("href") || "").match(/^\/read\/([a-zA-Z0-9_-]+)(?:\?|$)/);
     if (match) link.href = readerUrl(match[1]);
   }
@@ -170,12 +172,19 @@
     const thumb = i.thumb ? '<div class="thumb" style="background-image:url(' + i.thumb + ')"></div>' : '<div class="thumb blank">' + PR.icon("pdf") + "</div>";
     const notes = i.notes + i.highlights ? '<span class="stat">' + PR.icon("note", "sm") + (i.notes + i.highlights) + (i.open_questions ? " · " + PR.t("{n} 问待答", { n: i.open_questions }) : "") + "</span>" : "";
     const prog = i.progress ? '<div class="meter" title="' + PR.t("阅读进度 {p}%", { p: Math.round(i.progress * 100) }) + '"><i style="width:' + Math.round(i.progress * 100) + '%"></i></div>' : "";
-    const picked = L.picked.has(i.id);
-    return '<div class="row' + (L.selected === i.id ? " on" : "") + (picked ? " picked" : "") + '" data-id="' + i.id + '" role="option" draggable="true"' + (L.picking ? ' aria-selected="' + picked + '"' : "") + ">" +
-      '<span class="pick" data-pick title="' + PR.t("勾选（批量操作）") + '">' + PR.icon("check", "sm") + "</span>" + thumb +
-      '<div><div class="t1">' + (i.starred ? '<span class="star">' + PR.icon("star") + "</span>" : "") + "<span>" + PR.titleHtml(title) + "</span></div>" + sub +
+    const picked = L.picked.has(i.id), selected = L.selected === i.id;
+    const label = PR.esc(PR.t("打开阅读") + " · " + title);
+    const read = '<a class="ng-row-read" data-open-paper href="/read/' + encodeURIComponent(i.id) + '" aria-label="' + label + '" title="' + PR.esc(PR.t("打开阅读")) + '">' +
+      '<span>' + PR.t("开始读") + '</span><svg aria-hidden="true" viewBox="0 0 20 20" class="i"><path d="M4 10h11m-4-4 4 4-4 4"/></svg></a>';
+    const info = '<button class="ng-row-info" type="button" data-paper-detail aria-controls="detail" aria-expanded="' + selected + '" aria-label="' + PR.t("查看详情") + '" title="' + PR.t("查看详情") + '">' +
+      '<svg aria-hidden="true" viewBox="0 0 20 20" class="i"><circle cx="10" cy="10" r="6.5"/><path d="M10 9.5v4M10 6.8v.2"/></svg></button>';
+    return '<div class="row' + (selected ? " on" : "") + (picked ? " picked" : "") + '" data-id="' + PR.esc(i.id) + '" role="listitem" draggable="true">' +
+      '<button type="button" class="pick" data-pick aria-label="' + PR.t("勾选（批量操作）") + '" aria-pressed="' + picked + '" title="' + PR.t("勾选（批量操作）") + '">' + PR.icon("check", "sm") + "</button>" + thumb +
+      '<div class="ng-row-copy"><div class="t1">' + (i.starred ? '<span class="star">' + PR.icon("star") + "</span>" : "") + "<span>" + PR.titleHtml(title) + "</span></div>" + sub +
       '<div class="t3">' + bits.map((b) => "<span>" + PR.esc(String(b)) + "</span>").join("<span>·</span>") + tags + "</div></div>" +
-      '<div class="side-info">' + statusPill(i) + prog + L.jobLine(i) + notes + "</div></div>";
+      '<div class="side-info">' + statusPill(i) + prog + L.jobLine(i) + notes + "</div>" +
+      '<div class="ng-row-actions">' + read + info + "</div></div>";
+
   }
 
   L.render = function () {
@@ -187,8 +196,10 @@
     L.renderProjectOptions?.(project);
     const scan = project?.scan;
     const pending = scan?.state === "scanning";
-    PR.$("#count").textContent = !list.length && !L.q && (pending || scan?.state === "error") ? "" : PR.t("{n} 篇", { n: list.length });
+    const count = PR.$("#count"), countLabel = !list.length && !L.q && (pending || scan?.state === "error") ? "" : PR.t("{n} 篇", { n: list.length });
+    if (count.textContent !== countLabel) count.textContent = countLabel;
     PR.renderBatch && PR.renderBatch(list);
+    L.renderWorkbench?.();
     L.renderAiActions?.();
     PR.renderStopAll && PR.renderStopAll();
     const status = L.loadStatus !== "ready" && L.items.length ? '<div class="up-status" role="status">' + loadHtml() + "</div>" : "";
@@ -206,7 +217,8 @@
   function emptyHtml() {
     if (!L.items.length && L.loadStatus !== "ready") return '<div class="empty-state" role="status">' + loadHtml() + "</div>";
     if (L.view.startsWith("project-") && !L.q) return '<div class="empty-state">' + PR.t("放入关联本机文件夹的 PDF 会自动出现在这里。") + "</div>";
-    if (L.items.length) return '<div class="empty-state"><div class="big">' + PR.t("没有符合条件的论文") + "</div>" + PR.t("换个关键词或筛选试试。") + "</div>";
+    if (L.items.length || L.q.trim()) return '<div class="empty-state">' + PR.icon("search") + '<div class="big">' + PR.t("没有符合条件的论文") + "</div>" + PR.t("换个关键词或筛选试试。") +
+      (L.q.trim() ? '<div><button type="button" class="btn line" data-clear-library-search>' + PR.t("清除搜索") + "</button></div>" : "") + "</div>";
     const ok = L.engineReady;
     return '<div class="welcome">' + PR.logo("hero") + "<h2>" + PR.t("把英文论文，读成舒服的中文") + "</h2>" +
       '<p class="sub">' + PR.t("导入 PDF，后台逐页翻译；公式、表格照原文排好，随时对照原文，边读边划线、记笔记、提问。") + "</p>" +
@@ -239,7 +251,11 @@
   L.select = function (id) {
     L.selected = id;
     PR.$(".lib").classList.toggle("has-detail", !!id);
-    PR.$$(".row").forEach((r) => r.classList.toggle("on", r.dataset.id === id));
+    PR.$$(".row").forEach((r) => {
+      const active = r.dataset.id === id;
+      r.classList.toggle("on", active);
+      r.querySelector?.("[data-paper-detail]")?.setAttribute("aria-expanded", String(active));
+    });
     PR.markSideLeaf && PR.markSideLeaf(id);
     PR.renderDetail && PR.renderDetail();
   };
@@ -269,8 +285,9 @@
       main.scrollTop = state.scroll;
       if (!row) return;
       if (state.offset !== null) main.scrollTop += row.getBoundingClientRect().top - main.getBoundingClientRect().top - state.offset;
-      const rect = row.getBoundingClientRect(), bounds = main.getBoundingClientRect(), head = PR.$(".list-head");
-      if (rect.top < bounds.top + head.offsetHeight || rect.bottom > bounds.bottom) row.scrollIntoView({ block: "center" });
+      const rect = row.getBoundingClientRect(), bounds = main.getBoundingClientRect();
+      const cover = PR.$(".ng-workspace-top")?.offsetHeight || PR.$(".list-head").offsetHeight;
+      if (rect.top < bounds.top + cover || rect.bottom > bounds.bottom) row.scrollIntoView({ block: "center" });
       PR.$("#list").focus({ preventScroll: true });
     });
   }
@@ -278,22 +295,34 @@
   /* ---------- 事件 ---------- */
   PR.$("#list").addEventListener("click", (e) => {
     if (e.target.closest("[data-library-retry]")) { L.load(); return; }
+    if (e.target.closest("[data-clear-library-search]")) {
+      const q = PR.$("#q");
+      L.q = q.value = ""; L.render(); q.focus();
+      return;
+    }
+    if (e.target.closest("[data-open-paper]")) return;
     const r = e.target.closest(".row");
-    if (r) L.select(r.dataset.id);
+    if (r) L.select(e.target.closest("[data-paper-detail]") && L.selected === r.dataset.id ? null : r.dataset.id);
   });
   /* 点列表空白处、侧栏、标题栏空白：收起右侧详情 */
   document.addEventListener("click", (e) => {
-    if (!L.selected || e.target.closest(".row, .srow[data-leaf], #detail, .dialog-backdrop, .menu, #toast, .topbar button, .topbar input, select")) return;
+    if (!L.selected || e.target.closest(".row, .srow[data-leaf], #detail, .dialog-backdrop, .menu, #toast, .ng-workspace-top, .ng-resume, select, dialog")) return;
     if (e.target.closest(".main, .side, .topbar")) L.select(null);
   });
-  PR.$("#list").addEventListener("dblclick", (e) => { const r = e.target.closest(".row"); if (r) L.openReader(r.dataset.id); });
+  PR.$("#list").addEventListener("dblclick", (e) => {
+    const r = e.target.closest(".row");
+    if (r && !e.target.closest("a, button")) L.openReader(r.dataset.id);
+  });
   PR.$("#list").addEventListener("contextmenu", (e) => {
+    if (e.target.closest("[data-open-paper]")) return;
     const r = e.target.closest(".row");
     if (!r) return;
     e.preventDefault();
     PR.rowMenu && PR.rowMenu(r.dataset.id, { x: e.clientX, y: e.clientY });
   });
-  PR.$("#q").addEventListener("input", PR.debounce((e) => { L.q = e.target.value; L.render(); }, 120));
+  PR.$("#q").addEventListener("input", PR.debounce((e) => {
+    L.q = e.target.value; PR.$(".main").scrollTop = 0; L.render();
+  }, 120));
   PR.$("#sort").addEventListener("change", (e) => { L.sort = e.target.value; PR.ls.set("easyread-sort", L.sort); L.render(); });
 
   document.addEventListener("keydown", (e) => {
@@ -311,6 +340,7 @@
       return;
     }
     if (PR.$(".dialog-backdrop.open, dialog[open], #libraryTypePanel:popover-open")) return;
+    if ((e.key === "Enter" || e.key === " ") && e.target.closest("button, a[href], summary")) return;
     const rows = PR.$$(".row");
     const idx = rows.findIndex((r) => r.dataset.id === L.selected);
     if (e.key === "/" || (e.key === "k" && (e.ctrlKey || e.metaKey))) { e.preventDefault(); PR.$("#q").focus(); }

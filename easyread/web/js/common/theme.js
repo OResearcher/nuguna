@@ -29,7 +29,7 @@ window.PR = window.PR || {};
 
   /* 放在顶栏的语言 / 阅读设置按钮前面 */
   document.addEventListener("DOMContentLoaded", () => {
-    const before = document.querySelector("#langBtn, #bar [data-act='settings']");
+    const before = document.querySelector("#langBtn, #bar .ng-reader-utilities [data-reader-find], #bar [data-act='settings']");
     if (!before) return;
     const btn = document.createElement("button");
     btn.className = "btn icon theme-btn";

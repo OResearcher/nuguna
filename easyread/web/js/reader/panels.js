@@ -123,7 +123,7 @@
   PR.resetType = () => { ["fs", "measure", "lh"].forEach((k) => (PR.prefs[k] = DEF[k])); PR.setPref("fs", DEF.fs, true); PR.toast(PR.t("已恢复默认字号和版心"), null, 1200); };
 
   /* ---------- 顶栏 ---------- */
-  PR.$("#backBtn").innerHTML = PR.icon("back", "sm") + PR.logo();
+  PR.$("#backBtn").innerHTML = PR.icon("back", "sm") + PR.logo() + "<span>" + PR.t("文献库") + "</span>";
   /* 在线演示：左上角回演示主页，顶栏多一个“在线演示”标记 */
   PR.setupDemo = function () {
     if (!S.demo) return;
@@ -132,8 +132,9 @@
     const pill = PR.el("a", { class: "demo-pill", href: S.demo.repo, target: "_blank", rel: "noopener", title: PR.t("这是在线演示；在 GitHub 上免费下载，装到自己电脑") }, PR.t("在线演示<span> · 免费下载</span>"));
     PR.$("#bar .save-state").before(pill);
   };
-  PR.$('[data-act="drawer"]').innerHTML = PR.icon("menu");
-  PR.$('[data-act="dock"]').innerHTML = PR.icon("page", "sm") + "<span>" + PR.t("侧栏") + "</span>";
+  const outlineTrigger = PR.$('[data-act="drawer"]');
+  if (outlineTrigger) outlineTrigger.innerHTML = PR.icon("menu") + "<span>" + PR.t("目录") + "</span>";
+  PR.$('[data-act="dock"]').innerHTML = PR.icon("panel", "sm") + "<span>" + PR.t("侧栏") + "</span>";
   PR.applyFeatures = function () {
     PR.syncDockFeatures?.();
   };
@@ -147,6 +148,7 @@
     const act = a.dataset.act;
     if (act === "drawer") PR.toggleDrawer();
     if (act === "dock") PR.toggleDock();
+    if (act === "notes") PR.toggleNotesPanel();
     if (act === "settings") { PR.renderSettings(); PR.$("#settings").classList.toggle("open"); }
   });
   document.addEventListener("mousedown", (e) => {
@@ -179,15 +181,31 @@
     PR.$('[data-tab="citations"]').hidden = PR.store.mode !== "server";
     PR.$('[data-tab="recent"]').hidden = PR.store.mode !== "server";
     const open = force != null ? force : !body.classList.contains("drawer-open");
+    if (open && !S.paper) return;
     body.classList.toggle("drawer-open", open);
-    if (open) PR.renderDrawer(true);
+    const drawer = PR.$("#drawer");
+    const restoreFocus = !open && drawer.contains(document.activeElement);
+    drawer.inert = !open;
+    outlineTrigger?.setAttribute("aria-expanded", String(open));
+    if (open) {
+      PR.renderDrawer(true);
+      drawer.querySelector("[data-close-drawer]")?.focus({ preventScroll: true });
+    } else if (restoreFocus) outlineTrigger?.focus({ preventScroll: true });
   };
-  PR.$("#scrim").onclick = () => PR.toggleDrawer(false);
+  const closeDrawer = () => PR.toggleDrawer(false);
+  PR.$("#scrim").onclick = closeDrawer;
+  PR.$("[data-close-drawer]")?.addEventListener("click", closeDrawer);
   if (PR.store.mode !== "server") PR.$('[data-tab="recent"]').hidden = true;  // 离线单文件版没有文献库
   PR.$(".drawer-tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; PR.renderDrawer(true); } });
 
   PR.renderDrawer = function (reopened = false) {
-    PR.$$(".drawer-tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
+    const title = PR.$(".ng-outline-head h2");
+    PR.$$(".drawer-tabs button").forEach((b) => {
+      const active = b.dataset.tab === tab;
+      b.classList.toggle("on", active);
+      b.setAttribute("aria-pressed", String(active));
+      if (active && title) title.textContent = b.textContent;
+    });
     const box = PR.$(".drawer-body");
     if (tab === "citations") PR.citationsDrawer(box, reopened);
     else box.innerHTML = ({ toc: tocHtml, terms: termsHtml, about: aboutHtml, recent: recentHtml })[tab]();
@@ -309,7 +327,7 @@
     const x = Math.min(innerWidth - w - 10, Math.max(10, r.left + r.width / 2 - w / 2));
     let y = r.bottom + 8;
     if (y + h > innerHeight - 10) y = r.top - h - 8;
-    pop.style.left = x + "px"; pop.style.top = Math.max(58, y) + "px";
+    pop.style.left = x + "px"; pop.style.top = Math.max(PR.readerToolsTop?.() ?? 58, y) + "px";
   };
   PR.hidePopover = () => {
     releasePopover();

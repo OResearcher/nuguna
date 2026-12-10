@@ -1,10 +1,11 @@
 /* Search rendered original and translated text without rewriting note/Math DOM. */
 (function (PR) {
   "use strict";
-  const panel = PR.el("section", { class: "reader-nav find-panel", hidden: true, "aria-label": PR.t("搜索") });
+  const panel = PR.el("section", { id: "readerFind", class: "reader-nav find-panel", hidden: true, "aria-label": PR.t("搜索") });
   panel.innerHTML = '<input class="input" type="search" aria-label="' + PR.t("搜索原文与译文") + '" placeholder="' + PR.t("搜索原文与译文") + '"><span class="find-count" role="status"></span><button class="btn" data-prev aria-label="' + PR.t("上一个结果") + '">↑</button><button class="btn" data-next aria-label="' + PR.t("下一个结果") + '">↓</button><button class="btn" data-close aria-label="' + PR.t("关闭") + '">×</button>';
   document.body.append(panel);
   const input = panel.querySelector("input"), count = panel.querySelector(".find-count");
+  const trigger = document.querySelector("[data-reader-find]");
   let hits = [], active = -1, returnFocus = null;
   function paint() {
     count.textContent = hits.length ? (active + 1) + " / " + hits.length : "0 / 0";
@@ -62,6 +63,7 @@
   }
   function close() {
     panel.hidden = true;
+    trigger?.setAttribute("aria-expanded", "false");
     for (const win of [window, PR.webContentWindow?.()].filter(Boolean)) {
       if (win.CSS?.highlights) { win.CSS.highlights.delete("reader-find"); win.CSS.highlights.delete("reader-find-active"); }
     }
@@ -71,8 +73,10 @@
   function open() {
     PR.finishPaperChunks?.();
     if (panel.hidden) returnFocus = document.activeElement;
-    panel.hidden = false; search(); input.focus(); input.select();
+    panel.hidden = false; trigger?.setAttribute("aria-expanded", "true");
+    search(); input.focus(); input.select();
   }
+  trigger?.addEventListener("click", () => panel.hidden ? open() : close());
   input.oninput = () => { search(); move(1); };
   panel.querySelector("[data-prev]").onclick = () => move(-1);
   panel.querySelector("[data-next]").onclick = () => move(1);
