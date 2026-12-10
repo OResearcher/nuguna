@@ -8,8 +8,10 @@
 """
 from __future__ import annotations
 
+import itertools
 import json
 import os
+import threading
 import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -19,6 +21,8 @@ from .fs_retry import retry_write
 from .glossary import valid_entries
 
 SCHEMA = 2
+
+_tmp_ids = itertools.count()  # write_json_atomic 临时文件序号
 
 
 def now_iso() -> str:
@@ -48,19 +52,25 @@ def read_json(path: Path, default=None):
 
 def write_json_atomic(path: Path, data) -> None:
     path = Path(path)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.{time.monotonic_ns()}.tmp")
-    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
-        f.write("\n")
-        f.flush()
-        os.fsync(f.fileno())
-    for attempt in range(20):
-        try:
-            os.replace(tmp, path)
-            return
-        except PermissionError:  # Windows：别的进程正在读，稍等重试
-            time.sleep(0.05 * (attempt + 1))
-    os.replace(tmp, path)
+    # 每次调用独占一个临时文件：Windows 时钟精度约 15.6 ms，按时间命名会让同进程的线程撞名
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.{next(_tmp_ids)}.tmp")
+    f = open(tmp, "x", encoding="utf-8", newline="\n")  # 独占创建：撞名直接报错，不会共用；权限仍随 umask
+    try:
+        with f:
+            json.dump(data, f, ensure_ascii=False, indent=1)
+            f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())
+        for attempt in range(20):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:  # Windows：别的进程正在读，稍等重试
+                time.sleep(0.05 * (attempt + 1))
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 @contextmanager
