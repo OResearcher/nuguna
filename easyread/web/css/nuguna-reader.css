@@ -44,6 +44,7 @@ body.ng-reader { background: var(--ng-canvas); }
 #bar .ng-reader-command-group { display: flex; align-items: center; gap: 1px; padding: 2px; border-radius: 10px; }
 #bar .ng-reader-command-group > .btn { height: 32px; min-width: 35px; border-radius: 7px; }
 #bar .ng-reader-command-group > .btn:focus-visible { outline-offset: -2px; }
+#bar .ng-ask-ai .i { color: var(--ng-accent); }  /* The single AI cue; fill and active state come from the shared group button rules. */
 #bar .ng-reading-settings b { font: 640 17px/1 var(--ng-title); color: var(--ng-text); }
 #bar .ng-doc-nav .brand-back { padding-inline: 5px; gap: 4px; }
 #bar .brand-back .mark { display: none; }

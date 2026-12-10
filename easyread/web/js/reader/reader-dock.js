@@ -29,6 +29,12 @@
   const owner = key => groups.findIndex(g => g.tabs.includes(key));
   const allowed = key => (key !== "pages" || (PR.feature("pages") && PR.state.paper?.meta?.source_type !== "web")) &&
     (key !== "chat" || (PR.feature("chat") && PR.chatView?.()));
+  function syncChatButton(open = shown) {
+    const button = PR.$('#bar [data-act="chat"]');
+    if (!button) return;
+    button.hidden = !allowed("chat");
+    button.setAttribute("aria-expanded", String(open.has("chat")));
+  }
   function title(key) {
     const block = PR.blockById?.[key.slice(4)];
     return key.startsWith("fig:") ? (block ? PR.media.label(block) : PR.t("图表")) : names[key];
@@ -79,6 +85,7 @@
     PR.side = dock.hidden ? null : groups[current].active;
     toggle.setAttribute("aria-expanded", String(!dock.hidden));
     PR.$('[data-act="notes"]')?.setAttribute("aria-expanded", String(next.has("notes")));
+    syncChatButton(next);
     PR.setSideSpace(!dock.hidden);
     if (next.has("notes") && !previous.has("notes")) PR.renderNotesPanel();
     if (next.has("pages") && !previous.has("pages") && !(PR.$(".pv-scroll .pv-page img")?.getAttribute("src"))) PR.syncPage(true);
@@ -114,6 +121,7 @@
   PR.syncDockFeatures = () => {
     for (const key of ["pages", "chat"]) if (!allowed(key) && owner(key) >= 0) PR.closeDockTab(key);
     if (!dock.hidden) draw();
+    else syncChatButton();
   };
   PR.pinDockFigure = id => { if (PR.media.isMedia(PR.blockById[id])) PR.openSide("fig:" + id); };
   dock.addEventListener("pointerdown", e => {

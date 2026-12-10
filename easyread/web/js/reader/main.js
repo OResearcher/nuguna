@@ -165,7 +165,7 @@
     PR.renderPaper(true);
     PR.citationNav.setup();
     PR.$('[data-act="dock"]').disabled = false;
-    for (const act of ["drawer", "notes"]) {
+    for (const act of ["drawer", "notes", "chat"]) {
       const shortcut = PR.$('[data-act="' + act + '"]');
       if (shortcut) shortcut.disabled = false;
     }
