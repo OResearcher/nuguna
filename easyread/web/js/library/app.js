@@ -7,9 +7,14 @@
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => PR.applyTheme(PR.ls.get("easyread-prefs", {}).theme));
 
 
-  PR.$("#importBtn").innerHTML = PR.icon("plus", "sm") + "<span>" + PR.t("导入论文") + "</span>";
+  const importButton = PR.$("#importBtn");
+  const importLabel = PR.t("导入论文");
+  importButton.innerHTML = PR.icon("plus", "sm") + "<span>" + importLabel + "</span>";
+  importButton.ariaLabel = importLabel;
   PR.$("#settingsBtn").innerHTML = PR.icon("gear");
   PR.$(".search .si").outerHTML = PR.icon("search");
+  const searchInput = PR.$("#q");
+  searchInput.ariaLabel = searchInput.placeholder;
   PR.$("#sort").value = L.sort;
 
   L.byId = (id) => L.items.find((i) => i.id === id);

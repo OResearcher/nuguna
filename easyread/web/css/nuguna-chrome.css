@@ -1,0 +1,166 @@
+/* Nuguna chrome: opaque reading canvas, glass reserved for navigation and controls. */
+:root {
+  --chrome-solid: #fbf9f5;
+  --chrome-glass: rgba(251, 249, 245, .84);
+  --chrome-edge: #ded8cc;
+  --chrome-glint: rgba(255, 255, 255, .72);
+  --chrome-shadow: 0 4px 18px rgba(43, 37, 27, .07);
+  --chrome-selected: #e0ecef;
+  --chrome-focus: #236175;
+}
+:root[data-theme="dark"] {
+  --chrome-solid: #272521;
+  --chrome-glass: rgba(39, 37, 33, .87);
+  --chrome-edge: #4e4940;
+  --chrome-glint: rgba(255, 255, 255, .11);
+  --chrome-shadow: 0 4px 18px rgba(0, 0, 0, .25);
+  --chrome-selected: #31474d;
+  --chrome-focus: #9ccddd;
+}
+
+/* A legible solid surface is the default when backdrop filtering is missing. */
+.topbar, .tabs-bar, #selbar, #blockbar {
+  background: var(--chrome-solid);
+  border-color: var(--chrome-edge);
+  box-shadow: inset 0 1px var(--chrome-glint), var(--chrome-shadow);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+#selbar, #blockbar { border-radius: 13px; }
+.topbar .btn, .tabs-bar #newTab, .topbar .search, .topbar .engine-chip {
+  border-radius: 999px;
+}
+.topbar .btn { justify-content: center; }
+.topbar .btn:not(.accent):not(.primary):not(.danger) { color: var(--ink-2); }
+.topbar .btn:not(.accent):not(.primary):not(.danger):is(:hover, .on, [aria-expanded="true"]),
+.tabs-bar #newTab:hover {
+  background: var(--chrome-selected);
+  color: var(--ink);
+}
+.topbar .btn.accent { font-weight: 650; box-shadow: inset 0 1px var(--chrome-glint); }
+.topbar .search {
+  background: var(--surface);
+  color: var(--ink-2);
+  box-shadow: inset 0 0 0 1px var(--chrome-edge);
+}
+.topbar .search input::placeholder { color: var(--ink-2); }
+.topbar .search:focus-within { box-shadow: inset 0 0 0 2px var(--chrome-focus); }
+.topbar .engine-chip:not(.bad):not(.update-chip) { color: var(--ink-2); }
+
+.topbar .view-seg {
+  border-radius: 999px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--chrome-edge);
+}
+.topbar .view-seg button { border-radius: 999px; color: var(--ink-2); }
+.topbar .view-seg button.on {
+  color: var(--ink);
+  font-weight: 650;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--chrome-edge), 0 1px 3px rgba(0, 0, 0, .12);
+}
+
+#drawer, .lib > .side, #readerDock {
+  background: var(--chrome-solid);
+  border-color: var(--chrome-edge);
+}
+#drawer .drawer-tabs, #readerDock .dock-head {
+  background: var(--chrome-solid);
+}
+#readerDock :is(.dock-tab-item, .dock-tab-close, .dock-add) { border-radius: 999px; }
+#readerDock .dock-tab-item.active {
+  background: var(--chrome-selected);
+  box-shadow: inset 0 0 0 1px var(--chrome-edge);
+}
+.lib > .side :is(button, .srow, a.recent) { border-radius: 10px; }
+.lib > .side :is(button, .srow).on:not(.editing) {
+  color: var(--ink);
+  background: var(--chrome-selected);
+  font-weight: 650;
+}
+
+.lib .list-head { flex-wrap: wrap; }
+.lib .list-head h1 {
+  font: 680 clamp(1.2rem, 1.7vw, 1.55rem)/1.25 var(--ui);
+  letter-spacing: -.02em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.lib .list-head .count, .lib .sort { color: var(--ink-2); }
+.lib .row .t3, .lib .row .stat:not(.err):not(.job) { color: var(--ink-2); }
+.lib .row { border-radius: 12px; }
+.lib .row.on {
+  background: var(--surface);
+  box-shadow: inset 3px 0 var(--chrome-focus), 0 0 0 1px var(--chrome-edge);
+}
+.lib .row:focus-within .add-tag { opacity: 1; }
+.lib .list:focus-visible { outline: 2px solid var(--chrome-focus); outline-offset: -3px; }
+
+.tabs-bar { position: relative; z-index: 1; align-items: center; }
+.tabs-bar #tabs { align-items: center; height: 100%; }
+.tabs-bar .paper-tab { border-radius: 999px; }
+.tabs-bar .paper-tab.active {
+  color: var(--ink);
+  background: var(--chrome-selected);
+  box-shadow: inset 0 0 0 1px var(--chrome-edge);
+}
+.tabs-bar .paper-tab.active::after { display: none; }
+.tabs-bar .tab-title { padding-block: 5px; color: var(--ink-2); }
+.tabs-bar .active .tab-title { color: var(--ink); font-weight: 650; }
+.tabs-bar .tab-close { border-radius: 50%; }
+.tabs-bar #newTab { color: var(--ink-2); }
+
+:is(.topbar, .tabs-bar, .lib, #drawer, #readerDock) :is(a, button, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--chrome-focus);
+  outline-offset: -2px;
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .topbar, .tabs-bar, #selbar, #blockbar {
+    background: var(--chrome-glass);
+    -webkit-backdrop-filter: blur(18px) saturate(1.2);
+    backdrop-filter: blur(18px) saturate(1.2);
+  }
+}
+@media (max-width: 640px) {
+  .topbar:has(.search) { gap: clamp(2px, 1vw, 7px); padding-inline: 7px; }
+  .topbar .search { margin-left: 1px; }
+  .topbar:has(.search) > .grow { flex: 0; }
+  .topbar:has(.search) > .brand { gap: 4px; }
+}
+@media (max-width: 480px) {
+  :root:has(#librarySidebarBtn) { --bar-h: 96px; }
+  .topbar:has(.search) {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    align-content: center;
+    gap: 2px 3px;
+  }
+  .topbar:has(.search) > .brand span {
+    display: block; position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  .topbar:has(.search) > #librarySidebarBtn { grid-area: 1 / 1; }
+  .topbar:has(.search) > .brand { grid-area: 1 / 2; justify-self: center; }
+  .topbar:has(.search) > .search { grid-area: 1 / 3 / 2 / -1; width: 100%; height: 40px; margin: 0; }
+  .topbar:has(.search) > .grow { display: none; }
+  .topbar:has(.search) > .btn { width: 100%; min-width: 0; height: 44px; padding-inline: 0; }
+  .topbar:has(.search) > .engine-chip { min-width: 0; padding-inline: 6px; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .topbar, .tabs-bar, #selbar, #blockbar {
+    background: var(--chrome-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+  .topbar .search, .topbar .view-seg { border: 1px solid currentColor; }
+}
+@media (prefers-reduced-motion: reduce) {
+  @view-transition { navigation: none; }
+}
+@media (forced-colors: active) {
+  .lib .row.on, .lib > .side :is(button, .srow).on, .topbar .view-seg button.on,
+  .tabs-bar .paper-tab.active, #readerDock .dock-tab-item.active { outline: 1px solid Highlight; outline-offset: -2px; }
+}
+@media print {
+  .topbar, .tabs-bar { -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+}
