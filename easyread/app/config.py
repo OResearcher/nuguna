@@ -17,7 +17,7 @@ from ..library.store import read_json, write_json_atomic
 PACKAGE = Path(__file__).resolve().parent.parent
 WEB = PACKAGE / "web"
 _SOURCE = PACKAGE.parent
-HOME = Path(os.environ.get("EASYREAD_HOME") or (_SOURCE if (_SOURCE / "pyproject.toml").exists() else Path.home() / "EasyRead"))
+HOME = Path(os.environ.get("EASYREAD_HOME") or (_SOURCE if (_SOURCE / "pyproject.toml").exists() else Path.home() / "Nuguna"))
 PROJECT = HOME  # 旧名，cli 里还在用
 CONFIG_PATH = HOME / "config.json"
 LOG_PATH = HOME / "easyread.log"

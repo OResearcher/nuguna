@@ -10,9 +10,9 @@ const packaged = { isPackaged: true };
 function sandbox() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "easyread-datadir-"));
   const home = path.join(root, "home");
-  const install = path.join(root, "E", "EasyRead");
+  const install = path.join(root, "E", "Nuguna");
   fs.mkdirSync(install, { recursive: true });
-  return { root, home, exe: path.join(install, "EasyRead.exe"), data: path.join(install, "data"), legacy: path.join(home, "EasyRead") };
+  return { root, home, exe: path.join(install, "Nuguna.exe"), data: path.join(install, "data"), legacy: path.join(home, "Nuguna") };
 }
 
 function seedLegacy(s, cfg) {

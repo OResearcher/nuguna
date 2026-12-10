@@ -34,9 +34,9 @@ class CloudLibraryDetectionTest(unittest.TestCase):
         for contents in (None, "other files"):
             if contents:
                 (selected / "notes.txt").write_text(contents)
-            self.assertEqual(cloudlib_detect.target_path(selected), selected / "EasyRead")
-            self.assertEqual(cloudlib.inspect(selected)["path"], str(selected / "EasyRead"))
-        self.assertFalse((selected / "EasyRead").exists())
+            self.assertEqual(cloudlib_detect.target_path(selected), selected / "Nuguna")
+            self.assertEqual(cloudlib.inspect(selected)["path"], str(selected / "Nuguna"))
+        self.assertFalse((selected / "Nuguna").exists())
 
     def test_existing_library_and_explicit_easyread_folder_stay_as_selected(self):
         selected = self.root / "existing-library"

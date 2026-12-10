@@ -13,7 +13,7 @@ from ..chat import chat_store
 from .build import build
 from ..library.store import Workspace
 
-REPO = "https://github.com/Edwardxlai/easyread"
+REPO = "https://github.com/OResearcher/nuguna"
 
 
 def build_demo(ws: Workspace, out_dir: Path, name: str = "index.html", credit: str = "") -> Path:

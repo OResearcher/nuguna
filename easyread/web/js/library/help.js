@@ -2,7 +2,7 @@
    答案直接写在这里，要动手的地方（看日志、打开文献库）就在答案里放按钮；最后是去 GitHub 反馈。按 ? 也能打开。 */
 (function (PR) {
   "use strict";
-  const ISSUES = "https://github.com/Edwardxlai/easyread/issues/new/choose";
+  const ISSUES = "https://github.com/OResearcher/nuguna/issues/new/choose";
   const dlg = PR.$("#textDlg");
   const btn = PR.$("#helpBtn");
   btn.innerHTML = PR.icon("question") + '<span class="help-dot"></span>';

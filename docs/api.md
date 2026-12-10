@@ -52,11 +52,11 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 
 ## 桌面版打开链接
 
-桌面版（1.3.1 起）注册了 `easyread://` 协议：
+桌面版注册了 `nuguna://` 协议：
 
 ```
-easyread://open?sha256=<完整 SHA-256>&block=<段落 id>
-easyread://open?id=<论文 id>
+nuguna://open?sha256=<完整 SHA-256>&block=<段落 id>
+nuguna://open?id=<论文 id>
 ```
 
 点击后打开（或唤起）EasyRead 窗口并定位到该段落，参数含义同 `/open`。参数只接受字母、数字、`-`、`_`，其余内容会被忽略。没装桌面版时，用浏览器打开 `<url>/open?...` 效果相同。

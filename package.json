@@ -1,8 +1,8 @@
 {
-  "name": "easyread-desktop",
+  "name": "nuguna-desktop",
   "version": "1.5.2",
-  "description": "EasyRead desktop application powered by Electron",
-  "author": "Edwardxlai",
+  "description": "Nuguna desktop application powered by Electron",
+  "author": "OResearcher",
   "main": "electron/main.cjs",
   "private": true,
   "scripts": {
@@ -40,17 +40,17 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "Edwardxlai",
-        "repo": "easyread"
+        "owner": "OResearcher",
+        "repo": "nuguna"
       }
     ],
-    "appId": "com.edwardxlai.easyread",
-    "productName": "EasyRead",
+    "appId": "com.oresearcher.nuguna",
+    "productName": "Nuguna",
     "protocols": [
       {
-        "name": "EasyRead",
+        "name": "Nuguna",
         "schemes": [
-          "easyread"
+          "nuguna"
         ]
       }
     ],
@@ -88,7 +88,7 @@
       "allowToChangeInstallationDirectory": true,
       "include": "installer/installer.nsh",
       "createDesktopShortcut": true,
-      "artifactName": "EasyRead-Setup-${version}.exe"
+      "artifactName": "Nuguna-Setup-${version}.exe"
     },
     "mac": {
       "icon": "electron/assets/icon.png",

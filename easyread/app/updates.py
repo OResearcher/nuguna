@@ -17,7 +17,7 @@ from ..server import http
 from .log import log
 from ..library.store import read_json, write_json_atomic
 
-REPO = "Edwardxlai/easyread"
+REPO = "OResearcher/nuguna"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 EVERY = 24 * 3600   # 成功问到后多久再问
 RETRY = 3 * 3600    # 没问到（没网）多久后再试

@@ -175,7 +175,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._page(WEB / "tabs.html")
         if path.startswith("/read/"):
             return self._page(WEB / "reader.html")
-        if path == "/open":  # 外部工具打开指定论文/段落；桌面版的 easyread://open 也转到这里
+        if path == "/open":  # 外部工具打开指定论文/段落；桌面版的 nuguna://open 也转到这里
             return self._redirect(open_link.target(lib, parse_qs(url.query)))
         if path == "/api/version":
             return self._json(200, open_link.version())
