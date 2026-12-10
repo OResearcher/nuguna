@@ -43,3 +43,17 @@ test('reader retains a single on-screen reading-mode switch and a separate tool 
   assert.match(bar, /data-act="notes"/);
   assert.match(bar, /class="ng-reading-band"/);
 });
+
+test('reader top bar opens Ask AI directly, next to notes', () => {
+  const html = read('reader.html');
+  const group = html.slice(html.indexOf('ng-reader-command-group'));
+  const notes = group.indexOf('data-act="notes"');
+  const chat = group.search(/<button[^>]*data-act="chat"/);
+  assert.ok(notes >= 0, 'The command group keeps the notes button');
+  assert.ok(chat > notes, 'Ask AI follows the notes button in the command group');
+  const button = group.slice(chat, group.indexOf('>', chat) + 1);
+  assert.match(button, /aria-controls="readerDock"/);
+  assert.match(button, /\shidden[\s>]/, 'Ask AI stays hidden until chat is allowed');
+  assert.match(read('js/reader/panels.js'), /act === "chat"[\s\S]{0,120}PR\.toggleChat/);
+  assert.match(read('js/reader/reader-dock.js'), /\[data-act="chat"\][\s\S]{0,400}aria-expanded|aria-expanded[\s\S]{0,400}\[data-act="chat"\]/);
+});
