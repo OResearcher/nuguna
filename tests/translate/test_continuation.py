@@ -205,6 +205,25 @@ class ContinuationPageTest(unittest.TestCase):
         self.assertEqual((failed, calls), ({}, 0))
         self.assertEqual(self.ws.load("paper")["translation"]["en_pages"], [])
 
+    def test_read_only_page_absorbed_into_previous_references_needs_no_model_call(self):
+        # #219：只读原文时整页条目并进上一页的 references，补译文和重试都应算译完
+        refs = {"id": "refs-p1", "type": "references", "page": 1, "en": "References", "zh": "参考文献"}
+        entries = [{"id": "ref-1", "page": 1, "text": "A. Author. A paper. 2020."}]
+        self.ws.update("paper", lambda p: p.update(blocks=[refs], references=entries,
+                                                   translation={"done_pages": [1, 2], "en_pages": [2]}))
+        failed, calls = self.run_empty()
+        self.assertEqual((failed, calls), ({}, 0))
+        self.assertEqual(self.ws.load("paper")["translation"]["en_pages"], [])
+
+    def test_empty_page_after_references_block_without_entries_remains_failed(self):
+        refs = {"id": "refs-p1", "type": "references", "page": 1, "en": "References", "zh": "参考文献"}
+        self.ws.update("paper", lambda p: p.update(blocks=[refs], references=[],
+                                                   translation={"done_pages": [1, 2], "en_pages": [2]}))
+        failed, calls = self.run_empty()
+        self.assertIn(2, failed)
+        self.assertEqual(calls, 0)
+        self.assertEqual(self.ws.load("paper")["translation"]["en_pages"], [2])
+
     def test_read_only_formula_page_still_completes_without_translation(self):
         block = {"id": "eq1", "type": "math", "page": 2, "tex": "x+y=1"}
         self.ws.update("paper", lambda p: p.update(blocks=[block], translation={"done_pages": [2], "en_pages": [2]}))

@@ -84,6 +84,21 @@ def covered(ws: Workspace, batch: list[int], read: bool) -> bool:
     return text is not None and re.search(_pattern(text) + r"\Z", _text(prev["en"])) is not None
 
 
+def in_references(ws: Workspace, batch: list[int]) -> bool:
+    """这批（连续的页、上面没有块）是上一页参考文献的接续：条目已经并进上一页的 references，
+    和逐页翻译时只有 references 没有新块一样算译完。"""
+    paper = ws.load("paper")
+    if not batch or batch != list(range(batch[0], batch[-1] + 1)):
+        return False
+    if batch[0] - 1 not in paper.get("translation", {}).get("done_pages", []) or not paper.get("references"):
+        return False
+    blocks = paper.get("blocks", [])
+    if any(b.get("page") in batch for b in blocks):
+        return False
+    prev = next((b for b in reversed(blocks) if (b.get("page") or 0) < batch[0] and not _is_note(b)), None)
+    return bool(prev) and prev.get("type") == "references"
+
+
 class WaitPrev(Exception):
     """这几页模型没给新内容，可能整页都是上一页那段的续文，但上一页还在别的段里译，现在核对不了：
     先放着，全部译完再核对（settle）。核对通过就调 finish 把这几页记为完成。"""
@@ -106,8 +121,10 @@ def _runs(pages: list[int]) -> list[list[int]]:
 
 def fill_empty(ws: Workspace, empty: list[int], wait: bool) -> None:
     """补译文时没有块的页：上一段已经有译文、续文核对得上，就移出 en_pages；
+    接在上一页参考文献后面的空页也算译完（条目已在 references 里）。
     核对不上抛错，wait（上一页还在别的段里译）时抛 WaitPrev 等全部译完再核对。在合并锁里调。"""
-    left = [n for run in _runs(empty) if not covered(ws, run, read=False) for n in run]
+    left = [n for run in _runs(empty)
+            if not in_references(ws, run) and not covered(ws, run, read=False) for n in run]
     done = [n for n in empty if n not in left]
     if done:
         fill_zh(ws, {}, done, set())
