@@ -166,7 +166,7 @@ body.en-only:not(.web-inline) .ng-mode-caption { display: none; }
 
 /* The drawer is a labeled navigation sheet; the inspector stays clearly distinct from the article. */
 #drawer {
-  inset: 8px auto 8px 8px; width: min(348px, 90vw); max-width: 100%;
+  inset: 8px auto 8px 8px; width: min(var(--outline-w, 348px), 90vw); max-width: 100%;
   transform: translateX(calc(-100% - 16px)); background: var(--ng-panel);
   border: 1px solid var(--ng-glass-rim); border-radius: 16px; color: var(--ng-text); box-shadow: var(--ng-float);
 }
@@ -185,6 +185,18 @@ body.en-only:not(.web-inline) .ng-mode-caption { display: none; }
   background: var(--ng-accent-soft); color: var(--ng-accent);
 }
 #drawer .drawer-body { padding: 14px 22px 36px; }
+.drawer-width-grip { display: none; position: absolute; inset: 0 -7px 0 auto; z-index: 2; }
+@media screen and (min-width: 761px) { body.drawer-open .drawer-width-grip { display: block; } }
+.reader-width-grip { width: 14px; cursor: col-resize; touch-action: none; }
+.reader-width-grip::before {
+  content: ""; position: absolute; inset: 0 auto 0 6px; width: 2px; background: var(--ng-focus); opacity: 0;
+}
+.reader-width-grip::after {
+  content: ""; position: absolute; top: 50%; left: 6px; width: 3px; height: 3px; border-radius: 50%;
+  background: var(--ng-muted); box-shadow: 0 -5px var(--ng-muted), 0 5px var(--ng-muted);
+}
+.reader-width-grip:is(:hover, :focus-visible, .is-resizing)::before { opacity: 1; }
+.reader-width-grip:focus-visible { outline-offset: -2px; }
 #drawer .outline a[aria-current="location"] { background: var(--ng-accent-soft); color: var(--ng-accent); box-shadow: inset 3px 0 var(--ng-accent); }
 #readerDock { background: var(--ng-panel); border-color: var(--ng-line); }
 #readerDock .dock-head { min-height: 44px; background: var(--ng-canvas); border-color: var(--ng-line); }

@@ -37,7 +37,7 @@ body { font-size: 15px; }
   margin: 0 auto;
   padding: calc(var(--bar-h) + 56px) 0 30vh;
   display: grid;
-  grid-template-columns: var(--gutter) var(--measure) var(--gap) var(--margin-w);
+  grid-template-columns: var(--gutter) minmax(0, 1fr) var(--gap) var(--margin-w);
   font-size: var(--fs);
 
 }

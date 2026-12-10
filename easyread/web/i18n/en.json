@@ -1,4 +1,12 @@
 {
+  "正文宽度": "Text width",
+  "手动宽度": "Manual width",
+  "标准宽度": "Standard",
+  "宽版": "Wide",
+  "固定宽度": "Fixed width",
+  "调整目录宽度": "Resize table of contents",
+  "论文详情宽度": "Paper details width",
+  "拖动调整宽度，双击或按 Enter 恢复默认。": "Drag to resize. Double-click or press Enter to reset.",
   "阅读状态": "Reading status",
   "显示方式": "View options",
   "列表视图": "List view",

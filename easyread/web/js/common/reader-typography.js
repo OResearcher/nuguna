@@ -2,11 +2,12 @@
 (function (PR) {
   "use strict";
 
-  PR.TYPE_DEFAULTS = { fs: 21, measure: 35, lh: 1.9, font: "serif", customFont: "", margin: true };
+  PR.TYPE_DEFAULTS = { fs: 21, measure: 35, measureFit: false, lh: 1.9, font: "serif", customFont: "", margin: true };
+  PR.WIDE_MEASURE = 52;
   PR.savedDockSide = prefs => prefs.dockSide ?? (PR.ls.get("easyread-dock-left", false) ? "left" : "right");
   PR.typeRanges = {
     fs: { min: 13, max: 28, step: 1 },
-    measure: { min: 26, max: 50, step: 1 },
+    measure: { min: 26, max: 70, step: 1 },
     lh: { min: 1.5, max: 2.4, step: 0.05 },
   };
 

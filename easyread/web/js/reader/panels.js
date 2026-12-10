@@ -24,7 +24,7 @@
     const p = PR.prefs, root = document.documentElement;
     root.style.setProperty("--fs", p.fs + "px");
     root.style.setProperty("--lh", p.lh);
-    root.style.setProperty("--measure", p.measure + "em");
+    root.style.setProperty("--measure", p.measureFit ? "100vw" : p.measure + "em");
     PR.applyTheme(p.theme);
     PR.applyReadingFont(p, root);
     body.classList.toggle("font-sans", p.font === "sans");
@@ -40,6 +40,7 @@
     const anchor = PR.readingBlock && PR.readingBlock();
     const node = anchor && (PR.webBlockHost?.(anchor) || document.getElementById("b-" + anchor));
     const before = node ? (PR.webRect?.(node) || node.getBoundingClientRect()).top : 0;
+    if (k === "measure") PR.prefs.measureFit = false;
     PR.prefs[k] = v;
     PR.applyPrefs();
     if (node) window.scrollBy(0, (PR.webRect?.(node) || node.getBoundingClientRect()).top - before);  // 调字号时阅读位置不跳
@@ -55,10 +56,24 @@
   function slider(key, label, unit) {
     return PR.typeSlider(key, label, unit, PR.prefs[key], PR.typeRanges[key]);
   }
+  function widthMode() {
+    if (PR.prefs.measureFit) return "fit";
+    if (PR.prefs.measure === PR.TYPE_DEFAULTS.measure) return "standard";
+    if (PR.prefs.measure === PR.WIDE_MEASURE) return "wide";
+    return "custom";
+  }
+  function widthControls() {
+    const current = widthMode();
+    return '<div class="row width-presets"><span id="widthPresetTitle">' + PR.t("正文宽度") + '</span><div class="seg" role="group" aria-labelledby="widthPresetTitle">' +
+      [["standard", PR.t("标准宽度")], ["wide", PR.t("宽版")], ["fit", PR.t("适合窗口")]]
+        .map(([key, label]) => '<button type="button" data-width-preset="' + key + '" class="' + (key === current ? "on" : "") +
+          '" aria-pressed="' + (key === current) + '">' + label + "</button>").join("") + "</div></div>";
+  }
   PR.renderSettings = function () {
     PR.$("#settings").innerHTML =
       '<div class="row view-row-narrow">' + PR.viewSegHtml(true) + "</div>" +
-      slider("fs", PR.t("字号"), " px") + slider("measure", PR.t("版心"), PR.t(" 字")) + slider("lh", PR.t("行距"), "") +
+      widthControls() + slider("measure", PR.t("手动宽度"), PR.t(" 字")) +
+      slider("fs", PR.t("字号"), " px") + slider("lh", PR.t("行距"), "") +
       '<div class="row"><span>' + PR.t("字体") + "</span>" + PR.readingFontField(PR.prefs) + "</div>" +
       '<div class="row"><span>' + PR.t("边注") + "</span>" + segHtml("margin", [[true, PR.t("显示")], [false, PR.t("收起")]]) + "</div>" +
       '<div class="row dock-position"><span>' + PR.t("侧栏位置") + "</span>" + segHtml("dockSide", [["left", PR.t("左侧")], ["right", PR.t("右侧")]]) + "</div>" +
@@ -66,6 +81,12 @@
       (PR.store.mode === "server" ? '<button class="linkish" data-open-settings="reading">' + PR.t("更多设置…") + "</button>" : "") + "</div>";
   };
   function syncSettings() {
+    const current = widthMode();
+    for (const button of PR.$$("#settings [data-width-preset]")) {
+      const on = button.dataset.widthPreset === current;
+      button.classList.toggle("on", on);
+      button.setAttribute("aria-pressed", String(on));
+    }
     for (const slider of PR.$$("#settings [data-r]")) {
       const row = slider.parentElement;
       slider.value = PR.prefs[slider.dataset.r];
@@ -95,6 +116,12 @@
     }
   });
   PR.$("#settings").addEventListener("click", (e) => {
+    const width = e.target.closest("[data-width-preset]");
+    if (width) {
+      if (width.dataset.widthPreset === "fit") return PR.setPref("measureFit", true, true);
+      const measure = width.dataset.widthPreset === "wide" ? PR.WIDE_MEASURE : PR.TYPE_DEFAULTS.measure;
+      return PR.setPref("measure", measure, true);
+    }
     const step = e.target.closest("[data-step]");
     if (step) {
       const slider = step.parentElement.querySelector("[data-r]");
@@ -120,7 +147,7 @@
     PR.setPref("fs", PR.prefs.fs);
     if (!vals) PR.toast(PR.t("排版已恢复默认"), null, 1200);
   };
-  PR.resetType = () => { ["fs", "measure", "lh"].forEach((k) => (PR.prefs[k] = DEF[k])); PR.setPref("fs", DEF.fs, true); PR.toast(PR.t("已恢复默认字号和版心"), null, 1200); };
+  PR.resetType = () => { ["fs", "measure", "measureFit", "lh"].forEach((k) => (PR.prefs[k] = DEF[k])); PR.setPref("fs", DEF.fs, true); PR.toast(PR.t("已恢复默认字号和版心"), null, 1200); };
 
   /* ---------- 顶栏 ---------- */
   PR.$("#backBtn").innerHTML = PR.icon("back", "sm") + PR.logo() + "<span>" + PR.t("文献库") + "</span>";

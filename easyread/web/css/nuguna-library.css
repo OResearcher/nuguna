@@ -3,9 +3,9 @@
 .ng-library .lib {
   padding: 0; height: 100vh; height: 100dvh; grid-template: minmax(0, 1fr) / var(--side-w, 232px) minmax(0, 1fr) 0;
 }
-.ng-library .lib.has-detail { grid-template-columns: var(--side-w, 232px) minmax(0, 1fr) 356px; }
+.ng-library .lib.has-detail { grid-template-columns: var(--side-w, 232px) minmax(0, 1fr) var(--detail-w, 356px); }
 .ng-library .lib.ng-side-hidden { grid-template-columns: 0 minmax(0, 1fr) 0; }
-.ng-library .lib.has-detail.ng-side-hidden { grid-template-columns: 0 minmax(0, 1fr) 356px; }
+.ng-library .lib.has-detail.ng-side-hidden { grid-template-columns: 0 minmax(0, 1fr) var(--detail-w, 356px); }
 .ng-library .main { grid-area: 1 / 2; min-height: 0; container: ng-library / inline-size; scroll-padding-block-start: 109px; }
 .ng-library .detail { grid-area: 1 / 3; background: var(--ng-panel); }
 .ng-library .ng-library-rail {
@@ -208,6 +208,22 @@
 .ng-library .detail-inner { width: 100%; padding: 17px 19px 32px; }
 .ng-library .detail .title-main { font-family: var(--ui); overflow-wrap: anywhere; }
 .ng-library .detail-close { width: 34px; height: 34px; background: var(--ng-drawer); box-shadow: none; }
+.ng-library .detail-grip {
+  display: none; position: absolute; inset: 0 calc(var(--detail-w, 356px) - 7px) 0 auto;
+  width: 14px; cursor: col-resize; z-index: 21; touch-action: none;
+}
+.ng-library .lib.has-detail > .detail-grip { display: block; }
+.ng-library .detail-grip::before {
+  content: ""; position: absolute; inset: 0 auto 0 6px; width: 2px; background: var(--ng-focus); opacity: 0;
+}
+.ng-library .detail-grip::after {
+  content: ""; position: absolute; top: 50%; left: 6px; width: 3px; height: 3px; border-radius: 50%;
+  background: var(--ng-muted); box-shadow: 0 -5px var(--ng-muted), 0 5px var(--ng-muted);
+}
+.ng-library .detail-grip:is(:hover, :focus-visible)::before,
+.ng-library .ng-detail-resizing .detail-grip::before { opacity: 1; }
+.ng-library .detail-grip:focus-visible { outline-offset: -2px; }
+.ng-library .ng-detail-resizing { cursor: col-resize; user-select: none; }
 .ng-library .empty-state, .ng-library .welcome { color: var(--ng-muted); }
 .ng-library .empty-state { padding: clamp(42px, 9cqi, 120px) 14px; }
 .ng-library .empty-state > .i { display: block; margin: 0 auto 10px; color: var(--ng-muted); }
@@ -256,7 +272,7 @@
   .ng-library .lib.has-detail { grid-template-columns: var(--side-w, 232px) minmax(0,1fr) 0; }
   .ng-library .lib.has-detail.ng-side-hidden { grid-template-columns: 0 minmax(0,1fr) 0; }
   .ng-library .lib.has-detail .detail {
-    inset: 0 0 0 auto; width: min(356px, 100%); z-index: 20; box-shadow: var(--ng-float);
+    inset: 0 0 0 auto; width: min(var(--detail-w, 356px), 100%); z-index: 20; box-shadow: var(--ng-float);
   }
 }
 @media (max-width: 760px) {
@@ -270,6 +286,10 @@
   .ng-library .side .srow { min-height: 39px; }
   .ng-library .ng-quick { display: flex; }
   .ng-library .list:not(.picking) .row:not(:focus-within) .pick { opacity: 0; pointer-events: none; }
+}
+@media (max-width: 640px) {
+  .ng-library .lib.has-detail .detail { width: 100%; }
+  .ng-library .lib.has-detail > .detail-grip { display: none; }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
   .ng-library :is(.ng-workspace-top, .ng-library-rail) { backdrop-filter: none; background: var(--ng-panel); }
