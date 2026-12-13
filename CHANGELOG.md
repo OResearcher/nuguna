@@ -1,5 +1,16 @@
 # 更新记录
 
+## Nuguna v1.4.0
+
+기반 프로젝트 EasyRead v1.5.3의 변경을 반영했습니다.
+
+- **EPUB 내보내기:** 서재의 논문 메뉴나 읽기 화면의 **설명**에서 번역문, 원문, 그림, 하이라이트, 주석, 논문 노트를 전자책 파일로 저장할 수 있습니다. 수식은 벡터 이미지로 함께 저장됩니다.
+- **AI에게 질문:** 입력창에 붙여 넣은 LaTeX 수식이 바로 조판되어 보이고, 수식을 클릭해 고칠 수 있습니다. AI 답변의 일부를 선택해 인용하며 이어서 질문할 수 있고, 복사에 성공하면 버튼에 표시됩니다.
+- AI 답변 속 수식 번호를 클릭하면 본문으로 이동하며, 사이드바에 빈 탭이 생기지 않습니다.
+- 1단 그림을 자동으로 자를 때 위쪽의 제목과 저자 줄이 섞이지 않습니다.
+- 원문만 읽은 뒤 번역을 채울 때, 이미 저장된 참고문헌 페이지를 실제 내용과 대조해 완료로 처리합니다.
+- GitHub API를 쓸 수 없으면 릴리즈 페이지에서 새 버전을 확인합니다. Windows에서 `EASYREAD_HOME`을 지정하면 기존 데이터 폴더를 자동으로 옮기지 않습니다.
+
 ## Nuguna v1.3.0
 
 - 읽기 화면 상단 바의 검색·노트 옆에 **AI에게 질문** 버튼을 추가했습니다. 사이드바의 +를 거치지 않고 한 번에 AI 대화를 열고 닫을 수 있으며, 기존 `A` 단축키도 그대로 동작합니다.
@@ -26,6 +37,27 @@
 - 투명도 감소·고대비 설정 또는 배경 흐림을 지원하지 않는 환경에서는 불투명한 도구 모음을 표시합니다.
 
 이 아래는 기반 프로젝트 EasyRead의 변경 이력입니다.
+
+## v1.5.3（发布候选）
+
+### 阅读、问答与导出
+
+- **导出 EPUB 电子书。** 在文献库的「导出与引用」或阅读页的「说明」里选择「导出 EPUB（电纸书）」，可以带走译文、原文、图表、划线、批注和论文笔记。公式随书保存为矢量图，无法转换的公式保留原始写法。[#193](https://github.com/Edwardxlai/easyread/issues/193)
+- **在问 AI 时编辑公式、引用回答。** 粘贴 LaTeX 后直接看到排版，点击公式修改源码。选中回答的一部分，点「引用并追问」即可带着这段话继续聊。复制正文时保留公式，复制回答成功后按钮会短暂显示勾号和「复制成功」。感谢 @cstkn 贡献公式编辑和引用追问。[PR #221](https://github.com/Edwardxlai/easyread/pull/221)
+- **互动文章翻译后仍可操作。** 桌面版可以从受支持的 Hugging Face Spaces 分享链接导入正文，在「网页排版」里切换原文、译文和双语，继续操作图表和表单。改善 Windows 打开长篇互动文章时的卡顿。感谢 @TWwWT1 的贡献。[PR #196](https://github.com/Edwardxlai/easyread/pull/196)
+- **公式引用跳转。** 点击 AI 回答里的公式编号会定位到正文，侧栏不再多开空白标签。感谢 @cstkn 的贡献。[PR #214](https://github.com/Edwardxlai/easyread/pull/214)
+
+### 文献库与界面
+
+- **分类支持两级整理。** 侧栏统一显示分类，用图标区分普通分类和关联本机文件夹的分类。关联文件夹时可同步一级子目录，论文详情里可以直接添加或移除分类。较窄的窗口也能保留侧栏，并修复下拉框双箭头和文字偏移。[#210](https://github.com/Edwardxlai/easyread/issues/210) · [PR #211](https://github.com/Edwardxlai/easyread/pull/211) · [PR #213](https://github.com/Edwardxlai/easyread/pull/213)
+- **精简导入弹窗。** 选好 PDF 或链接后就能选择处理方式和模型。页码范围、原文件名、补充要求和中文 PDF 收在「更多选项」里。[PR #209](https://github.com/Edwardxlai/easyread/pull/209)
+- **新增韩文界面。** 顶栏语言菜单可直接切换简体中文、繁体中文、英语和韩语。感谢 @OResearcher 的贡献。[#217](https://github.com/Edwardxlai/easyread/issues/217) · [PR #218](https://github.com/Edwardxlai/easyread/pull/218)
+
+### 翻译与桌面版修复
+
+- **Windows 并行翻译。** 修复同时保存进度时因临时文件重名导致的写入失败。感谢 @mccalpink 的贡献。[#220](https://github.com/Edwardxlai/easyread/issues/220) · [PR #225](https://github.com/Edwardxlai/easyread/pull/225)
+- **插图截取与参考文献补译。** 单栏插图自动截图会避开上方横跨两栏的标题和作者。先只读原文再补译时，如果参考文献条目已随上一页保存，纯参考文献续页可以正常完成。[#216](https://github.com/Edwardxlai/easyread/issues/216) · [#219](https://github.com/Edwardxlai/easyread/issues/219) · [PR #226](https://github.com/Edwardxlai/easyread/pull/226)
+- **数据目录与更新检查。** Windows 安装版优先使用指定的 `EASYREAD_HOME`，跳过旧目录自动迁移。检查更新时，GitHub API 不可用会改查官方发布页的版本号。[#215](https://github.com/Edwardxlai/easyread/issues/215) · [#224](https://github.com/Edwardxlai/easyread/issues/224) · [PR #226](https://github.com/Edwardxlai/easyread/pull/226)
 
 ## v1.5.2（2026-12-04）
 
