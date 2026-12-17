@@ -19,6 +19,7 @@
     Object.assign(st, { tab: typeof tab === "string" && tab !== "engine" ? tab : "chat", cfg: d.config, presets: d.presets, groups: d.groups || [], chat,
       fetchMsg: null, apiTyping: false, advOpen: false, ui: { features: Object.assign({}, PR.features), keys_on: PR.keysOn, keys: Object.assign({}, PR.keymap) },
       theme: PR.ls.get("easyread-prefs", {}).theme || "auto", recording: null, editing: null, form: null, chatKeys: null, type: null, transChecked: false });
+    if (chat && PR.studySettings) chat.study = PR.studySettings.normalize(chat.study, chat.models);
     render();
     dlg().classList.add("open");
     // 每次打开都问一次（后端有缓存，很快）：刚装好或更新了 Claude Code / Codex，版本号和模型名单马上跟上
@@ -85,7 +86,7 @@
   let modelSaveQueue = Promise.resolve();
   PR.saveModelSettings = function () {
     const config = JSON.parse(JSON.stringify(PR.settingsTabs.engine.collect(st)));
-    const chat = JSON.parse(JSON.stringify({ models: st.chat.models, default: st.chat.default, keys: st.chatKeys || {} }));
+    const chat = JSON.parse(JSON.stringify({ models: st.chat.models, default: st.chat.default, keys: st.chatKeys || {}, study: st.chat.study }));
     const revision = ++saveRevision;
     setSaveStatus("saving", PR.t("正在保存…"));
     modelSaveQueue = modelSaveQueue.then(async () => {
