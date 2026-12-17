@@ -98,6 +98,26 @@
   const colorName = (c) => (PR.HL_COLORS.find(([k]) => k === c) || [c, c])[1];
   const when = (iso) => (iso ? PR.shortTime(iso) : "");
 
+  /* 지금 보는 화면의 맥락(문제집 모드). 훅이 없으면 아무것도 붙지 않는다. */
+  function studyCtx() {
+    const c = PR.chatContext?.();
+    return c && c.study.problem !== st.studyOff ? c : null;
+  }
+  function studyChip() {
+    if (!PR.chatContext) return "";
+    const c = studyCtx();
+    if (!c) return '<div class="ch-chips ch-study"></div>';
+    const label = PR.t("当前题目") + " · " + c.label;
+    return '<div class="ch-chips ch-study"><span class="chip-ctx" title="' + PR.esc(label) + '">' + PR.icon("link", "sm") + "<span>" + PR.esc(label) +
+      '</span><button type="button" data-c="unstudy" title="' + PR.t("这题先不带上") + '" aria-label="' + PR.t("这题先不带上") + '">×</button></span></div>';
+  }
+  /* 문제·장면이 바뀌면 맥락 칩만 다시 그린다(쓰던 글과 커서는 그대로). 다른 문제로 가면 뺐던 칩이 다시 붙는다. */
+  PR.chatRefresh = function () {
+    if (PR.chatContext?.()?.study.problem !== st.studyOff) st.studyOff = null;
+    const slot = PR.$("#chatpanel .ch-study");
+    if (slot) slot.outerHTML = studyChip();
+  };
+
   /* ---------- 画面 ---------- */
   function headHtml() {
     const t = thread();
@@ -132,7 +152,8 @@
     if (m.role === "user") {
       return '<div class="cm user"><div class="bubble">' + PR.md(m.content, { cite: false, xref: false }) + "</div>" + (m.library_scope ? '<small class="hint">' + PR.esc(PR.chatSources.scopeName(m.library_scope)) + '</small>' : '') + imagesHtml(m.images || [], false) + fileDraft.html(m.documents || [], false) +
         ((m.refs && m.refs.length ? m.refs : m.anchor ? [m] : []).filter((r) => PR.blockById[r.anchor])
-          .map((r) => '<button class="cm-ctx" data-c="go" data-anchor="' + PR.esc(r.anchor) + '">' + PR.icon("link", "sm") + "<span>" + PR.esc(references.label(r)) + "</span></button>").join("")) + "</div>";
+          .map((r) => '<button class="cm-ctx" data-c="go" data-anchor="' + PR.esc(r.anchor) + '">' + PR.icon("link", "sm") + "<span>" + PR.esc(references.label(r)) + "</span></button>").join("")) +
+        (m.study ? '<button class="cm-ctx" data-c="study" data-problem="' + PR.esc(m.study.problem) + '" data-scene="' + PR.esc(m.study.scene || "") + '">' + PR.icon("link", "sm") + "<span>" + PR.esc(m.study_label || m.study.problem) + "</span></button>" : "") + "</div>";
     }
     const live = st.streaming && st.streaming.msg === m;
     const styleName = m.answer_style_name || (m.answer_style !== "standard" && styles.name(m.answer_style));
@@ -144,13 +165,16 @@
         (PR.canChat() ? '<button data-c="export-md">' + PR.icon("download", "sm") + PR.t("导出 Markdown") + '</button>' : '') +
         (m.usage && m.usage.calls ? '<span class="cm-usage" title="' + PR.t("输入 {input}（缓存命中 {cached}），输出 {output}", { input: PR.fmtTokens(m.usage.input), cached: PR.fmtTokens(m.usage.cached), output: PR.fmtTokens(m.usage.output) }) + '">' + PR.fmtTokens(m.usage.input + m.usage.output) + " token</span>" : "") + "</div>" : "") + "</div>";
   }
+  const emptyBox = (title, text, asks) => '<div class="ch-empty">' + PR.logo("hero") + "<b>" + PR.esc(title) + "</b><p>" + PR.esc(text) + "</p>" +
+    '<div class="chips">' + asks.map((q) => '<button data-c="suggest">' + PR.esc(q) + "</button>").join("") + "</div></div>";
   function emptyHtml() {
+    const intro = PR.chatIntro?.();
+    if (intro) return emptyBox(intro.title, intro.text, intro.asks);
     const counts = markCounts();
     const colors = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
     const sug = st.refs.length ? [PR.t("解释引用的段落")] : [PR.t("这篇论文主要解决什么问题？"), PR.t("论文的结论有哪些适用条件？")];
     if (colors.length) sug.unshift(PR.t("我标{color}的那些地方，彼此有什么联系？", { color: colorName(colors[0]) }), PR.t("把我划过线的内容串成一条主线讲讲"));
-    return '<div class="ch-empty">' + PR.logo("hero") + "<b>" + PR.t("边读边问") + "</b><p>" + PR.t("直接提问参考论文正文，长文按段节选。选中文字提问时，只附引用段落和相邻内容。") + "</p>" +
-      '<div class="chips">' + sug.map((q) => '<button data-c="suggest">' + PR.esc(q) + "</button>").join("") + "</div></div>";
+    return emptyBox(PR.t("边读边问"), PR.t("直接提问参考论文正文，长文按段节选。选中文字提问时，只附引用段落和相邻内容。"), sug);
   }
   function composerHtml() {
     if (!PR.canChat()) {
@@ -168,11 +192,11 @@
     const attach = '<input id="chatFileInput" type="file" accept=".pdf,.txt,.md,.png,.jpg,.jpeg,.webp" multiple hidden>' +
       '<button type="button" class="ch-pill" data-c="attach" title="' + PR.t("选择或拖入 PDF、TXT、Markdown 或图片") + '"' +
       (st.streaming || st.fileLoading || st.imageLoading ? ' disabled' : '') + '>' + PR.t("附件") + '</button>';
-    return '<div class="ch-compose" data-drop-file="' + PR.t("松开以添加附件") + '" data-drop-quote="' + PR.t("松开以引用选段") + '">' + (chips ? '<div class="ch-chips">' + chips + "</div>" : "") +
+    return '<div class="ch-compose" data-drop-file="' + PR.t("松开以添加附件") + '" data-drop-quote="' + PR.t("松开以引用选段") + '">' + studyChip() + (chips ? '<div class="ch-chips">' + chips + "</div>" : "") +
       fileDraft.html(st.documents, true) + (fileStatus ? '<div class="ch-attach-status" role="status">' + PR.esc(fileStatus) + '</div>' : '') +
       imagesHtml(st.images, true) + (imageStatus ? '<div class="ch-attach-status" role="' + (st.imageError ? 'alert' : 'status') + '">' + PR.esc(imageStatus) + '</div>' : '') +
-      '<button class="ch-pill ch-scope" type="button" data-c="scope" aria-haspopup="dialog"' + (st.streaming ? " disabled" : "") + '>' +
-      PR.t("参考范围") + " · " + PR.esc(PR.chatSources.scopeName(st.scope)) + PR.icon("chevron", "sm") + '</button>' +
+      (PR.mode === "study" ? "" : '<button class="ch-pill ch-scope" type="button" data-c="scope" aria-haspopup="dialog"' + (st.streaming ? " disabled" : "") + '>' +
+      PR.t("参考范围") + " · " + PR.esc(PR.chatSources.scopeName(st.scope)) + PR.icon("chevron", "sm") + '</button>') +
       '<div id="chatInputHost"></div>' +
       '<div class="ch-bar"><button class="ch-model" data-c="menu" title="' + PR.t("换模型和思考强度") + '"' + (st.streaming ? ' disabled' : '') + '>' + PR.esc(m.label) + PR.chatEffort.suffix(st, m) + PR.icon("chevron", "sm") + "</button>" + styles.picker(st) + attach + menu +
       '<span class="grow"></span>' + PR.usageChip(st.limits, thread() && thread().messages, st.usageOpen) +
@@ -222,6 +246,8 @@
     text = prepared.text;
     const refs = prepared.refs;
     const c = refs[0] || null;
+    const study = only ? null : studyCtx();
+    const studyFields = study ? { study: study.study, study_label: study.label } : {};
     const answerStyle = st.answerStyle;
     const modelId = st.model;
     const chatOptions = { ...st.chatOptions };
@@ -231,7 +257,7 @@
     t.model = modelId;
     t.chat_options = chatOptions;
     const sourceScope = only ? null : st.scope;
-    const user = { role: "user", library_scope: sourceScope, content: text, anchor: c ? c.anchor : null, quote: c ? c.quote : "", note: noteId || null, refs, answer_style: answerStyle, images, documents: documents.map(file => ({ name: file.name })) };
+    const user = { role: "user", library_scope: sourceScope, content: text, anchor: c ? c.anchor : null, quote: c ? c.quote : "", note: noteId || null, refs, answer_style: answerStyle, images, documents: documents.map(file => ({ name: file.name })), ...studyFields };
     const msg = { role: "assistant", content: "", model: modelOf(modelId).label, answer_style: answerStyle };
     t.messages.push(user, msg);
     const ctrl = new AbortController();
@@ -244,7 +270,7 @@
     try {
       const res = await fetch("/api/p/" + PR.pid + "/chat", {
         method: "POST", signal: ctrl.signal, headers: { "Content-Type": "application/json", "X-Token": PR.token || "" },
-        body: JSON.stringify({ library_scope: sourceScope, context_scope: refs.length ? "selection" : "paper", thread: t.local ? null : t.id, text, anchor: user.anchor, quote: user.quote, refs, note: noteId || null, model: modelId, answer_style: answerStyle, chat_options: chatOptions, images, documents }),
+        body: JSON.stringify({ library_scope: sourceScope, context_scope: refs.length ? "selection" : "paper", thread: t.local ? null : t.id, text, anchor: user.anchor, quote: user.quote, refs, note: noteId || null, model: modelId, answer_style: answerStyle, chat_options: chatOptions, images, documents, ...studyFields }),
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "HTTP " + res.status);
       const reader = res.body.getReader(), dec = new TextDecoder();
@@ -333,6 +359,8 @@
     if (c === "suggest") return send(b.textContent);
     if (c === "unref") { st.refs.splice(+b.dataset.i, 1); return render(); }
     if (c === "go") return PR.jumpTo("b-" + b.dataset.anchor);
+    if (c === "study") return PR.emit("chat-study-open", { problem: b.dataset.problem, scene: b.dataset.scene });
+    if (c === "unstudy") { st.studyOff = PR.chatContext?.()?.study.problem; PR.chatRefresh(); return focusInput(); }
     if ((c === "rename" || c === "del") && st.streaming) return PR.toast(PR.t("请先停止当前回答，再修改对话"));
     if (c === "rename" && row) {
       const t = st.threads.find((x) => x.id === row.dataset.t);

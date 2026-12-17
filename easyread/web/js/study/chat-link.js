@@ -3,4 +3,42 @@
 (function (PR) {
   "use strict";
   if (PR.mode !== "study") return;
+  const S = PR.study;
+  const WITH_PROBLEM = ["skim", "learn", "recall"];
+
+  function sceneTitle(problem, scene) {
+    const d = S.lessons[problem];
+    if (!d || !scene) return "";
+    const concept = d.concept || {}, shared = /^concept\//.test(scene);
+    const list = shared ? [].concat(concept.scenes || [], concept.short || []) : (d.lesson && d.lesson.scenes) || [];
+    const id = shared ? scene.slice("concept/".length) : scene;
+    return (list.find((s) => s.id === id) || {}).title || "";
+  }
+
+  PR.chatContext = function () {
+    const now = S.now || {};
+    const p = WITH_PROBLEM.includes(now.mode) && now.problem ? S.problem(now.problem) : null;
+    if (!p) return null;
+    const scene = now.mode === "learn" ? now.scene || "" : "";
+    const title = sceneTitle(p.id, scene);
+    return { study: { problem: p.id, scene }, label: PR.t("第 {page} 页 {no} 题", { page: p.page, no: p.no }) + (title ? " · " + title : "") };
+  };
+
+  PR.chatIntro = () => ({
+    title: PR.t("看着题目提问"),
+    text: PR.t("现在看的题目和步骤会一起发给 AI。不懂哪一步、为什么，直接问。"),
+    asks: [PR.t("这一步为什么是这样？"), PR.t("能再举一个更简单的例子吗？"), PR.t("为什么答案是这个？")],
+  });
+
+  const refresh = () => PR.chatRefresh?.();
+  PR.on("study-data", refresh);
+  PR.on("study-now", (now) => {
+    refresh();
+    // 장면 제목은 설명을 받은 뒤에야 안다
+    const p = now.mode === "learn" && now.problem ? S.problem(now.problem) : null;
+    if (p && p.lesson && !S.lessons[p.id]) S.lesson(p.id).then(refresh, () => {});
+  });
+  PR.on("chat-study-open", (to) => {
+    if (S.problem(to.problem)) S.go({ mode: "learn", problem: to.problem, scene: to.scene || "" });
+  });
 })(window.PR);

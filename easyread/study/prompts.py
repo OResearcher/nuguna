@@ -1,4 +1,4 @@
-"""문제집 모드의 프롬프트: 쪽에서 문제 찾기, 문제 하나의 설명 만들기, "왜?"에 답하기.
+"""문제집 모드의 프롬프트: 쪽에서 문제 찾기, 문제 하나의 설명 만들기, 채팅에 붙이는 문제 맥락.
 
 배우는 사람은 그 분야가 처음이고, 책에는 해설이 없다고 본다. 답을 먼저 알고 이유를 배운다.
 모델이 돌려주는 좌표는 0~1000 정수다. 저장 형식(비율 0~1)으로는 generate.py가 바꾼다.
@@ -166,25 +166,25 @@ def lesson(problem: dict, concepts: list[dict], see: str, lang: str) -> str:
 {LESSON_FORMAT}"""
 
 
-def why(problem: dict, scene: dict, title: str, question: str, lang: str, history: list[dict] | None = None) -> str:
-    """배우다가 생긴 "왜?" 하나에 답한다. history는 같은 문제에서 앞서 나눈 {"q", "a", "scene"}."""
-    seen = f"보던 장면: {_json({'title': title, 'body': scene.get('body'), 'eq': scene.get('eq')})}" if scene or title \
-        else "특정 장면이 아니라 문제 전체에 대한 질문입니다."
-    before = ""
-    if history:
-        before = f"앞서 나눈 질문과 답: {_json(history)}\n이어지는 질문입니다. 앞의 답을 되풀이하지 말고 새로 묻는 것에 답합니다.\n"
-    return f"""\
-처음 배우는 사람이 문제 설명을 보다가 질문했습니다. {lang}로 답해 주세요. 파일은 읽지 않습니다.
+def chat_context(problem: dict, scene: dict, concept: dict, lang: str) -> str:
+    """"AI에게 질문" 프롬프트 뒤에 붙이는 지금 보는 문제. 채팅 화면은 색 표시를 그리지 못하므로 MARKUP 대신 따로 적는다."""
+    seen = f"보던 장면: {_json({k: scene.get(k) for k in ('title', 'body', 'eq')})}" if scene \
+        else "특정 장면이 아니라 문제 전체를 보고 있습니다."
+    idea = f"이 문제의 개념: {_json({k: concept.get(k) for k in ('name', 'one')})}\n" if concept else ""
+    return f"""
+
+# 지금 보는 문제
+배우는 사람이 문제집에서 아래 문제를 보며 질문합니다. 질문은 이 문제에 대한 것으로 읽고 {lang}로 답합니다.
 
 문제: {_json({k: problem.get(k) for k in ("text", "choices", "answer")})}
 {seen}
-{before}질문: {question.strip() or "이 장면이 왜 그런지 모르겠어요."}
-
+{idea}
 {LEARNER}
 
 {WRITING}
 
-{MARKUP.replace(chr(92) * 2, chr(92)).replace("JSON 문자열 안이므로 역슬래시는 두 번 적습니다: ", "예: ")}
+# 글을 적는 방식
+- 굵게는 **굵게**, 수식은 $TeX$로 적습니다.
+- 위 자료에 있는 [[a|…]] 같은 색 표시와 \\ca \\cb \\cc \\ct 명령은 따라 쓰지 않고 보통 글과 TeX로 바꿔 씁니다.
 
-네 문단 이하로 짧게 답합니다. 첫 문장에서 바로 이유를 말합니다. 식을 늘리지 말고 그림이 떠오르는 예를 하나 듭니다.
-JSON이 아니라 답하는 글만 적습니다."""
+네 문단 이하로 짧게 답합니다. 첫 문장에서 바로 이유를 말합니다. 식을 늘리지 말고 그림이 떠오르는 예를 하나 듭니다."""

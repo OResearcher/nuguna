@@ -1,4 +1,4 @@
-"""문제집 모드에서 모델을 부르는 곳: 쪽에서 문제 찾기, 문제별 설명, "왜?" 답하기.
+"""문제집 모드에서 모델을 부르는 곳: 쪽에서 문제 찾기, 문제별 설명. 채팅에 붙이는 문제 맥락도 여기서 만든다.
 계약서 5절. 끝나면 files로 저장까지 한다."""
 from __future__ import annotations
 
@@ -9,10 +9,6 @@ from ..app.i18n import tr
 from ..engines import engines
 from ..translate import langs
 from . import files, normalize, pictures, prompts
-
-WHY_LIMIT = 4000
-WHY_HISTORY = 6  # 이어서 물을 때 함께 넘기는 앞선 질문·답 수
-
 
 def _now() -> str:
     return datetime.now().astimezone().isoformat(timespec="milliseconds")
@@ -80,39 +76,27 @@ def make_lesson(ws, pid: str, ecfg: dict, by: dict, cancel, meter=None) -> None:
     files.save_lesson(ws, lesson, concept)
 
 
-def _why_scene(ws, problem_id: str, scene_id: str) -> dict:
-    """"왜?"를 물은 장면. concept/<id>면 공통 개념의 장면, 아니면 문제별 설명의 장면."""
+def _scene(ws, problem_id: str, scene_id: str) -> tuple[dict, dict]:
+    """(보던 장면, 공통 개념). 장면 id가 concept/<id>면 개념의 장면, 아니면 문제별 설명의 장면."""
     lesson = files.load_lesson(ws, problem_id) or {}
+    concept = files.concepts(ws).get(lesson.get("concept") or "") or {}
     if scene_id.startswith("concept/"):
-        concept = files.concepts(ws).get(lesson.get("concept") or "") or {}
         scenes = [*concept.get("scenes", []), concept.get("short") or {}]
         want = scene_id.split("/", 1)[1]
     else:
         scenes, want = lesson.get("scenes", []), scene_id
-    return next((s for s in scenes if s.get("id") == want), {})
+    return next((s for s in scenes if s.get("id") == want), {}), concept
 
 
-def _history(ws, state: dict, why_id: str, why: dict) -> list[dict]:
-    """같은 문제의 앞선 질문·답(지운 것, 답 없는 것 빼고) 최근 WHY_HISTORY개, 오래된 것부터."""
-    answers = files.answers(ws)
-    at = why.get("at") or ""
-    rows = [(w.get("at") or "", i, w) for i, w in (state.get("whys") or {}).items()
-            if i != why_id and not w.get("deleted") and w.get("problem") == why.get("problem")
-            and (w.get("at") or "") < at and (answers.get(i) or {}).get("text")]
-    return [{"q": w.get("text") or "", "a": answers[i]["text"], "scene": (w.get("title") or "") if w.get("scene") else ""}
-            for _, i, w in sorted(rows, key=lambda r: r[:2])[-WHY_HISTORY:]]
-
-
-def answer_why(ws, why_id: str, ecfg: dict, by: dict, cancel, meter=None) -> None:
-    state = files.load_state(ws)
-    why = (state.get("whys") or {}).get(why_id)
-    if not why or why.get("deleted"):
-        raise ValueError(f"no such why: {why_id}")
-    problem = files.problem(ws, why.get("problem") or "") or {}
-    scene = _why_scene(ws, why.get("problem") or "", str(why.get("scene") or ""))
-    title = (why.get("title") or "") if why.get("scene") else ""
-    prompt = prompts.why(problem, scene, title, why.get("text") or "", _lang(ws), _history(ws, state, why_id, why))
-    text = engines.run(ecfg, prompt, ws.root, [], cancel, meter).strip()[:WHY_LIMIT].strip()
-    if not text:
-        raise engines.EngineError(tr("模型没有给出回答"))
-    files.save_answer(ws, why_id, text, by)
+def chat_context(ws, study) -> tuple[dict | None, str]:
+    """채팅 요청의 study={problem, scene} → (저장할 study, 프롬프트에 붙일 글). 틀리거나 없는 문제면 (None, "")."""
+    if not isinstance(study, dict):
+        return None, ""
+    pid, scene_id = study.get("problem"), study.get("scene") or ""
+    if not all(isinstance(v, str) and len(v) <= 80 for v in (pid, scene_id)):
+        return None, ""
+    problem = files.problem(ws, pid)
+    if not problem:
+        return None, ""
+    scene, concept = _scene(ws, pid, scene_id)
+    return {"problem": pid, "scene": scene_id}, prompts.chat_context(problem, scene, concept, _lang(ws))

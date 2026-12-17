@@ -62,7 +62,7 @@ class Base(unittest.TestCase):
         self.saved = {}
 
     def patch_files(self, **fn):
-        for name in ("topics", "save_page", "problem", "concepts", "save_lesson", "set_ai_answer", "load_state", "load_lesson", "save_answer"):
+        for name in ("topics", "save_page", "problem", "concepts", "save_lesson", "set_ai_answer", "load_state", "load_lesson"):
             default = {"topics": [], "concepts": {}}.get(name)
             p = mock.patch.object(generate.files, name, create=True, **({"side_effect": fn[name]} if name in fn else {"return_value": default}))
             self.addCleanup(p.stop)
@@ -237,93 +237,35 @@ class LessonTest(Base):
         self.saved["save_lesson"].assert_called_once()
 
 
-class WhyTest(Base):
+class ChatContextTest(Base):
     def setUp(self):
         super().setUp()
-        self.state = fixture("state.json")
         concept = fixture("concept.json")
-        self.patch_files(load_state=lambda ws: self.state, problem=lambda ws, pid: fixture("page-012.json")["problems"][0],
+        self.patch_files(problem=lambda ws, pid: fixture("page-012.json")["problems"][0] if pid == "p012-01" else None,
                          load_lesson=lambda ws, pid: fixture("lesson.json"), concepts=lambda ws: {concept["id"]: concept})
-        self.why_id = next(iter(self.state["whys"]))
 
-    def ask(self, text="  그건 이래서 그래요.  \n", scene=None):
-        if scene:
-            self.state["whys"][self.why_id]["scene"] = scene
-        run = self.run_engine(text)
-        generate.answer_why(self.ws, self.why_id, cfg(), BY, threading.Event(), "m")
-        return run
+    def context(self, scene="", problem="p012-01"):
+        return generate.chat_context(self.ws, {"problem": problem, "scene": scene})
+
+    def test_lesson_scene_and_problem_go_into_the_prompt(self):
+        study, prompt = self.context("put")
+        self.assertEqual(study, {"problem": "p012-01", "scene": "put"})
+        self.assertIn(next(s for s in fixture("lesson.json")["scenes"] if s["id"] == "put")["body"][0], prompt)
+        self.assertIn(fixture("page-012.json")["problems"][0]["text"][:4], prompt)
 
     def test_concept_scene_is_found(self):
-        concept = fixture("concept.json")
-        run = self.ask(scene="concept/start")
-        start = next(s for s in concept["scenes"] if s["id"] == "start")
-        self.assertIn(start["body"][0][:20], run.calls[0]["prompt"])
-        self.assertNotIn(concept["scenes"][0]["body"][0][:20], run.calls[0]["prompt"])
-        self.assertEqual(run.calls[0]["images"], [])
-        self.assertEqual(run.calls[0]["meter"], "m")
+        scenes = fixture("concept.json")["scenes"]
+        prompt = self.context("concept/start")[1]
+        self.assertIn(next(s for s in scenes if s["id"] == "start")["body"][0][:20], prompt)
+        self.assertNotIn(scenes[0]["body"][0][:20], prompt)
 
-    def test_lesson_scene_is_found(self):
-        scene = next(s for s in fixture("lesson.json")["scenes"] if s["id"] == "put")
-        self.assertIn(scene["body"][0], self.ask(scene="put").calls[0]["prompt"])
+    def test_no_or_unknown_scene_means_whole_problem(self):
+        for scene in ("", "nowhere"):
+            self.assertIn("문제 전체를 보고", self.context(scene)[1])
 
-    def test_answer_is_trimmed_and_saved(self):
-        self.ask()
-        self.saved["save_answer"].assert_called_once_with(self.ws, self.why_id, "그건 이래서 그래요.", BY)
-
-    def test_answer_cut_at_4000(self):
-        self.ask("가" * 5000)
-        self.assertEqual(len(self.saved["save_answer"].call_args.args[2]), 4000)
-
-    def test_empty_answer_is_an_error(self):
-        with self.assertRaises(engines.EngineError):
-            self.ask("   ")
-        self.saved["save_answer"].assert_not_called()
-
-    def test_missing_or_deleted_why(self):
-        self.run_engine("x")
-        with self.assertRaises(ValueError):
-            generate.answer_why(self.ws, "nope", cfg(), BY, threading.Event())
-        self.state["whys"][self.why_id]["deleted"] = True
-        with self.assertRaises(ValueError):
-            generate.answer_why(self.ws, self.why_id, cfg(), BY, threading.Event())
-
-    def test_history_is_last_six_answered_earlier_ones_of_this_problem(self):
-        whys = self.state["whys"]
-        now = whys[self.why_id]
-        now["at"] = "2026-02-01T00:00:00+00:00"
-        answers = {}
-
-        def add(wid, day, **over):
-            whys[wid] = {"problem": now["problem"], "scene": "put", "title": "장면-" + wid, "text": "질문-" + wid,
-                         "at": f"2026-01-{day:02d}T00:00:00+00:00", **over}
-            answers[wid] = {"text": "답-" + wid}
-        for n in range(1, 9):
-            add(f"q{n}", n)
-        add("gone", 20, deleted=True)
-        add("other", 21, problem="p999-01")
-        add("silent", 22)
-        del answers["silent"]
-        add("later", 1, at="2026-03-01T00:00:00+00:00")
-        with mock.patch.object(generate.files, "answers", lambda ws: answers):
-            prompt = self.ask().calls[0]["prompt"]
-        self.assertIn("앞서 나눈 질문과 답", prompt)
-        self.assertIn("되풀이하지", prompt)
-        self.assertIn("장면-q3", prompt)
-        for wid in ("q3", "q8"):
-            self.assertIn("질문-" + wid, prompt)
-            self.assertIn("답-" + wid, prompt)
-        for wid in ("q1", "q2", "gone", "other", "silent", "later"):
-            self.assertNotIn("질문-" + wid, prompt)
-
-    def test_first_question_has_no_history_and_no_scene_means_whole_problem(self):
-        self.state["whys"][self.why_id].update(scene="", title="")
-        prompt = self.ask().calls[0]["prompt"]
-        self.assertNotIn("앞서 나눈", prompt)
-        self.assertNotIn("보던 장면", prompt)
-        self.assertIn("문제 전체에 대한 질문", prompt)
-
-    def test_unknown_scene_still_asks(self):
-        self.assertEqual(len(self.ask(scene="nowhere").calls), 1)
+    def test_bad_input_adds_nothing(self):
+        for bad in (None, "p012-01", {}, {"problem": "p999-01"}, {"problem": "p012-01", "scene": "x" * 81}, {"problem": 3}):
+            self.assertEqual(generate.chat_context(self.ws, bad), (None, ""), bad)
 
 
 class PicturesTest(Base):
