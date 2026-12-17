@@ -10,3 +10,17 @@ body:not(.st-book-on) .st-dock { visibility: hidden; }
 .st-dock-x:hover { color: var(--st-ink); background: var(--st-soft); }
 #stBook, #stAsk { position: relative; min-width: 0; min-height: 0; }
 #stAsk { display: flex; flex-direction: column; margin: 12px 12px 12px 0; overflow: hidden; border-radius: 24px; background: var(--st-paper); box-shadow: var(--st-lift); }
+
+/* 위 막대(study.css 에서 옮겨 옴) */
+.st-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; min-height: 48px; }
+.st-name { display: flex; flex: 1 1 0; align-items: baseline; gap: 12px; margin-right: auto; min-width: 0; text-align: left; white-space: nowrap; }
+.st-name b { min-width: 0; font-size: 1.06rem; overflow: hidden; text-overflow: ellipsis; } .st-name span { flex: none; font-size: .84rem; color: var(--st-ink2); }
+.st-seg { position: relative; display: grid; flex: 0 1 360px; grid-template-columns: repeat(4, minmax(0, 1fr)); width: min(100%, 360px); min-width: 0; padding: 4px; border-radius: 22px; }
+.st-seg button { position: relative; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 36px; border-radius: 18px; font-size: .9rem; font-weight: 600; color: var(--st-ink2); } .st-seg button:hover { color: var(--st-ink); }
+.st-seg [aria-pressed="true"] { color: var(--st-ink); font-weight: 700; }
+.st-thumb { position: absolute; top: 4px; left: 4px; width: calc((100% - 8px) / 4); height: 36px; border-radius: 18px; background: var(--st-paper); box-shadow: 0 0 0 .5px rgba(0, 0, 0, .08), 0 2px 8px rgba(0, 0, 0, .14); transform: translateX(200%); transition: transform .35s var(--st-ease); }
+[data-mode="find"] .st-thumb { transform: none; } [data-mode="skim"] .st-thumb { transform: translateX(100%); } [data-mode="recall"] .st-thumb { transform: translateX(300%); }
+@container st-main (max-width: 719px) {
+  .st-name { order: 1; flex-basis: calc(100% - 60px); } .st-name span { display: none; } #stBookOpen { order: 2; }
+  .st-seg { order: 3; flex: 1 1 224px; max-width: 360px; } #stEngine { display: flex; flex: 1 1 96px; justify-content: flex-end; order: 4; }
+}
