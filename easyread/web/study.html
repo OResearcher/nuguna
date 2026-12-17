@@ -14,6 +14,10 @@
 <link rel="stylesheet" href="/web/css/study-tokens.css">
 <link rel="stylesheet" href="/web/css/study.css">
 <link rel="stylesheet" href="/web/css/study-side.css">
+<link rel="stylesheet" href="/web/css/study-find.css">
+<link rel="stylesheet" href="/web/css/study-review.css">
+<link rel="stylesheet" href="/web/css/study-ask.css">
+<link rel="stylesheet" href="/web/css/study-shell.css">
 <script>try{var p=JSON.parse(localStorage.getItem("easyread-prefs")||"{}");var d=p.theme==="dark"||(p.theme!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.dataset.theme=d?"dark":"light"}catch(e){}</script>
 </head>
 <body class="ng-study" data-mode="find">
@@ -38,7 +42,15 @@
       <div class="st-say"></div>
     </section>
   </main>
-  <aside id="stBook" aria-label="原书"></aside>
+  <aside class="st-dock" id="stDock" aria-label="侧栏">
+    <div class="st-dock-head" role="tablist" aria-label="侧栏">
+      <button type="button" role="tab" id="stTabBook" data-st-dock="book" aria-controls="stBook" aria-selected="true">原书</button>
+      <button type="button" role="tab" id="stTabAsk" data-st-dock="ask" aria-controls="stAsk" aria-selected="false" tabindex="-1">问 AI</button>
+      <button type="button" class="st-dock-x" data-st-dock-close aria-label="关闭" title="关闭">×</button>
+    </div>
+    <div id="stBook" role="tabpanel" aria-labelledby="stTabBook"></div>
+    <section id="stAsk" role="tabpanel" aria-labelledby="stTabAsk" hidden></section>
+  </aside>
 </div>
 <div class="dialog-backdrop" id="settingsDlg"><div class="dialog wide" role="dialog" aria-label="设置"></div></div>
 <div class="dialog-backdrop" id="textDlg"><div class="dialog wide" role="dialog"></div></div>
@@ -64,6 +76,7 @@
 <script src="/web/js/common/settings-translation.js"></script>
 <script src="/web/js/reader/chat-effort.js"></script>
 <script src="/web/js/study/core.js"></script>
+<script src="/web/js/study/shell.js"></script>
 <script src="/web/js/study/schedule.js"></script>
 <script src="/web/js/study/figures.js"></script>
 <script src="/web/js/study/lesson.js"></script>

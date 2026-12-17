@@ -1,0 +1,12 @@
+/* 문제집 모드의 화면 틀: 오른쪽 도크(#stDock)와 그 탭. js/study/shell.js 가 탭과 열림을 정한다.
+   준비 단계의 최소 모양이다. 위 막대·도크의 최종 모양은 이 파일에서 정한다. */
+.st-dock { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
+body:not(.st-book-on) .st-dock { visibility: hidden; }
+.st-dock-head { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 12px 12px 0 0; }
+.st-dock-head [role="tab"] { height: 32px; padding: 0 14px; border-radius: 16px; font-size: .84rem; font-weight: 600; color: var(--st-ink2); white-space: nowrap; }
+.st-dock-head [role="tab"]:hover { color: var(--st-ink); background: var(--st-soft); }
+.st-dock-head [aria-selected="true"] { color: var(--st-ink); background: var(--st-paper); box-shadow: 0 0 0 1px var(--st-hair); }
+.st-dock-x { display: grid; place-items: center; width: 32px; height: 32px; margin-left: auto; border-radius: 16px; font-size: 1.1rem; color: var(--st-ink2); }
+.st-dock-x:hover { color: var(--st-ink); background: var(--st-soft); }
+#stBook, #stAsk { position: relative; min-width: 0; min-height: 0; }
+#stAsk { display: flex; flex-direction: column; margin: 12px 12px 12px 0; overflow: hidden; border-radius: 24px; background: var(--st-paper); box-shadow: var(--st-lift); }
