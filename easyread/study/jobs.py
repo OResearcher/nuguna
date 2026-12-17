@@ -16,13 +16,17 @@ from . import files
 KINDS = ("scan", "lesson", "why")
 MAX_KEYS = {"scan": 5, "lesson": 5, "why": 1}
 KEEP = 30
+# 작을수록 먼저 꺼낸다. 미리 만드는 해설(ahead)은 지금 보는 것들 뒤에 선다
+PRIO = {"why": 0, "lesson": 1, "scan": 2}
+PRIO_AHEAD = 3
 ACTIVE = ("queued", "running")
 
 
 class StudyJobs:
     def __init__(self, lib):
         self.lib = lib
-        self.queue: queue.Queue = queue.Queue()
+        self.queue: queue.PriorityQueue = queue.PriorityQueue()  # (prio, seq, 문서 id, 작업, ecfg, by, cancel)
+        self.waiting: dict[str, tuple] = {}  # 작업 id → 큐에 넣은 값(우선순위를 올려 다시 넣을 때 쓴다)
         self.lock = threading.Lock()
         self.jobs: dict[str, list[dict]] = {}  # 문서 id → 작업(오래된 것부터)
         self.cancels: dict[str, threading.Event] = {}  # 작업 id → 멈춤 신호
@@ -55,7 +59,7 @@ class StudyJobs:
             if not why or why.get("deleted"):
                 raise ValueError(tr("没有这条提问：{id}", id=key[:40]))
 
-    def submit(self, ws, kind: str, keys: list, model: str = "", effort: str = "") -> list[dict]:
+    def submit(self, ws, kind: str, keys: list, model: str = "", effort: str = "", ahead: bool = False) -> list[dict]:
         if kind not in KINDS:
             raise ValueError(tr("不认识的任务：{kind}", kind=str(kind)[:20]))
         if not isinstance(keys, list) or not keys or len(keys) > MAX_KEYS[kind]:
@@ -66,20 +70,26 @@ class StudyJobs:
             self._check(ws, kind, key)
         ecfg, by = self._engine(model, effort)
         label = by["model"] + (" · " + effort if effort else "")
+        prio = PRIO_AHEAD if ahead and kind == "lesson" else PRIO[kind]
         out = []
         with self.lock:
             rows = self.jobs.setdefault(ws.id, [])
             for key in keys:
                 same = next((j for j in rows if j["kind"] == kind and j["key"] == key and j["state"] in ACTIVE), None)
                 if same:
+                    if same["state"] == "queued" and prio < same["prio"]:  # 미리 만들던 해설을 지금 열었다
+                        same["prio"] = prio
+                        self.seq += 1
+                        self.queue.put((prio, self.seq, *self.waiting[same["id"]]))  # 먼저 넣은 것은 나중에 건너뛴다
                     out.append(dict(same))
                     continue
                 self.seq += 1
                 job = {"id": f"j{self.seq}", "kind": kind, "key": key, "state": "queued", "error": "", "model": label,
-                       "at": now_iso(), "done_at": ""}
+                       "at": now_iso(), "done_at": "", "prio": prio}
                 rows.append(job)
                 cancel = self.cancels[job["id"]] = threading.Event()
-                self.queue.put((ws.id, job, ecfg, by, cancel))
+                item = self.waiting[job["id"]] = (ws.id, job, ecfg, by, cancel)
+                self.queue.put((prio, self.seq, *item))
                 out.append(dict(job))
             self._trim(rows)
         return out
@@ -113,10 +123,11 @@ class StudyJobs:
     def _finish(self, job: dict, state: str, error: str = "") -> None:
         job["state"], job["error"], job["done_at"] = state, error, now_iso()
         self.cancels.pop(job["id"], None)
+        self.waiting.pop(job["id"], None)
 
     def _loop(self) -> None:
         while True:
-            pid, job, ecfg, by, cancel = self.queue.get()
+            _, _, pid, job, ecfg, by, cancel = self.queue.get()
             with self.lock:
                 if job["state"] != "queued":
                     continue

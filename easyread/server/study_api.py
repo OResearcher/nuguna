@@ -25,10 +25,10 @@ def _list(body: dict, key: str, kind: str) -> list:
     return v
 
 
-def _submit(app, ws, kind: str, keys: list, body: dict) -> dict:
+def _submit(app, ws, kind: str, keys: list, body: dict, ahead: bool = False) -> dict:
     if not keys:  # 이미 해 둔 것뿐이면 새 작업이 없다
         return {"jobs": []}
-    return {"jobs": app.study.submit(ws, kind, keys, str(body.get("model") or ""), str(body.get("effort") or ""))}
+    return {"jobs": app.study.submit(ws, kind, keys, str(body.get("model") or ""), str(body.get("effort") or ""), ahead=ahead)}
 
 
 def post(app, ws, rest: list[str], body: dict) -> dict | None:
@@ -43,7 +43,8 @@ def post(app, ws, rest: list[str], body: dict) -> dict | None:
         return _submit(app, ws, "scan", [n for n in pages if again or files.load_page(ws, n) is None], body)
     if action == "lesson":
         ids = _list(body, "problems", "lesson")
-        return _submit(app, ws, "lesson", [i for i in ids if again or files.load_lesson(ws, i) is None], body)
+        return _submit(app, ws, "lesson", [i for i in ids if again or files.load_lesson(ws, i) is None], body,
+                       ahead=body.get("ahead") is True)
     if action == "why":
         return _submit(app, ws, "why", [body.get("id")], body)
     if action == "cancel":
