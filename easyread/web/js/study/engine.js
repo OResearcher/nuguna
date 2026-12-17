@@ -70,7 +70,7 @@
   }
 
   const popHtml = () =>
-    '<div class="se-pop st-glass" id="sePop" role="group" aria-label="' + PR.t("模型和思考强度") + '">' +
+    '<div class="se-pop" id="sePop" role="group" aria-label="' + PR.t("模型和思考强度") + '">' +
     groupHtml("scan", PR.t("找题用的模型")) + groupHtml("lesson", PR.t("讲解用的模型"), PR.t("讲解和“为什么”的回答都用它")) +
     '<p class="se-note">' + PR.t("强度越高越慢，用量越多。") + "</p>" +
     (PR.openSettings ? '<button type="button" class="se-link" data-act="settings">' + PR.t("默认值在设置里改") + "</button>" : "") + "</div>";
@@ -92,7 +92,7 @@
       const scan = textOf(picked("scan"));
       title = scan === label ? label : PR.t("找题：{scan} / 讲解：{lesson}", { scan, lesson: label });
     }
-    root.innerHTML = '<button type="button" class="se-btn" aria-haspopup="true" aria-expanded="' + open + '"' + (open ? ' aria-controls="sePop"' : "") + ' title="' + esc(title) + '"' + (m ? "" : " disabled") + ">" + PR.icon("sparkle", "se-ico") +
+    root.innerHTML = '<button type="button" class="btn se-btn" aria-haspopup="true" aria-expanded="' + open + '"' + (open ? ' aria-controls="sePop"' : "") + ' title="' + esc(title) + '"' + (m ? "" : " disabled") + ">" + PR.icon("sparkle", "se-ico") +
       '<span class="se-label">' + esc(m ? m.label.replace(/^Claude /, "") : label) + "</span>" + (m && label !== m.label ? '<span class="se-level">' + esc(label.slice(m.label.length).trim()) + "</span>" : "") + PR.icon("chevron", "sm") + "</button>" + (open && m ? popHtml() : "");
     const next = root.querySelector(".se-pop");
     if (next) next.scrollTop = scrolled;

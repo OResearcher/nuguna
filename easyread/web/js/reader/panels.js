@@ -160,7 +160,12 @@
     PR.$("#bar .save-state").before(pill);
   };
   const outlineTrigger = PR.$('[data-act="drawer"]');
-  if (outlineTrigger) outlineTrigger.innerHTML = PR.icon("menu") + "<span>" + PR.t("目录") + "</span>";
+  if (outlineTrigger) outlineTrigger.innerHTML = PR.icon("menu") + "<span>" + (PR.mode === "study" ? PR.t("题目") : PR.t("目录")) + "</span>";
+  if (outlineTrigger && PR.mode === "study") {  // 문제집의 서랍은 문제 목록
+    outlineTrigger.title = PR.t("题目列表（T）");
+    outlineTrigger.setAttribute("aria-label", PR.t("题目列表"));
+    PR.$("#drawer").setAttribute("aria-label", PR.t("题目列表"));
+  }
   PR.$('[data-act="dock"]').innerHTML = PR.icon("panel", "sm") + "<span>" + PR.t("侧栏") + "</span>";
   PR.applyFeatures = function () {
     PR.syncDockFeatures?.();
@@ -227,6 +232,7 @@
   PR.$(".drawer-tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; PR.renderDrawer(true); } });
 
   PR.renderDrawer = function (reopened = false) {
+    if (PR.mode === "study") return PR.studyMode.renderDrawer();
     const title = PR.$(".ng-outline-head h2");
     PR.$$(".drawer-tabs button").forEach((b) => {
       const active = b.dataset.tab === tab;

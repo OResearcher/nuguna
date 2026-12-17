@@ -1,6 +1,29 @@
 /* 문제집 모드（reader.html + body.ng-study）의 틀: 논문 모드의 위 막대·오른쪽 도크·왼쪽 서랍을 그대로 쓰고,
-   가운데 #stage（논문 본문） 자리에 #studyStage（문제집 화면）를 놓는다. 담당: W1. 아래는 뼈대 커밋의 최소 규칙. */
+   가운데 #stage（논문 본문） 자리에 #studyStage（문제집 화면）를 놓는다. 담당: W1. */
 body:not(.ng-study) .ng-study-only, body.ng-study .ng-paper-only { display: none !important; }
+
+/* ---------- [읽기|문제집] 전환（두 모드 모두）. 색·글자는 nuguna-reader.css 의 view-seg 규칙 ---------- */
+.ng-mode-switch { display: inline-flex; flex: none; margin-inline-start: 4px; border-style: solid; }
+.ng-mode-switch:empty { display: none; }
+.ng-mode-switch a { display: inline-flex; align-items: center; height: 30px; text-decoration: none; white-space: nowrap; }
+
+/* ---------- 가운데 자리: 막대 아래부터 도크 앞까지. 도크 폭은 논문 모드의 --reader-reserved 를 따른다 ---------- */
 body.ng-study #stage, body.ng-study #progress { display: none; }
-body.ng-study #studyStage { position: fixed; inset: var(--bar-h) 0 0 0; }
-body.ng-study.side-open #studyStage { right: min(var(--side-w), 100vw); }
+body.ng-study #studyStage { position: fixed; inset: var(--bar-h) 0 0 0; background: var(--ng-canvas); }
+@media screen and (min-width: 761px) {
+  body.ng-study.side-open #studyStage { right: var(--reader-reserved); }
+  body.ng-study.side-open.dock-left #studyStage { right: 0; left: var(--reader-reserved); }
+}
+
+/* 읽기 설정（Aa）이 없으므로 맨 오른쪽 여백은 앞 칸이 가진다 */
+@media (max-width: 1089px) { body.ng-study #bar .ng-reader-utilities { margin-inline-end: var(--desk-padding); } }
+@media (min-width: 1090px) { body.ng-study #bar .ng-reading-band .ng-dock-toggle { margin-inline-end: var(--desk-padding); } }
+
+/* ---------- 서랍의 문제 목록（줄 모양은 논문 목차 #drawer .outline 그대로） ---------- */
+body.ng-study #drawer .drawer-tabs { display: none; }
+.study-toc .outline-title { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.study-toc .st-has-lesson { flex: none; align-self: center; width: 6px; height: 6px; margin-inline-start: auto; border-radius: 50%; background: currentColor; opacity: .5; }
+@media (min-width: 1090px) {
+  /* 모델 고르기가 더 있으므로 오른쪽 칸은 내용만큼 갖고, 제목이 줄어든다 */
+  body.ng-study #bar.ng-reader-bar { grid-template-columns: auto auto minmax(75px, 1fr) auto minmax(max-content, 1fr) auto auto; }
+}
