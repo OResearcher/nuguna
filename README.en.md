@@ -8,7 +8,7 @@ Drop in a PDF and start reading as soon as the first translated passage appears.
 
 ## Install
 
-The first release is on its way. Once it is out, get the Windows installer (`.exe`) from the [download page](https://github.com/OResearcher/nuguna/releases/latest).
+Download and run the Windows installer (`.exe`) from the [download page](https://github.com/OResearcher/nuguna/releases/latest).
 
 To run from source, install Python 3.10+ and double-click `start.cmd`.
 

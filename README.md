@@ -8,7 +8,7 @@ PDF를 넣으면 첫 번역 단락이 나오는 대로 바로 읽기 시작할 �
 
 ## 설치
 
-첫 릴리스를 준비하고 있습니다. 릴리스가 나오면 [다운로드 페이지](https://github.com/OResearcher/nuguna/releases/latest)에서 Windows 설치 파일(`.exe`)을 받을 수 있습니다.
+[다운로드 페이지](https://github.com/OResearcher/nuguna/releases/latest)에서 Windows 설치 파일(`.exe`)을 받아 실행합니다.
 
 소스에서 바로 실행하려면 Python 3.10 이상을 설치한 뒤 `start.cmd`를 더블클릭합니다.
 
