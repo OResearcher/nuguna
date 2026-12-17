@@ -90,6 +90,7 @@
     if (next.has("notes") && !previous.has("notes")) PR.renderNotesPanel();
     if (next.has("pages") && !previous.has("pages") && !(PR.$(".pv-scroll .pv-page img")?.getAttribute("src"))) PR.syncPage(true);
     for (const key of next) if (isResource(key)) PR.renderDockResource(key, view(key));
+    PR.emit("reader-dock", { shown: [...next] });  // 보이는 탭이 바뀔 때마다（문제집 모드의 pages.js 가 듣는다）
   }
   function place(key, index, before) {
     if (!allowed(key)) return;

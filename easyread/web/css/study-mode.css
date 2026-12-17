@@ -1,0 +1,6 @@
+/* 문제집 모드（reader.html + body.ng-study）의 틀: 논문 모드의 위 막대·오른쪽 도크·왼쪽 서랍을 그대로 쓰고,
+   가운데 #stage（논문 본문） 자리에 #studyStage（문제집 화면）를 놓는다. 담당: W1. 아래는 뼈대 커밋의 최소 규칙. */
+body:not(.ng-study) .ng-study-only, body.ng-study .ng-paper-only { display: none !important; }
+body.ng-study #stage, body.ng-study #progress { display: none; }
+body.ng-study #studyStage { position: fixed; inset: var(--bar-h) 0 0 0; }
+body.ng-study.side-open #studyStage { right: min(var(--side-w), 100vw); }

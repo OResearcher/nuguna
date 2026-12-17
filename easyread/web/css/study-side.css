@@ -1,44 +1,5 @@
-/* 문제집 모드의 가장자리: 모델 고르기(#stEngine), 문제 찾기(#stFind), 책 원본(#stBook).
-   조작 도구는 무채색. 채운 버튼은 이 화면에서 "문제 찾기" 하나. 색은 뜻(a·b·c·t, 정답)에만 쓴다.
-   유리(.st-glass)는 모델 팝오버와 책 위의 도구에만. */
-#stEngine, #stFind, #stBook { --sf-focus: 0 0 0 2px var(--st-focus); }
-:where(#stEngine, #stFind, #stBook) :where(button, input) { font: inherit; color: var(--st-ink); }
-:where(#stEngine, #stFind, #stBook) button { background: none; border: 0; padding: 0; cursor: pointer; }
-:where(#stEngine, #stFind, #stBook) :where(button, input, summary, [tabindex]):focus-visible { outline: 2px solid var(--st-focus); outline-offset: 2px; }
-:where(#stEngine, #stFind, #stBook) svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-:where(#stEngine, #stFind, #stBook) :disabled { opacity: .35; cursor: default; }
-
-/* ---------- 모델과 추론 강도 ---------- */
-#stEngine { position: relative; min-width: 0; }
-.se-btn { display: inline-flex; align-items: center; gap: 6px; height: 36px; max-width: min(220px, 100%); padding: 0 10px; border-radius: var(--st-r-ctl); font-size: .85rem; font-weight: 600; }
-.se-btn:hover:not(:disabled) { background: var(--st-soft); }
-#stEngine .se-ico { display: none; }
-.se-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.se-level { flex: none; white-space: nowrap; }
-.se-btn svg { width: 14px; height: 14px; stroke-width: 2.2; color: var(--st-ink2); }
-.se-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
-.se-pop { --st-glass: color-mix(in srgb, var(--st-paper) 94%, transparent); position: absolute; z-index: 30; right: 0; top: calc(100% + 8px); width: 340px; max-width: calc(100vw - 24px); max-height: calc(100vh - 140px); overflow: auto; overscroll-behavior: contain; padding: 8px; border-radius: 20px; }
-.se-group + .se-group { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--st-hair); }
-.se-title { padding: 6px 12px 4px; font-size: .84rem; font-weight: 700; }
-.se-hint { margin: -2px 12px 4px; font-size: .74rem; color: var(--st-ink2); }
-.se-opt { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; padding: 7px 12px; border-radius: 12px; text-align: left; }
-/* 묶음이 둘이라 한 항목을 한 줄로: 이름 뒤에 출처를 작게 잇고, 넘치면 출처만 줄인다 */
-.se-opt > span { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.se-opt b { flex: none; font-size: .88rem; font-weight: 600; white-space: nowrap; }
-.se-opt small { min-width: 0; overflow: hidden; font-size: .74rem; color: var(--st-ink2); white-space: nowrap; text-overflow: ellipsis; }
-.se-opt:hover:not([aria-disabled="true"]) { background: var(--st-soft-hover); }
-.se-opt[aria-checked="true"] { background: var(--st-soft); }
-.se-opt[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
-.se-effort { margin-top: 6px; padding: 10px 6px 4px; border-top: 1px solid var(--st-hair); }
-.se-h { display: block; margin-bottom: 6px; font-size: .78rem; font-weight: 600; color: var(--st-ink2); }
-.se-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.se-chip { display: inline-flex; align-items: baseline; gap: 4px; height: 30px; padding: 0 12px; border-radius: 15px; background: var(--st-soft); font-size: .82rem; line-height: 30px; }
-.se-chip small { font-size: .7rem; color: var(--st-ink2); }
-.se-chip:hover { background: var(--st-soft-hover); }
-.se-chip[aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--st-ink); font-weight: 650; }
-.se-note { margin: 10px 6px 4px; font-size: .76rem; line-height: 1.45; color: var(--st-ink2); }
-.se-link { margin: 0 6px 4px; font-size: .8rem; text-decoration: underline; text-underline-offset: 3px; }
-
+/* 옛 책 원본(#stBook) 모양. reader.html 은 이 파일을 싣지 않는다. 원본은 논문 모드의 PDF 창(pageview.js)으로 옮겨 간다 — 옮긴 뒤 이 파일은 지운다. */
+#stBook { --sf-focus: 0 0 0 2px var(--st-focus); }
 /* ---------- 책 원본 ---------- */
 #stBook { min-width: 0; }
 .sb { position: absolute; inset: 4px 12px 12px 0; }
