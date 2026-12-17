@@ -49,7 +49,7 @@ def _at(op: dict) -> str:
 
 
 def _setting(key: str, v):
-    if key in ("model", "effort"):
+    if key in ("model", "effort", "scan_model", "scan_effort", "lesson_model", "lesson_effort"):
         if not isinstance(v, str) or len(v) > 80:
             raise ValueError(tr("设置值不对：{key}", key=key))
         return v
