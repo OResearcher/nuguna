@@ -67,14 +67,21 @@
     PR.saveModelSettings();
   }
 
+  /* 卡片上的名字和下面一行小字；“习题集”一节的下拉框也用它，两张同名卡片才分得开 */
+  function cardName(s, m) {
+    const follows = !m.model && PR.isCli(m.engine);
+    const primary = follows ? (PR.modelDefault(s, m.engine) || m.source || PR.cliName(m.engine))
+      : s.models && m.engine === "claude" ? autoName(s, {kind: m.engine, model: m.model}) : m.label || m.name;
+    const detail = follows ? [primary !== m.source ? m.source : "", PR.modelDefault(s, m.engine) ? PR.t("跟随默认") : PR.modelDefaultLabelText(s, m.engine)].filter(Boolean).join(" · ") :
+      [m.source, m.model && m.model !== primary ? m.model : ""].filter(Boolean).join(" · ");
+    return { primary, detail };
+  }
+  PR.modelCardName = cardName;
+
   function cardsHtml(s) {
     const list = s.chat.models, ti = transIndex(s);
     const rows = list.map((m, i) => {
-      const follows = !m.model && PR.isCli(m.engine);
-      const primary = follows ? (PR.modelDefault(s, m.engine) || m.source || PR.cliName(m.engine))
-        : s.models && m.engine === "claude" ? autoName(s, {kind: m.engine, model: m.model}) : m.label || m.name;
-      const detail = follows ? [primary !== m.source ? m.source : "", PR.modelDefault(s, m.engine) ? PR.t("跟随默认") : PR.modelDefaultLabelText(s, m.engine)].filter(Boolean).join(" · ") :
-        [m.source, m.model && m.model !== primary ? m.model : ""].filter(Boolean).join(" · ");
+      const { primary, detail } = cardName(s, m);
       const menu = ' data-cm="more" data-i="' + i + '" aria-haspopup="menu"';
       const status = m.ready === false ? '<small class="bad">' + PR.t("不可用") + '</small>' : '';
       return '<div class="mc model-entry" draggable="true" data-i="' + i + '">' +
@@ -206,10 +213,12 @@
       ensureTranslationCard(s);
       if (s.editing) return formHtml(s);
       return cardsHtml(s) +
-        '<div class="settings-sec">' + translationHtml(s) + "</div>";
+        '<div class="settings-sec">' + translationHtml(s) + "</div>" +
+        (PR.studySettingsHtml ? PR.studySettingsHtml(s) : "");
     },
     sync(s) { readForm(s); readTranslation(s); },
     change(e, s) {
+      if (e.target.dataset && e.target.dataset.studyRole) return PR.studySettingsChange(s, e.target);
       if (e.target.matches("[data-figure-output]")) {
         readTranslation(s);
         s.cfg.translate_figure_text = e.target.value !== "original";

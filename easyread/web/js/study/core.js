@@ -153,6 +153,11 @@
     return v === undefined ? fallback : v;
   };
   S.set = (obj) => S.op({ op: "settings", set: obj });
+  /* 역할（scan·lesson）의 이 문서 값. 새 키가 없는 옛 문서는 model/effort 를 두 역할에 쓴다. ""는 "설정 따름" */
+  S.roleSetting = (role) => {
+    const read = (k) => { const v = S.setting(role + "_" + k); return v === undefined ? S.setting(k, "") : v; };
+    return { model: read("model"), effort: read("effort") };
+  };
 
   /* ---------- 이동 ---------- */
   S.go = function (to) {
@@ -215,9 +220,9 @@
       document.body.innerHTML = '<p class="st-fatal">' + PR.esc(e.message) + "</p>";
     });
   };
-  /* kind: scan | lesson | why. body는 계약서 4절. 모델과 추론 강도는 이 문서의 설정을 쓴다 */
+  /* kind: scan | lesson | why. body는 계약서 4절. 모델과 추론 강도는 이 문서의 역할별 설정을 쓴다 */
   S.run = async function (kind, body) {
-    const r = await S.api(kind, Object.assign({ model: S.setting("model", ""), effort: S.setting("effort", "") }, body));
+    const r = await S.api(kind, Object.assign(S.roleSetting(kind === "scan" ? "scan" : "lesson"), body));
     const seen = new Set(r.jobs.map((j) => j.id));
     S.data.jobs = r.jobs.concat((S.data.jobs || []).filter((j) => !seen.has(j.id)));
     PR.emit("study-jobs", S.data.jobs);

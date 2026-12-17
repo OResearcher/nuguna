@@ -287,6 +287,41 @@ class WhyTest(Base):
         with self.assertRaises(ValueError):
             generate.answer_why(self.ws, self.why_id, cfg(), BY, threading.Event())
 
+    def test_history_is_last_six_answered_earlier_ones_of_this_problem(self):
+        whys = self.state["whys"]
+        now = whys[self.why_id]
+        now["at"] = "2026-02-01T00:00:00+00:00"
+        answers = {}
+
+        def add(wid, day, **over):
+            whys[wid] = {"problem": now["problem"], "scene": "put", "title": "장면-" + wid, "text": "질문-" + wid,
+                         "at": f"2026-01-{day:02d}T00:00:00+00:00", **over}
+            answers[wid] = {"text": "답-" + wid}
+        for n in range(1, 9):
+            add(f"q{n}", n)
+        add("gone", 20, deleted=True)
+        add("other", 21, problem="p999-01")
+        add("silent", 22)
+        del answers["silent"]
+        add("later", 1, at="2026-03-01T00:00:00+00:00")
+        with mock.patch.object(generate.files, "answers", lambda ws: answers):
+            prompt = self.ask().calls[0]["prompt"]
+        self.assertIn("앞서 나눈 질문과 답", prompt)
+        self.assertIn("되풀이하지", prompt)
+        self.assertIn("장면-q3", prompt)
+        for wid in ("q3", "q8"):
+            self.assertIn("질문-" + wid, prompt)
+            self.assertIn("답-" + wid, prompt)
+        for wid in ("q1", "q2", "gone", "other", "silent", "later"):
+            self.assertNotIn("질문-" + wid, prompt)
+
+    def test_first_question_has_no_history_and_no_scene_means_whole_problem(self):
+        self.state["whys"][self.why_id].update(scene="", title="")
+        prompt = self.ask().calls[0]["prompt"]
+        self.assertNotIn("앞서 나눈", prompt)
+        self.assertNotIn("보던 장면", prompt)
+        self.assertIn("문제 전체에 대한 질문", prompt)
+
     def test_unknown_scene_still_asks(self):
         self.assertEqual(len(self.ask(scene="nowhere").calls), 1)
 

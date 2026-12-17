@@ -51,7 +51,9 @@ def remember(alias: str, actual: str) -> None:
 def actual_of(alias: str) -> str:
     from ..library.store import read_json
     return (read_json(_seen_path(), {}) or {}).get(alias, "")
-DEFAULT_CHAT = {"models": DEFAULT_MODELS, "default": "opus"}
+STUDY_ROLES = ("scan", "lesson")  # 문제집: 문제 찾기 AI, 설명 AI(“왜?” 답 포함)
+DEFAULT_CHAT = {"models": DEFAULT_MODELS, "default": "opus",
+                "study": {r: {"model": "", "effort": ""} for r in STUDY_ROLES}}
 
 
 def codex_default_model() -> str:
@@ -73,6 +75,21 @@ def codex_config_value(key: str) -> str:
 
 def models(cfg: dict) -> list[dict]:
     return list((cfg.get("chat") or {}).get("models") or DEFAULT_MODELS)
+
+
+def study_of(cfg: dict) -> dict:
+    """저장된 문제집 AI 설정을 늘 두 역할 모두 채운 모양으로. 목록에 없는 model, 모양이 이상한 effort는 ""(따름).
+    effort 단계는 CLI 카탈로그마다 달라 값은 거르지 않는다(실행할 때 chat_options.apply가 모델의 단계로 거른다)."""
+    saved = (cfg.get("chat") or {}).get("study")
+    ids = {m.get("id") for m in models(cfg)}
+    out = {}
+    for role in STUDY_ROLES:
+        row = saved.get(role) if isinstance(saved, dict) else None
+        row = row if isinstance(row, dict) else {}
+        model, effort = row.get("model"), row.get("effort")
+        out[role] = {"model": model if isinstance(model, str) and model in ids else "",
+                     "effort": effort if isinstance(effort, str) and re.fullmatch(r"[a-z0-9_-]{1,20}", effort) else ""}
+    return out
 
 
 def find(cfg: dict, mid: str | None) -> dict:
@@ -168,7 +185,7 @@ def listing(cfg: dict) -> dict:
                     else m.get("model") or (tr("{model}（跟随 Codex 默认）", model=codex_default_model()) if e == "codex" and codex_default_model() else "")})
     default = (cfg.get("chat") or {}).get("default") or (out[0]["id"] if out else "")
     return {"models": out, "default": default, "answer_prompts": cfg.get("answer_prompts", {}),
-            "translate": translation_id(cfg), "presets": [{"id": p["id"], "name": p["name"], "models": p.get("models", []), "api": p.get("api", "chat")} for p in PRESETS]}
+            "translate": translation_id(cfg), "study": study_of(cfg), "presets": [{"id": p["id"], "name": p["name"], "models": p.get("models", []), "api": p.get("api", "chat")} for p in PRESETS]}
 
 
 def sanitize(items: list[dict]) -> list[dict]:

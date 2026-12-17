@@ -90,6 +90,9 @@ def save_chat_models(body: dict) -> dict:
         patch["models"] = chat_models.sanitize(body["models"])
     if body.get("default"):
         patch["default"] = str(body["default"])
+    if "study" in body:  # 문제집 AI: 같은 요청의 새 목록이 있으면 그 목록 기준으로 정리
+        ids_from = patch.get("models") or chat_models.models(config.load())
+        patch["study"] = chat_models.study_of({"chat": {"models": ids_from, "study": body["study"]}})
     full = {"chat": patch}
     if isinstance(body.get("keys"), dict):  # 设置里给某家 API 填的 Key，和翻译那边共用
         keys = saved_keys(config.load()["openai"])

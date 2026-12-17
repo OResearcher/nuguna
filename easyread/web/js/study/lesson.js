@@ -73,29 +73,16 @@
   }
   /* 검은 단추 글: 마지막 장면에서는 다음 문제로, 남은 문제가 없으면 꺼내기로 */
   const mainText = (last, hasNext) => (last ? (hasNext ? t("下一题") : t("去回想")) : t("下一步"));
+  const askBtn = (id) => (PR.studyAsk ? PR.studyAsk.button(id) : "");
   function sayHtml(sc) {
     const last = cur.idx >= cur.scenes.length - 1 && cur.rev >= cur.max, nextP = neighbor(1);
     const main = mainText(last, !!nextP);
-    return '<div class="st-words"><div class="st-body">' + S().paras(sc.body) + '</div><div class="st-whys"></div></div>' +
-      '<div class="st-foot"><div class="st-ask"><button type="button" class="st-quiet" data-st-why>' + esc(t("这里想问为什么")) + "</button>" +
-      '<span class="st-askrow" hidden><input type="text" aria-label="' + esc(t("写下想问的")) + '" placeholder="' + esc(t("写下卡在哪里，也可以留空")) + '"><button type="button" class="st-quiet" data-st-send>' + esc(t("提问")) + "</button></span></div>" +
+    return '<div class="st-words"><div class="st-body">' + S().paras(sc.body) + '</div></div>' +
+      '<div class="st-foot"><div class="st-ask">' + askBtn(cur.id) + "</div>" +
       '<div class="st-go"><span class="st-pn"><button type="button" class="st-quiet" data-st-prob="-1"' + (neighbor(-1) ? "" : " disabled") + ">‹ " + esc(t("上一题")) + '</button><button type="button" class="st-quiet" data-st-prob="1"' + (nextP ? "" : " disabled") + ">" + esc(t("下一题")) + " ›</button></span>" +
       '<button type="button" class="st-round st-glass" data-st-step="-1" aria-label="' + esc(t("上一步")) + '" title="' + esc(t("上一步")) + '"' +
       (cur.idx === 0 && cur.rev === 0 ? " disabled" : "") + ">" + svg(ICON.back) + '</button><button type="button" class="st-btn" data-st-step="1">' + esc(main) + svg(ICON.next) + "</button></div></div>";
   }
-  function whysHtml() {
-    const sc = cur.scenes[cur.idx], st = (S().data && S().data.state) || {}, ans = (S().data && S().data.answers) || {};
-    return Object.entries(st.whys || {}).filter(([, w]) => w.problem === cur.id && w.scene === sc.id && !w.deleted).sort((a, b) => (a[1].at < b[1].at ? -1 : 1)).map(([id, w]) => {
-      const job = (S().data.jobs || []).find((j) => j.kind === "why" && j.key === id), live = S().jobFor("why", id);
-      let a;
-      if (ans[id]) a = '<div class="st-a">' + S().rich(ans[id].text) + "</div>";
-      else if (live) a = '<div class="st-a st-wait">' + esc(t("正在生成回答…")) + "</div>";
-      else a = '<div class="st-a">' + (job && job.state === "error" ? esc(job.error || "") + " " : "") + '<button type="button" class="st-quiet" data-st-why-run="' + esc(id) + '">' + esc(job && job.state === "error" ? t("重试") : t("获取回答")) + "</button></div>";
-      return '<div class="st-why"><p class="st-q">' + (w.text ? S().rich(w.text) : "<i>" + esc(t("（未写内容）")) + "</i>") + '</p><button type="button" class="st-quiet" data-st-why-del="' + esc(id) + '" aria-label="' + esc(t("删除这条提问")) + '">' + esc(t("删除")) + "</button>" + a + "</div>";
-    }).join("");
-  }
-  function paintWhys() { const el = $(".st-whys"); if (el && cur.state === "ready") el.innerHTML = whysHtml(); }
-
   function paintFig() {
     const sc = cur.scenes[cur.idx], box = $(".st-fig");
     const el = sc.fig && F().draw(sc.fig, { steps: cur.lesson.steps, goal: goalText(cur.lesson.goal) });
@@ -118,7 +105,7 @@
       cur.rev = Math.min(cur.rev, cur.max); cur.back = false;
       if (cur.figEl) F().reveal(cur.figEl, cur.rev);
     }
-    $(".st-route").innerHTML = routeHtml(); $(".st-say").innerHTML = sayHtml(sc); paintWhys();
+    $(".st-route").innerHTML = routeHtml(); $(".st-say").innerHTML = sayHtml(sc);
     const sp = { problem: cur.id, keys: sc.spots || [], cover: false, terms: termsOf(sc), spots: cur.lesson.spots || [] };
     S().spots(sp);
     const seen = ((S().data.state || {}).seen || {})[cur.id] || 0;
@@ -165,20 +152,8 @@
     if (cur.rev > 0) { cur.rev--; F().reveal(cur.figEl, cur.rev); return refreshSay(); }
     if (cur.idx > 0) { cur.back = true; S().go({ scene: cur.scenes[cur.idx - 1].id }); }
   }
-  function refreshSay() { const on = document.activeElement && document.activeElement.dataset.stStep; $(".st-say").innerHTML = sayHtml(cur.scenes[cur.idx]); paintWhys(); if (on) refocus('[data-st-step="' + on + '"]'); }
+  function refreshSay() { const on = document.activeElement && document.activeElement.dataset.stStep; $(".st-say").innerHTML = sayHtml(cur.scenes[cur.idx]); if (on) refocus('[data-st-step="' + on + '"]'); }
   const refocus = (sel) => { const b = $(sel + ":not(:disabled)") || $(".st-go .st-btn"); if (b) b.focus(); };
-
-  function sendWhy() {
-    const input = $(".st-askrow input"), sc = cur.scenes[cur.idx], id = "w" + Date.now().toString(36);
-    S().op({ op: "why", id, problem: cur.id, scene: sc.id, title: sc.title, text: (input.value || "").trim() });
-    input.value = ""; $(".st-askrow").hidden = true; $("[data-st-why]").hidden = false;
-    runWhy(id, true);
-  }
-  async function runWhy(id, saved) {
-    if (saved) await S().flush();
-    try { await S().run("why", { id }); } catch (e) { /* 실패하면 목록에 다시 받기 단추가 남는다 */ }
-    paintWhys();
-  }
 
   function onClick(e) {
     const b = e.target.closest("button"); if (!b || !b.closest("#stLesson") || S().now.mode !== "learn") return;
@@ -195,18 +170,12 @@
       const x = termsOf(cur.scenes[cur.idx])[+d.stTerm], note = $(".st-term-note"), open = b.getAttribute("aria-expanded") !== "true";
       document.querySelectorAll("#stLesson .st-chip").forEach((c) => c.setAttribute("aria-expanded", "false"));
       b.setAttribute("aria-expanded", String(open)); note.hidden = !open; note.innerHTML = open ? "<b>" + esc(x.name) + "</b> " + S().rich(x.note || "") : "";
-    } else if ("stWhy" in d) { b.hidden = true; $(".st-askrow").hidden = false; $(".st-askrow input").focus(); }
-    else if ("stSend" in d) sendWhy();
-    else if (d.stWhyDel) { S().op({ op: "why_del", id: d.stWhyDel }); }
-    else if (d.stWhyRun) runWhy(d.stWhyRun, false);
+    } else if ("saOpen" in d) { const sc = cur.scenes[cur.idx] || {}; PR.studyAsk.open({ problem: cur.id, scene: sc.id, sceneTitle: sc.title, from: b }); }
     else if ("stMake" in d) { S().run("lesson", { problems: [cur.id] }).then(() => paintEmpty()).catch((err) => paintEmpty(err.message)); }
     else if (d.stCancel) S().cancel(d.stCancel).then(paintEmpty);
   }
   function onKey(e) {
-    if (S().now.mode !== "learn" || e.altKey || e.ctrlKey || e.metaKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || "")) {
-      if (e.key === "Enter" && e.target && e.target.closest && e.target.closest(".st-askrow")) { e.preventDefault(); sendWhy(); }
-      return;
-    }
+    if (S().now.mode !== "learn" || e.altKey || e.ctrlKey || e.metaKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || "")) return;
     if (e.key === "ArrowRight") advance(); else if (e.key === "ArrowLeft") retreat();
   }
 
@@ -231,12 +200,11 @@
     if (cur.state === "empty" && (S().problem(cur.id) || {}).lesson && !S().jobFor("lesson", cur.id)) return void load(cur.id, true);
     if (cur.state !== "ready") return;
     const scenes = expand(cur.lesson, cur.concept, folded(cur.concept));
-    if (scenes.map((s) => s.id).join() !== cur.scenes.map((s) => s.id).join()) { cur.scenes = scenes; return renderScene(); }
-    paintWhys();
+    if (scenes.map((s) => s.id).join() !== cur.scenes.map((s) => s.id).join()) { cur.scenes = scenes; renderScene(); }
   }
   function onJobs() {
     if (S().now.mode !== "learn") return;
-    if (cur.state === "empty") paintEmpty(); else paintWhys();
+    if (cur.state === "empty") paintEmpty();
   }
   function onPick(d) {
     if (S().now.mode !== "learn" || cur.state !== "ready" || !d) return;

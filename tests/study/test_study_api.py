@@ -33,7 +33,7 @@ class StudyApiTest(unittest.TestCase):
         cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
 
     @staticmethod
-    def fake_engine(self, model, effort):
+    def fake_engine(self, role="lesson", model="", effort=""):
         if effort not in ("", "low"):
             raise ValueError("Unsupported reasoning effort")
         return {"engine": "claude"}, {"model": "Claude Sonnet", "engine": "claude", "effort": effort}

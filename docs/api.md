@@ -52,7 +52,7 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 | POST | `/api/p/{id}/study/cancel` | `{"job": "j3"}`，返回 `{"jobs": […]}` |
 | GET | `/open?sha256=<完整 SHA-256>&block=<段落 id>` | 按指纹打开论文；也可用 `id=<论文 id>`。找到就跳到阅读页，找不到回文献库 |
 
-题集模式的任务是 `{"id", "kind": "scan"|"lesson"|"why", "key", "state": "queued"|"running"|"done"|"error"|"cancelled", "error", "model", "at", "done_at"}`。同一 `kind` 和 `key` 在排队或运行时不会重复建立，直接返回原任务。`model` 取“问 AI”模型名单（`GET /api/chat/models`）里的 `id`，为空用默认模型；`effort` 为空表示默认，不被该模型接受的值返回 400。
+题集模式的任务是 `{"id", "kind": "scan"|"lesson"|"why", "key", "state": "queued"|"running"|"done"|"error"|"cancelled", "error", "model", "at", "done_at"}`。同一 `kind` 和 `key` 在排队或运行时不会重复建立，直接返回原任务。`model` 取“问 AI”模型名单（`GET /api/chat/models`）里的 `id`，为空用设置里这一用途的模型（`chat.study`，见该接口的 `study`），再没有就用默认模型；任务的 `role` 是 `scan`（找题）或 `lesson`（讲解和 why）。`effort` 为空表示默认，不被该模型接受的值返回 400。
 
 `/api/p/{id}/state` 是阅读页自己用的：会把论文标记成"打开过"、触发补图，外部工具读数据请用上面的 `part/*`。
 
