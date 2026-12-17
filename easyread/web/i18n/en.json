@@ -2118,5 +2118,19 @@
   "图片尺寸无效": "Invalid image dimensions",
   "图片分辨率过高，请适当缩小后再上传": "Image resolution is too high. Resize it and upload again.",
   "无法读取图片文件，请确认图片格式有效": "Could not read the image file. Check that it is a valid image.",
-  "图片已不存在，请刷新页面后重试": "This figure no longer exists. Refresh the page and try again."
+  "图片已不存在，请刷新页面后重试": "This figure no longer exists. Refresh the page and try again.",
+  "选题和找题": "Choose and find problems",
+  "学习阶段": "Study stage",
+  "只看题和答案，看几遍混个眼熟": "Just look at problems and answers a few times",
+  "过一遍": "Skim",
+  "弄懂走到答案的每一步和理由": "Learn each step to the answer and why",
+  "学懂": "Learn",
+  "遮住讲解，在白纸上自己写出来": "Cover the explanation and write it out yourself",
+  "回想": "Recall",
+  "显示原书": "Show the book",
+  "找题": "Find problems",
+  "走到答案的路": "Path to the answer",
+  "原书": "Book",
+  "习题集": "Workbook",
+  "{n} 道题": "{n} problems"
 }

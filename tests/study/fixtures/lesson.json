@@ -1,0 +1,246 @@
+{
+ "schema": 1,
+ "id": "p012-01",
+ "at": "2026-12-17T10:00:00.000+09:00",
+ "by": {
+  "model": "Claude Sonnet 5.5",
+  "engine": "claude",
+  "effort": "medium"
+ },
+ "goal": {
+  "no": 2,
+  "text": "$4 \\times 10^{-3}$초"
+ },
+ "check": {
+  "same": true,
+  "mine": "$0.2 \\div 50 = 0.004$초, ②",
+  "note": ""
+ },
+ "terms": [
+  {
+   "key": "a",
+   "sym": "L",
+   "name": "코일",
+   "note": "전류의 변화를 버팀"
+  },
+  {
+   "key": "b",
+   "sym": "R",
+   "name": "저항",
+   "note": "전류를 버팀"
+  },
+  {
+   "key": "t",
+   "sym": "\\tau",
+   "name": "시정수",
+   "note": "‘타우’, 전류가 자리 잡는 데 걸리는 시간"
+  },
+  {
+   "key": "",
+   "sym": "E",
+   "name": "전압",
+   "note": "전류를 미는 힘"
+  }
+ ],
+ "spots": [
+  {
+   "key": "b",
+   "box": [
+    0.145,
+    0.103,
+    0.205,
+    0.125
+   ],
+   "scene": "concept/end"
+  },
+  {
+   "key": "a",
+   "box": [
+    0.285,
+    0.103,
+    0.37,
+    0.125
+   ],
+   "scene": "read"
+  }
+ ],
+ "steps": [
+  {
+   "name": "값 읽기",
+   "plan": "문제가 준 저항과 코일의 값을 읽어요",
+   "need": "작은 m은 1,000분의 1",
+   "full": "\\cb{R = 50\\,\\Omega}, \\quad \\ca{L = 200\\,\\text{mH}}",
+   "scene": "read",
+   "ask": "200 mH의 작은 m은 무슨 뜻이에요?",
+   "answer": "1,000분의 1이에요. $200\\,\\text{mH} = 0.2\\,\\text{H}$이고, 보기의 $10^{-3}$도 같은 뜻이에요."
+  },
+  {
+   "name": "식 만들기",
+   "plan": "두 값으로 시정수를 구하는 식을 만들어요",
+   "need": "공통 개념 ‘시정수’",
+   "full": "\\ct{\\tau} = \\frac{\\ca{L}}{\\cb{R}}",
+   "scene": "concept",
+   "ask": "빈 종이에 시정수 식을 처음부터 만들어 보세요.",
+   "answer": "막 켠 순간은 [[a|코일]]만, 한참 지나면 [[b|저항]]만 버텨요. $\\ct{\\tau} = \\frac{E}{\\cb{R}} \\div \\frac{E}{\\ca{L}} = \\frac{\\ca{L}}{\\cb{R}}$"
+  },
+  {
+   "name": "넣고 나누기",
+   "plan": "식에 값을 넣고 나눈 다음 보기에서 골라요",
+   "need": "나눗셈",
+   "full": "\\frac{\\ca{200\\,\\text{mH}}}{\\cb{50\\,\\Omega}} = \\ct{4\\,\\text{ms}} = \\ct{4 \\times 10^{-3}\\,\\text{s}}",
+   "scene": "put",
+   "ask": "숫자를 넣고, 몇 번이 답인지까지 가 보세요.",
+   "answer": "$200\\,\\text{mH} \\div 50\\,\\Omega = 4\\,\\text{ms} = 4 \\times 10^{-3}$초, ②번"
+  }
+ ],
+ "concept": "c-6f2d8a1e",
+ "scenes": [
+  {
+   "id": "open",
+   "at": "intro",
+   "title": "스위치를 켜도 전류는 서서히 올라가요",
+   "body": [
+    "[[b|저항]]과 [[a|코일]]을 한 줄로 이은 회로예요. 코일이 버텨서 전류가 한 번에 다 차지 않아요.",
+    "전류가 얼마나 빨리 자리 잡는지 재는 시간이 [[t|시정수]]예요. 이 회로에서는 [[t|0.004초]], 그래서 정답이 ②번이에요."
+   ],
+   "eq": "",
+   "fig": {
+    "kind": "svg",
+    "alt": "전지, 스위치, 저항 50옴, 코일 200밀리헨리를 한 줄로 이은 회로와 서서히 오르는 전류",
+    "svg": "<svg viewBox=\"0 0 940 388\"><path class=\"ln\" d=\"M96 196V84H156M228 84H292M396 84H516V136M516 264V324H96V222\"/><path class=\"ln\" d=\"M66 196H126M82 222H110\"/><path class=\"ln sb\" d=\"M292 84l9-18 17 36 17-36 17 36 17-36 17 36 10-18\"/><path class=\"ln sa\" d=\"M516 136c36 0 36 32 0 32c36 0 36 32 0 32c36 0 36 32 0 32c36 0 36 32 0 32\"/><path class=\"ln\" d=\"M156 84H228\"/><text class=\"big fb\" x=\"344\" y=\"48\" text-anchor=\"middle\">50 Ω</text><text class=\"s d\" x=\"344\" y=\"134\" text-anchor=\"middle\">저항</text><text class=\"big fa\" x=\"492\" y=\"200\" text-anchor=\"end\">200 mH</text><text class=\"s d\" x=\"492\" y=\"226\" text-anchor=\"end\">코일</text><text class=\"s d\" x=\"140\" y=\"214\">전지</text><g data-step=\"1\"><path class=\"ln thin\" d=\"M664 88V316H920\"/><text class=\"s d\" x=\"674\" y=\"84\">전류</text><path class=\"ln\" d=\"M664 316C700 220 760 150 900 122\"/><path class=\"ln thin dash st\" d=\"M726 122V316\"/><text class=\"h ft\" x=\"726\" y=\"346\" text-anchor=\"middle\">0.004초</text><text class=\"s d\" x=\"920\" y=\"346\" text-anchor=\"end\">시간</text></g></svg>"
+   },
+   "spots": [
+    "stem"
+   ]
+  },
+  {
+   "id": "road",
+   "at": "intro",
+   "title": "세 걸음이면 이 답까지 가요",
+   "body": [
+    "계산 문제는 답을 외우지 않고 **답까지 가는 걸음**을 익혀요. 숫자가 바뀌어도 같은 걸음으로 풀 수 있어요.",
+    "2번 걸음에서 만든 식은 시정수가 나오는 문제에 모두 써요. 그래서 여기를 가장 천천히 봐요."
+   ],
+   "eq": "",
+   "fig": {
+    "kind": "road"
+   },
+   "spots": [
+    "stem"
+   ]
+  },
+  {
+   "id": "read",
+   "at": 1,
+   "title": "작은 m은 1,000분의 1이에요",
+   "body": [
+    "문제가 준 값은 저항 $50\\,\\Omega$과 코일 $200\\,\\text{mH}$예요. 자에서 200 mm가 0.2 m인 것처럼, $200\\,\\text{mH}$는 $0.2\\,\\text{H}$예요.",
+    "보기에 나오는 $10^{-3}$도 같은 뜻이에요. 3 앞에 −가 붙으면 1,000으로 나누라는 뜻이에요."
+   ],
+   "eq": "4\\,\\text{ms} = 4 \\times 10^{-3}\\,\\text{초} = \\frac{4}{1000}\\,\\text{초} = 0.004\\,\\text{초}",
+   "fig": {
+    "kind": "svg",
+    "alt": "1미터를 1000칸으로 나눈 자에서 200칸은 0.2미터",
+    "svg": "<svg viewBox=\"0 0 940 388\"><path class=\"ln\" d=\"M60 96H880V174H60Z\"/><path class=\"ln thin\" d=\"M68.2 96v14\"/><path class=\"ln thin\" d=\"M76.4 96v14\"/><path class=\"ln thin\" d=\"M84.6 96v14\"/><path class=\"ln thin\" d=\"M92.8 96v14\"/><path class=\"ln thin\" d=\"M101.0 96v14\"/><path class=\"ln thin\" d=\"M109.2 96v14\"/><path class=\"ln thin\" d=\"M117.4 96v14\"/><path class=\"ln thin\" d=\"M125.6 96v14\"/><path class=\"ln thin\" d=\"M133.8 96v14\"/><path class=\"ln thin\" d=\"M142.0 96v28\"/><path class=\"ln thin\" d=\"M150.2 96v14\"/><path class=\"ln thin\" d=\"M158.4 96v14\"/><path class=\"ln thin\" d=\"M166.6 96v14\"/><path class=\"ln thin\" d=\"M174.8 96v14\"/><path class=\"ln thin\" d=\"M183.0 96v14\"/><path class=\"ln thin\" d=\"M191.2 96v14\"/><path class=\"ln thin\" d=\"M199.4 96v14\"/><path class=\"ln thin\" d=\"M207.6 96v14\"/><path class=\"ln thin\" d=\"M215.8 96v14\"/><path class=\"ln thin\" d=\"M224.0 96v28\"/><path class=\"ln thin\" d=\"M232.2 96v14\"/><path class=\"ln thin\" d=\"M240.4 96v14\"/><path class=\"ln thin\" d=\"M248.6 96v14\"/><path class=\"ln thin\" d=\"M256.8 96v14\"/><path class=\"ln thin\" d=\"M265.0 96v14\"/><path class=\"ln thin\" d=\"M273.2 96v14\"/><path class=\"ln thin\" d=\"M281.4 96v14\"/><path class=\"ln thin\" d=\"M289.6 96v14\"/><path class=\"ln thin\" d=\"M297.8 96v14\"/><path class=\"ln thin\" d=\"M306.0 96v28\"/><path class=\"ln thin\" d=\"M314.2 96v14\"/><path class=\"ln thin\" d=\"M322.4 96v14\"/><path class=\"ln thin\" d=\"M330.6 96v14\"/><path class=\"ln thin\" d=\"M338.8 96v14\"/><path class=\"ln thin\" d=\"M347.0 96v14\"/><path class=\"ln thin\" d=\"M355.2 96v14\"/><path class=\"ln thin\" d=\"M363.4 96v14\"/><path class=\"ln thin\" d=\"M371.6 96v14\"/><path class=\"ln thin\" d=\"M379.8 96v14\"/><path class=\"ln thin\" d=\"M388.0 96v28\"/><path class=\"ln thin\" d=\"M396.2 96v14\"/><path class=\"ln thin\" d=\"M404.4 96v14\"/><path class=\"ln thin\" d=\"M412.6 96v14\"/><path class=\"ln thin\" d=\"M420.8 96v14\"/><path class=\"ln thin\" d=\"M429.0 96v14\"/><path class=\"ln thin\" d=\"M437.2 96v14\"/><path class=\"ln thin\" d=\"M445.4 96v14\"/><path class=\"ln thin\" d=\"M453.6 96v14\"/><path class=\"ln thin\" d=\"M461.8 96v14\"/><path class=\"ln thin\" d=\"M470.0 96v28\"/><path class=\"ln thin\" d=\"M478.2 96v14\"/><path class=\"ln thin\" d=\"M486.4 96v14\"/><path class=\"ln thin\" d=\"M494.6 96v14\"/><path class=\"ln thin\" d=\"M502.8 96v14\"/><path class=\"ln thin\" d=\"M511.0 96v14\"/><path class=\"ln thin\" d=\"M519.2 96v14\"/><path class=\"ln thin\" d=\"M527.4 96v14\"/><path class=\"ln thin\" d=\"M535.6 96v14\"/><path class=\"ln thin\" d=\"M543.8 96v14\"/><path class=\"ln thin\" d=\"M552.0 96v28\"/><path class=\"ln thin\" d=\"M560.2 96v14\"/><path class=\"ln thin\" d=\"M568.4 96v14\"/><path class=\"ln thin\" d=\"M576.6 96v14\"/><path class=\"ln thin\" d=\"M584.8 96v14\"/><path class=\"ln thin\" d=\"M593.0 96v14\"/><path class=\"ln thin\" d=\"M601.2 96v14\"/><path class=\"ln thin\" d=\"M609.4 96v14\"/><path class=\"ln thin\" d=\"M617.6 96v14\"/><path class=\"ln thin\" d=\"M625.8 96v14\"/><path class=\"ln thin\" d=\"M634.0 96v28\"/><path class=\"ln thin\" d=\"M642.2 96v14\"/><path class=\"ln thin\" d=\"M650.4 96v14\"/><path class=\"ln thin\" d=\"M658.6 96v14\"/><path class=\"ln thin\" d=\"M666.8 96v14\"/><path class=\"ln thin\" d=\"M675.0 96v14\"/><path class=\"ln thin\" d=\"M683.2 96v14\"/><path class=\"ln thin\" d=\"M691.4 96v14\"/><path class=\"ln thin\" d=\"M699.6 96v14\"/><path class=\"ln thin\" d=\"M707.8 96v14\"/><path class=\"ln thin\" d=\"M716.0 96v28\"/><path class=\"ln thin\" d=\"M724.2 96v14\"/><path class=\"ln thin\" d=\"M732.4 96v14\"/><path class=\"ln thin\" d=\"M740.6 96v14\"/><path class=\"ln thin\" d=\"M748.8 96v14\"/><path class=\"ln thin\" d=\"M757.0 96v14\"/><path class=\"ln thin\" d=\"M765.2 96v14\"/><path class=\"ln thin\" d=\"M773.4 96v14\"/><path class=\"ln thin\" d=\"M781.6 96v14\"/><path class=\"ln thin\" d=\"M789.8 96v14\"/><path class=\"ln thin\" d=\"M798.0 96v28\"/><path class=\"ln thin\" d=\"M806.2 96v14\"/><path class=\"ln thin\" d=\"M814.4 96v14\"/><path class=\"ln thin\" d=\"M822.6 96v14\"/><path class=\"ln thin\" d=\"M830.8 96v14\"/><path class=\"ln thin\" d=\"M839.0 96v14\"/><path class=\"ln thin\" d=\"M847.2 96v14\"/><path class=\"ln thin\" d=\"M855.4 96v14\"/><path class=\"ln thin\" d=\"M863.6 96v14\"/><path class=\"ln thin\" d=\"M871.8 96v14\"/><rect class=\"pa\" x=\"60\" y=\"96\" width=\"164\" height=\"78\" opacity=\".3\"/><path class=\"ln sa\" d=\"M224 80v110\"/><text class=\"big fa\" x=\"224\" y=\"66\" text-anchor=\"middle\">200 mm = 0.2 m</text><text class=\"s d\" x=\"60\" y=\"204\">1 mm는 1 m를 1,000칸으로 나눈 한 칸이에요</text><text x=\"60\" y=\"300\">길이의 m 앞에 붙은 <tspan class=\"h\">작은 m</tspan>도, 코일의 H 앞에 붙은 <tspan class=\"h\">작은 m</tspan>도 1,000분의 1이에요.</text><text class=\"big fa\" x=\"60\" y=\"352\">200 mH = 0.2 H</text></svg>"
+   },
+   "spots": [
+    "a"
+   ]
+  },
+  {
+   "id": "concept",
+   "at": 2,
+   "use": "concept"
+  },
+  {
+   "id": "put",
+   "at": 3,
+   "title": "200 나누기 50은 4, 작은 m은 그대로",
+   "body": [
+    "[[a|코일]]을 [[b|저항]]으로 나누기만 하면 돼요. 숫자끼리 먼저 나누고, m은 그대로 붙여 두면 계산이 쉬워요.",
+    "보기는 m 대신 $10^{-3}$으로 적혀 있어요. 같은 말이니까 ②번이에요."
+   ],
+   "eq": "",
+   "fig": {
+    "kind": "lines",
+    "lines": [
+     {
+      "tex": "\\ct{\\tau} = \\frac{\\ca{L}}{\\cb{R}} = \\frac{\\ca{200\\,\\text{mH}}}{\\cb{50\\,\\Omega}}",
+      "note": "책에 칠한 [[a|주황]]이 위로, [[b|분홍]]이 아래로 가요"
+     },
+     {
+      "tex": "= \\ct{4\\,\\text{ms}}",
+      "note": "200 ÷ 50 = 4. H를 Ω으로 나누면 초가 나와요"
+     },
+     {
+      "tex": "= \\ct{4 \\times 10^{-3}\\,\\text{s}}",
+      "note": "m을 $10^{-3}$으로 바꿔 쓰면 **②번**"
+     }
+    ]
+   },
+   "spots": [
+    "a",
+    "b",
+    "answer"
+   ]
+  },
+  {
+   "id": "picks",
+   "at": "end",
+   "title": "L과 R의 자리가 헷갈리면 코일을 없애 보세요",
+   "body": [
+    "코일이 없으면 버틸 것이 없어서 전류가 바로 자리 잡아요. 걸리는 시간이 0이어야 해요. $\\ca{L}$이 위에 있어야 $\\ca{L} = 0$일 때 시간도 0이 돼요."
+   ],
+   "eq": "",
+   "fig": {
+    "kind": "table",
+    "head": null,
+    "right": 1,
+    "rows": [
+     [
+      "① $4 \\times 10^{3}$",
+      "4,000초",
+      "−를 빠뜨렸어요. 한 시간이 넘는 시간이에요"
+     ],
+     [
+      "② $4 \\times 10^{-3}$",
+      "0.004초",
+      "200 ÷ 50 = 4이고, 작은 m은 그대로"
+     ],
+     [
+      "③ $0.25 \\times 10^{3}$",
+      "250초",
+      "거꾸로 나눴어요. 50 ÷ 0.2 = 250"
+     ],
+     [
+      "④ $0.25 \\times 10^{-3}$",
+      "0.00025초",
+      "숫자만 거꾸로 나눴어요. 50 ÷ 200 = 0.25"
+     ]
+    ]
+   },
+   "spots": [
+    "stem"
+   ]
+  },
+  {
+   "id": "whole",
+   "at": "end",
+   "title": "문제 전체를 한 번에 다시 봐요",
+   "body": [
+    "문제를 읽고 답까지 세 걸음이 끊기지 않고 이어지는지 보세요. 막히는 걸음이 있으면 ‘보기’를 눌러 그 설명으로 돌아가세요.",
+    "다 이어지면 이제 가리고 꺼내 볼 차례예요."
+   ],
+   "eq": "",
+   "fig": {
+    "kind": "road",
+    "full": true
+   },
+   "spots": [
+    "a",
+    "b",
+    "stem"
+   ]
+  }
+ ]
+}
