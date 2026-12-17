@@ -127,7 +127,7 @@ body:not(.st-book-on) #stBook .sb { display: none; }
 .sb-stage { position: absolute; inset: 0; overflow: hidden; border-radius: 24px; background: var(--st-desk); box-shadow: var(--st-lift); }
 .sb-view { position: absolute; inset: 0; overflow: auto; scrollbar-width: none; }
 .sb-view::-webkit-scrollbar { display: none; }
-.sb-pages { position: relative; display: flex; flex-direction: column; align-items: center; gap: 12px; width: max-content; min-width: 100%; padding: 72px 12px 80px; }
+.sb-pages { position: relative; display: flex; flex-direction: column; align-items: center; gap: 12px; width: max-content; min-width: 100%; padding: calc(var(--sb-top, 64px) + 8px) 12px 80px; }
 .sb-page { position: relative; flex: none; width: var(--sb-w, 100%); border-radius: 4px; background: var(--st-paper); box-shadow: 0 0 0 .5px var(--st-hair), 0 2px 10px rgba(0, 0, 0, .08); --sb-ink: 29, 29, 31; }
 .sb-page img { display: block; width: 100%; height: 100%; border-radius: 4px; }
 .sb-page img:not([src]) { visibility: hidden; }
@@ -135,7 +135,7 @@ body:not(.st-book-on) #stBook .sb { display: none; }
 /* 문제 찾기: 쪽 위에 떠서 따라오는 쪽 번호와 고르기 단추. 쪽을 덮는 층 안에서 sticky 라 그림 자리를 밀지 않고, 그 쪽이 끝나면 같이 올라간다 */
 .sb-tags { position: absolute; z-index: 1; inset: 0 0 64px; display: none; pointer-events: none; }  /* 아래 64px 는 비워서, 다음 쪽이 올라오면 이 쪽 표시는 위로 빠진다 */
 [data-mode="find"] .sb-tags { display: block; }
-.sb-tag { position: sticky; top: 64px; height: 56px; }
+.sb-tag { position: sticky; top: var(--sb-top, 64px); height: 56px; }
 .sb-tag > * { position: absolute; top: 10px; pointer-events: auto; }
 .sb-tn { left: 10px; height: 30px; padding: 0 12px; border-radius: 15px; background: var(--st-ink); color: var(--st-on-ink); font-size: .8rem; font-weight: 650; line-height: 30px; white-space: nowrap; }
 .sb-pick { right: 10px; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 16px; border-radius: 18px; background: var(--st-paper); color: var(--st-ink); font-size: .86rem; font-weight: 650; white-space: nowrap; box-shadow: 0 0 0 1px var(--st-rule), var(--st-lift); }
@@ -145,7 +145,7 @@ body:not(.st-book-on) #stBook .sb { display: none; }
 [data-mode="find"] .sb-page.picked { box-shadow: 0 0 0 3px var(--st-ink), 0 2px 10px rgba(0, 0, 0, .08); }
 [data-mode="find"] .sb-follow { display: none; }
 [data-mode="find"] .sb-marks { display: none; }
-.sb-stage::before { content: ""; position: absolute; z-index: 1; left: 0; right: 0; top: 0; height: 84px; pointer-events: none; -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); -webkit-mask: linear-gradient(#000 30%, transparent); mask: linear-gradient(#000 30%, transparent); }
+.sb-stage::before { content: ""; position: absolute; z-index: 1; left: 0; right: 0; top: 0; height: calc(var(--sb-top, 64px) + 20px); pointer-events: none; -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); -webkit-mask: linear-gradient(#000 30%, transparent); mask: linear-gradient(#000 30%, transparent); }
 .sb-top { position: absolute; z-index: 2; top: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between; gap: 8px; pointer-events: none; }
 .sb-top > * { pointer-events: auto; }
 .sb-bar { display: flex; align-items: center; height: 44px; padding: 4px; border-radius: 22px; }
@@ -163,6 +163,8 @@ body:not(.st-book-on) #stBook .sb { display: none; }
 .sb-follow[aria-pressed="false"] svg { opacity: .3; }
 .sb-follow[data-paused="true"] { background: var(--st-ink); color: var(--st-on-ink); }
 .sb-follow[data-paused="true"] svg { opacity: 1; }
+.sb-narrow .sb-follow span { display: none; }
+.sb-narrow .sb-bar .sb-follow { padding: 0; }
 .sb-round { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 22px; }
 .sb-round:hover { background: var(--st-glass-hover); }
 .sb-grip { position: absolute; z-index: 4; left: -14px; top: 0; bottom: 0; width: 16px; cursor: col-resize; touch-action: none; }

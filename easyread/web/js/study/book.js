@@ -6,17 +6,30 @@
    - 쪽 넘기기, 확대（50–300%, 25%씩, Ctrl+휠）, 그림 해상도, "PDF" 열기는 논문 읽기의 원문 페이지 창（reader/pageview.js）과 맞춘다. */
 (function (PR) {
   "use strict";
+  /* 화면 없이도 돌려 볼 수 있는 판단들 */
+  const util = {
+    /* n 쪽에서 from~k 쪽 떨어진 앞뒤 쪽. 1..total 안에서, 가까운 순 */
+    neighbors(n, total, k, from = 1) {
+      const out = [];
+      for (let d = from; d <= k; d++) [n + d, n - d].forEach((x) => { if (x >= 1 && x <= total) out.push(x); });
+      return out;
+    },
+    isLatest: (token, latest) => token === latest,
+    /* 논문 원문 페이지 창과 같은 규칙: 보이는 폭에 맞는 그림（1000 은 서버가 미리 만들어 둔다） */
+    srcOf: (base, need) => need <= 1000 ? base + "?w=1000" : need <= 1600 ? base + "?w=1600" : base,
+  };
+  PR.studyBookUtil = util;
   const root = document.getElementById("stBook");
   if (!root) return;
   const S = PR.study, esc = PR.esc, t = PR.t;
-  const KEY = "easyread-study-book-w", MIN_W = 25, MAX_W = 70, TOP = 64, ZMIN = 0.5, ZMAX = 3, ZSTEP = 0.25;
+  const KEY = "easyread-study-book-w", MIN_W = 25, MAX_W = 70, NARROW = 460, ZMIN = 0.5, ZMAX = 3, ZSTEP = 0.25;
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let zoom = 1, cur = 0, detail = null, paused = false, lastProblem = null, lastPage = 0, built = false, tick = 0;
+  let zoom = 1, cur = 0, detail = null, paused = false, lastProblem = null, lastPage = 0, built = false, tick = 0, topH = 64, seq = 0;
 
   root.innerHTML = '<div class="sb"><div class="sb-grip" role="separator" aria-orientation="vertical" tabindex="0" aria-label="' + t("调整原书的宽度") + '" aria-valuemin="' + MIN_W + '" aria-valuemax="' + MAX_W + '"></div>' +
     '<div class="sb-stage"><div class="sb-view" tabindex="0" aria-label="' + t("书页图片") + '"><div class="sb-pages"></div></div>' +
     '<div class="sb-top"><div class="sb-tools"><div class="sb-bar st-glass" role="group" aria-label="' + t("原书的查看方式") + '">' +
-    '<button type="button" class="sb-follow" data-sb="follow" aria-pressed="true" title="' + t("讲解翻到哪里，原书就跟到哪里") + '">' + PR.icon("check", "sm") + "<span>" + t("跟着讲解") + "</span></button>" +
+    '<button type="button" class="sb-follow" data-sb="follow" aria-pressed="true" aria-label="' + t("跟着讲解") + '" title="' + t("讲解翻到哪里，原书就跟到哪里") + '">' + PR.icon("check", "sm") + "<span>" + t("跟着讲解") + "</span></button>" +
     '<button type="button" data-sb="out" aria-label="' + t("缩小 PDF") + '" title="' + t("缩小 PDF") + '"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h10"/></svg></button>' +
     '<button type="button" class="sb-fit" data-sb="fit" title="' + t("恢复适合宽度") + '">100%</button>' +
     '<button type="button" data-sb="in" aria-label="' + t("放大 PDF") + '" title="' + t("放大 PDF") + '"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h10M10 5v10"/></svg></button></div>' +
@@ -50,10 +63,54 @@
     fitBtn.textContent = Math.round(zoom * 100) + "%";
     $('[data-sb="out"]').disabled = zoom <= ZMIN; $('[data-sb="in"]').disabled = zoom >= ZMAX;
   }
-  /* 논문 원문 페이지 창과 같은 규칙: 보이는 폭에 맞는 그림（1000 은 서버가 미리 만들어 둔다） */
-  function srcOf(p) {
-    const base = "/p/" + encodeURIComponent(S.pid) + "/" + p.img, need = pageW * (devicePixelRatio || 1);
-    return need <= 1000 ? base + "?w=1000" : need <= 1600 ? base + "?w=1600" : base;
+  const srcOf = (p) => util.srcOf("/p/" + encodeURIComponent(S.pid) + "/" + p.img, pageW * (devicePixelRatio || 1));
+
+  /* ---------- 그림 받기: 교체는 다 풀린 뒤에, 둘레 쪽은 한가할 때 미리 ---------- */
+  const seen = new Set(), queue = [];  // seen: 이미 넣었거나 받은 주소
+  let active = 0, wait = 0, idle = 0, preKey = "";
+  function fetchImg(src) {
+    const im = new Image(), loaded = new Promise((ok, fail) => { im.onload = ok; im.onerror = fail; });
+    im.src = src;
+    return im.decode ? im.decode().catch(() => loaded) : loaded;
+  }
+  /* 새 그림이 준비될 때까지 지금 그림을 둔다. 그 사이 다시 바뀌었으면 버린다 */
+  function put(img, src) {
+    if (img.sbWant === src) return;
+    img.sbWant = src;
+    const token = img.sbToken = ++seq;
+    if (!src) return img.removeAttribute("src");
+    const shown = img.getAttribute("src");
+    if (shown === src) return;
+    if (!shown) { seen.add(src); img.src = src; return; }
+    fetchImg(src).then(() => {
+      if (!util.isLatest(token, img.sbToken)) return;
+      seen.add(src); img.src = src;
+    }, () => { if (util.isLatest(token, img.sbToken)) img.sbWant = ""; });
+  }
+  function pump() {
+    while (active < 2 && queue.length) {
+      const src = queue.shift();
+      if (seen.has(src)) continue;
+      seen.add(src); active++;
+      fetchImg(src).catch(() => seen.delete(src)).then(() => { active--; pump(); });
+    }
+  }
+  function prefetch() {
+    const list = pages(), i = list.findIndex((p) => p.n === cur);
+    if (i < 0 || !view.clientWidth) return;
+    queue.length = 0;
+    util.neighbors(i + 1, list.length, 4, 3)  /* load() 가 넣는 ±2 의 바깥 */
+     .forEach((k) => queue.push(srcOf(list[k - 1])));
+    pump();
+  }
+  /* 스크롤이 멈춘 뒤, 한가할 때 */
+  function settle() {
+    clearTimeout(wait);
+    if (idle) { cancelIdleCallback(idle); idle = 0; }
+    wait = setTimeout(() => {
+      if (window.requestIdleCallback) idle = requestIdleCallback(() => { idle = 0; prefetch(); }, { timeout: 500 });
+      else wait = setTimeout(prefetch, 200);
+    }, 150);
   }
   function pageBar() {
     const list = pages(), i = list.findIndex((p) => p.n === cur);
@@ -67,12 +124,11 @@
     list.forEach((p, k) => {
       const img = box.children[k] && box.children[k].querySelector("img");
       if (!img) return;
-      const want = i >= 0 && Math.abs(k - i) <= 2, src = want ? srcOf(p) : "";
-      if (want && img.getAttribute("src") !== src) img.src = src;
-      else if (!want && img.getAttribute("src")) img.removeAttribute("src");
+      put(img, i >= 0 && Math.abs(k - i) <= 2 ? srcOf(p) : "");
     });
     pageBar();
     PR.emit("study-book-page", cur);
+    if (preKey !== cur + ":" + pageW) { preKey = cur + ":" + pageW; queue.length = 0; settle(); }
   }
 
   /* ---------- 문제 찾기: 쪽 번호, 찾은 문제 수, 고르기 ---------- */
@@ -136,11 +192,11 @@
       });
       if (!boxes.length) boxes = p.boxes || [];
     }
-    const k = el.offsetHeight, room = view.clientHeight - TOP - 12;
-    let top = el.offsetTop - (p ? 12 : TOP + 8), left = 0;
+    const k = el.offsetHeight, room = view.clientHeight - topH - 12;
+    let top = el.offsetTop - (p ? 12 : topH + 8), left = 0;
     if (boxes.length) {
       const y0 = Math.min(...boxes.map((b) => b[1])), y1 = Math.max(...boxes.map((b) => b[3]));
-      top = (y1 - y0) * k > room ? el.offsetTop + y0 * k - TOP - 8 : el.offsetTop + ((y0 + y1) / 2) * k - TOP - room / 2;
+      top = (y1 - y0) * k > room ? el.offsetTop + y0 * k - topH - 8 : el.offsetTop + ((y0 + y1) / 2) * k - topH - room / 2;
       left = el.offsetLeft + ((Math.min(...boxes.map((b) => b[0])) + Math.max(...boxes.map((b) => b[2]))) / 2) * el.offsetWidth - view.clientWidth / 2;
     }
     const near = Math.abs(pages().findIndex((x) => x.n === page) - pages().findIndex((x) => x.n === cur)) <= 1;
@@ -159,6 +215,7 @@
   view.addEventListener("keydown", (e) => { if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(e.key)) user(); });
   /* 손으로 넘기다 보면 가운데에 온 쪽이 바뀐다. 그 쪽 둘레의 그림을 불러온다 */
   view.addEventListener("scroll", () => {
+    settle();
     cancelAnimationFrame(tick);
     tick = requestAnimationFrame(() => {
       const mid = view.scrollTop + view.clientHeight / 2, el = [...box.children].find((c) => c.offsetTop + c.offsetHeight > mid);
@@ -204,11 +261,20 @@
     const el = pageEl(n);
     if (!el) return;
     cur = n;
-    view.scrollTo({ top: Math.max(0, el.offsetTop - TOP - 8), behavior: calm ? "instant" : "smooth" });
+    view.scrollTo({ top: Math.max(0, el.offsetTop - topH - 8), behavior: calm ? "instant" : "smooth" });
     load();
   }
   if (openBtn) openBtn.addEventListener("click", () => show(true));
-  new ResizeObserver(() => { if (built && view.clientWidth) { size(); if (followOn()) center(false); else load(); } }).observe(view);
+  /* 좁으면 "따라가기" 글을 숨긴다. 막대가 두 줄이 되면 그 높이만큼 쪽을 내린다 */
+  const sb = $(".sb"), topBar = $(".sb-top");
+  function fitBar() {
+    if (!view.clientWidth) return;
+    sb.classList.toggle("sb-narrow", view.clientWidth < NARROW);
+    topH = topBar.offsetHeight + 20;
+    sb.style.setProperty("--sb-top", topH + "px");
+  }
+  const watch = new ResizeObserver(() => { fitBar(); if (built && view.clientWidth) { size(); if (followOn()) center(false); else load(); } });
+  watch.observe(view); watch.observe(topBar);
 
   /* ---------- 열고 닫기, 폭 ---------- */
   function show(on, quiet) {
@@ -253,6 +319,6 @@
     if (followOn() || now.mode === "find") center(true); else load();
   });
   PR.on("study-spots", (d) => { detail = d; marks(); if (followOn()) center(true); });
-  PR.studyBook = { show: (on) => show(on), isOpen: () => document.body.classList.contains("st-book-on") };
+  PR.studyBook = { show: (on) => show(on), isOpen: () => document.body.classList.contains("st-book-on"), hasImage: (src) => seen.has(src) };
   show(true, true);
 })(window.PR);
