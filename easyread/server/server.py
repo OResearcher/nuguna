@@ -19,12 +19,13 @@ from ..app import cli_models, config, i18n, open_link, prefs, updates
 from ..engines import detect, engines, usage
 from ..translate import langs
 from ..library import citations, trash
-from . import citation_import, settings_api, library_api, jobs_api, paper_api, wsock
+from . import citation_import, settings_api, library_api, jobs_api, paper_api, study_api, wsock
 from .babeldoc_api import BabelDocJobs
 from ..app.log import log, tail
 from ..bulk import api as bulk_api
 from ..bulk.folder_watch import FolderWatch
 from .jobs import Jobs
+from ..study.jobs import StudyJobs
 from ..library.library import Library, sha256_bytes
 from ..app.i18n import tr
 from ..library.store import now_iso
@@ -46,6 +47,7 @@ class App:
     def __init__(self, cfg: dict):
         self.lib = Library(config.library_dir(cfg))
         self.jobs = Jobs(self.lib)
+        self.study = StudyJobs(self.lib)
         self.babeldoc = BabelDocJobs()
         self.token = os.urandom(12).hex()
         self.location = library_api.LibraryLocation(self)
@@ -176,6 +178,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._page(WEB / "tabs.html")
         if path.startswith("/read/"):
             return self._page(WEB / "reader.html")
+        if path.startswith("/study/"):
+            return self._page(WEB / "study.html")
         if path == "/open":  # 外部工具打开指定论文/段落；桌面版的 nuguna://open 也转到这里
             return self._redirect(open_link.target(lib, parse_qs(url.query)))
         if path == "/api/version":
@@ -232,6 +236,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self._file(app.babeldoc.file(ws, parts[5], parts[6]), ctype="application/pdf")
             if action == "citations":
                 return self._json(200, citations.graph_for(lib, ws.id))
+            if action == "study":
+                res = study_api.get(app, ws, parts[5:])
+                if res is not None:
+                    return self._json(200, {**res, "token": app.token} if len(parts) == 5 else res)
             if action == "state":
                 opened = {"last_opened": now_iso()}
                 if (ws.load("item") or {}).get("status", "unread") == "unread":  # 打开过就算在读
