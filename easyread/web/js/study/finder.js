@@ -59,8 +59,8 @@
   let picked = [], seen = 0, menu = "", editing = "", editVal = "", doneOpen = false, focused = false, flash = "", flashTimer = 0, win = null, follow = false;
 
   root.innerHTML = '<div class="sf">' +
-    '<div class="sf-pick"><h2 class="sf-label">' + t("挑出有题的页") + '</h2><p class="sf-hint">' + t("在右边的原书里翻到有题的页，点“选这一页”。一次最多 {n} 页。", { n: LIMIT }) + "</p>" +
-    '<div class="sf-row"><div class="sf-chips" aria-label="' + t("选好的页") + '"></div><button type="button" class="sf-go" disabled>' + t("找题") + '</button></div><p class="sa-scan" hidden></p>' +
+    '<div class="sf-pick"><h2 class="sf-title">' + t("找题") + '</h2><p class="sf-hint">' + t("在右边的原书里翻到有题的页，点“选这一页”。一次最多 {n} 页。", { n: LIMIT }) + "</p>" +
+    '<div class="sf-row"><div class="sf-chips" aria-label="' + t("选好的页") + '"></div><button type="button" class="sf-go st-btn" disabled>' + t("找题") + '</button></div><p class="sa-scan" hidden></p>' +
     '<button type="button" class="sf-btn sf-openbook" hidden>' + t("打开原书") + "</button>" +
     '<p class="sf-msg" id="sfMsg" role="status" aria-live="polite"></p></div>' +
     '<div class="sf-strip" aria-label="' + t("书页") + '"></div><ul class="sf-jobs" aria-label="' + t("进行中的工作") + '"></ul>' +
@@ -270,7 +270,7 @@
     const les = p.lesson ? ["has", t("有讲解")] : S.jobFor("lesson", p.id) ? ["busy", t("生成中")] : ["none", t("没有讲解")];
     const ans = a.from ? '<span class="sf-ans" title="' + esc({ book: t("书上的答案"), user: t("你填的答案"), ai: t("AI 解出的答案，需要确认") }[a.from] || "") + '">' + (a.no ? '<i>' + (circled[a.no - 1] || a.no) + "</i> " : "") + S.rich(oneLine(a.text)) + "</span>" : '<span class="sf-ans none">' + t("答案不明") + "</span>";
     const open = menu === p.id;
-    const page = t("第 {n} 页", { n: p.page }), jump = esc(t("在原书里看第 {n} 页", { n: p.page }));
+    const page = t("{n}页", { n: p.page }), jump = esc(t("在原书里看第 {n} 页", { n: p.page }));
     return '<div class="sf-prob' + (flash === p.id ? " sf-flash" : "") + '" data-id="' + esc(p.id) + '"><button type="button" class="sf-main" data-open="' + esc(p.id) + '"><span class="sf-no"><b>' + t("{no} 题", { no: esc(p.no) }) + "</b></span>" +
       '<span class="sf-q">' + S.rich(oneLine(p.text)) + '</span><span class="sf-kind">' + esc((KIND[p.kind] || (() => ""))()) + "</span>" + ans + '<span class="sf-les" data-s="' + les[0] + '">' + les[1] + "</span>" +
       '<span class="sf-mark" data-m="' + last + '"' + (last ? ' aria-label="' + t("最近一次：{m}", { m: MARK[last] }) + '"' : "") + ">" + (MARK[last] || "") + "</span></button>" +
