@@ -1,0 +1,463 @@
+{
+ "mine": {
+  "no": 2,
+  "text": "$0.2 \\div 50 = 0.004$초"
+ },
+ "same": true,
+ "note": "",
+ "terms": [
+  {
+   "key": "a",
+   "sym": "L",
+   "name": "코일",
+   "note": "전류의 변화를 버팀"
+  },
+  {
+   "key": "a",
+   "sym": "R",
+   "name": "저항",
+   "note": "전류를 버팀"
+  },
+  {
+   "key": "t",
+   "sym": "\\tau",
+   "name": "시정수",
+   "note": "구하는 것"
+  },
+  {
+   "key": "zz",
+   "sym": "E",
+   "name": "전압",
+   "note": ""
+  }
+ ],
+ "spots": [
+  {
+   "key": "a",
+   "box": [
+    150,
+    100,
+    370,
+    120
+   ],
+   "scene": "read"
+  },
+  {
+   "key": "q",
+   "box": [
+    0,
+    0,
+    10,
+    10
+   ],
+   "scene": "read"
+  },
+  {
+   "key": "stem",
+   "box": [
+    0,
+    0,
+    0,
+    10
+   ],
+   "scene": "open"
+  },
+  {
+   "key": "b",
+   "box": [
+    400,
+    100,
+    300,
+    120
+   ],
+   "scene": "nowhere"
+  }
+ ],
+ "steps": [
+  {
+   "name": "값 읽기",
+   "plan": "값을 읽어요",
+   "need": "m은 1/1000",
+   "full": "\\cb{R}",
+   "scene": "read",
+   "ask": "m은?",
+   "answer": "1/1000"
+  },
+  {
+   "name": "식 만들기",
+   "plan": "식을 만들어요",
+   "need": "시정수",
+   "full": "\\ct{\\tau}=\\frac{L}{R}",
+   "scene": "concept",
+   "ask": "식은?",
+   "answer": "L/R"
+  },
+  {
+   "name": "계산",
+   "plan": "나눠요",
+   "need": "",
+   "full": "",
+   "scene": "zzz",
+   "ask": "",
+   "answer": ""
+  },
+  {
+   "name": "넷",
+   "plan": "p",
+   "need": "",
+   "full": "",
+   "scene": "",
+   "ask": "",
+   "answer": ""
+  },
+  {
+   "name": "다섯",
+   "plan": "자를 걸음",
+   "need": "",
+   "full": "",
+   "scene": "",
+   "ask": "",
+   "answer": ""
+  }
+ ],
+ "concept": {
+  "new": {
+   "name": "시정수",
+   "one": "전류가 자리 잡는 데 걸리는 시간",
+   "terms": [
+    {
+     "key": "a",
+     "sym": "L",
+     "name": "코일",
+     "note": ""
+    },
+    {
+     "key": "b",
+     "sym": "R",
+     "name": "저항",
+     "note": ""
+    },
+    {
+     "key": "t",
+     "sym": "\\tau",
+     "name": "시정수",
+     "note": ""
+    }
+   ],
+   "short": {
+    "id": "short",
+    "title": "한 장으로",
+    "body": [
+     "요약"
+    ],
+    "eq": "",
+    "fig": null,
+    "spots": []
+   },
+   "scenes": [
+    {
+     "id": "wheel",
+     "title": "바퀴",
+     "body": [
+      "바퀴 이야기"
+     ],
+     "eq": "",
+     "fig": {
+      "kind": "svg",
+      "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 940 388\"><path class=\"ln\" d=\"M96 196V84H156\"/><text class=\"h fa\" x=\"112\" y=\"72\" text-anchor=\"end\" onclick=\"x()\">코일</text><script>alert(1)</script></svg>",
+      "alt": "바퀴"
+     },
+     "spots": []
+    },
+    {
+     "id": "start",
+     "title": "처음",
+     "body": [
+      "처음"
+     ],
+     "eq": "",
+     "fig": {
+      "kind": "graph",
+      "alt": "전류 그래프",
+      "x": {
+       "label": "시간",
+       "max": 6,
+       "ticks": [
+        0,
+        2,
+        4,
+        6
+       ]
+      },
+      "y": {
+       "label": "전류",
+       "max": 1.2,
+       "ticks": [
+        0,
+        0.5,
+        1
+       ]
+      },
+      "items": [
+       {
+        "type": "curve",
+        "points": [
+         [
+          0,
+          0
+         ],
+         [
+          1,
+          0.63
+         ],
+         [
+          2,
+          0.86
+         ],
+         [
+          4,
+          0.98
+         ]
+        ],
+        "role": "t",
+        "label": "실제 전류",
+        "at": [
+         4,
+         1.02
+        ],
+        "step": 1
+       },
+       {
+        "type": "line",
+        "from": [
+         0,
+         0
+        ],
+        "to": [
+         1,
+         1
+        ],
+        "role": "a",
+        "dash": true,
+        "label": "처음 빠르기"
+       },
+       {
+        "type": "point",
+        "at": [
+         1,
+         0.63
+        ],
+        "role": "t",
+        "label": "τ"
+       },
+       {
+        "type": "note",
+        "at": [
+         3,
+         0.3
+        ],
+        "text": "여기",
+        "role": "zzz"
+       },
+       {
+        "type": "wat",
+        "at": [
+         1,
+         1
+        ]
+       }
+      ]
+     },
+     "spots": []
+    },
+    {
+     "id": "end",
+     "title": "끝",
+     "body": [
+      "끝"
+     ],
+     "eq": "",
+     "fig": {
+      "kind": "road"
+     },
+     "spots": []
+    },
+    {
+     "id": "between",
+     "title": "사이",
+     "body": [
+      "사이"
+     ],
+     "eq": "",
+     "fig": null,
+     "spots": []
+    },
+    {
+     "id": "make",
+     "title": "식",
+     "body": [
+      "식"
+     ],
+     "eq": "",
+     "fig": {
+      "kind": "lines",
+      "lines": [
+       {
+        "tex": "\\tau=L/R",
+        "note": "식"
+       }
+      ]
+     },
+     "spots": []
+    }
+   ]
+  }
+ },
+ "scenes": [
+  {
+   "id": "open",
+   "title": "스위치를 켜도 천천히",
+   "body": [
+    "회로예요",
+    "정답은 ②"
+   ],
+   "eq": "",
+   "fig": {
+    "kind": "svg",
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 940 388\"><path class=\"ln\" d=\"M96 196V84H156\"/><text class=\"h fa\" x=\"112\" y=\"72\" text-anchor=\"end\" onclick=\"x()\">코일</text><script>alert(1)</script></svg>",
+    "alt": "회로"
+   },
+   "spots": [
+    "stem",
+    "a",
+    "nope"
+   ],
+   "at": "intro"
+  },
+  {
+   "id": "road",
+   "at": "intro",
+   "title": "세 걸음",
+   "body": [
+    "미리 봐요"
+   ],
+   "eq": "",
+   "fig": null,
+   "spots": [
+    "stem"
+   ]
+  },
+  {
+   "id": "read",
+   "title": "작은 m",
+   "body": [
+    "a",
+    "b",
+    "c"
+   ],
+   "eq": "",
+   "fig": {
+    "kind": "table",
+    "head": [
+     "이름",
+     "뜻"
+    ],
+    "rows": [
+     [
+      "m",
+      "1/1000"
+     ],
+     [
+      "k",
+      "1000"
+     ]
+    ],
+    "right": 1
+   },
+   "spots": [
+    "a"
+   ],
+   "at": 1
+  },
+  {
+   "id": "concept",
+   "at": 2,
+   "use": "concept"
+  },
+  {
+   "id": "put",
+   "title": "나누기",
+   "body": [
+    "200÷50"
+   ],
+   "eq": "",
+   "fig": {
+    "kind": "lines",
+    "lines": [
+     {
+      "tex": "=4",
+      "note": "계산"
+     }
+    ]
+   },
+   "spots": [
+    "a",
+    "answer"
+   ],
+   "at": 3
+  },
+  {
+   "id": "put",
+   "title": "한 번 더",
+   "body": [
+    "id가 겹침"
+   ],
+   "eq": "",
+   "fig": {
+    "kind": "mystery"
+   },
+   "spots": [
+    "a"
+   ],
+   "at": 3
+  },
+  {
+   "id": "picks",
+   "title": "보기",
+   "body": [
+    "표"
+   ],
+   "eq": "",
+   "fig": {
+    "kind": "table",
+    "head": null,
+    "rows": [
+     [
+      "①",
+      "틀림"
+     ]
+    ],
+    "right": 5
+   },
+   "spots": [
+    "stem"
+   ],
+   "at": "end"
+  },
+  {
+   "id": "whole",
+   "at": "end",
+   "title": "전체",
+   "body": [
+    "한 번에"
+   ],
+   "eq": "",
+   "fig": null,
+   "spots": [
+    "a",
+    "b",
+    "stem"
+   ]
+  }
+ ]
+}
