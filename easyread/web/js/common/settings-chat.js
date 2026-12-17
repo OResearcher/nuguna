@@ -206,10 +206,12 @@
       ensureTranslationCard(s);
       if (s.editing) return formHtml(s);
       return cardsHtml(s) +
-        '<div class="settings-sec">' + translationHtml(s) + "</div>";
+        '<div class="settings-sec">' + translationHtml(s) + "</div>" +
+        (PR.studySettingsHtml ? PR.studySettingsHtml(s) : "");
     },
     sync(s) { readForm(s); readTranslation(s); },
     change(e, s) {
+      if (e.target.dataset && e.target.dataset.studyRole) return PR.studySettingsChange(s, e.target);
       if (e.target.matches("[data-figure-output]")) {
         readTranslation(s);
         s.cfg.translate_figure_text = e.target.value !== "original";
