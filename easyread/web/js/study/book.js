@@ -213,6 +213,16 @@
   const user = (e) => { if (e && (e.ctrlKey || e.metaKey)) return; if (!paused) { paused = true; bar(); } };
   ["wheel", "touchmove"].forEach((n) => view.addEventListener(n, user, { passive: true }));
   view.addEventListener("keydown", (e) => { if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(e.key)) user(); });
+  /* 가운데에 보이는 쪽과 그 쪽 안의 위치(0–1). 폭이나 확대가 바뀌어 쪽 높이가 달라져도 같은 곳을 보게 한다 */
+  let anchor = null;
+  function keep() {
+    const el = pageEl(cur);
+    if (el && el.offsetHeight) anchor = { n: cur, f: (view.scrollTop + view.clientHeight / 2 - el.offsetTop) / el.offsetHeight };
+  }
+  function restore() {
+    const el = anchor && pageEl(anchor.n);
+    if (el) view.scrollTop = Math.max(0, el.offsetTop + anchor.f * el.offsetHeight - view.clientHeight / 2);
+  }
   /* 손으로 넘기다 보면 가운데에 온 쪽이 바뀐다. 그 쪽 둘레의 그림을 불러온다 */
   view.addEventListener("scroll", () => {
     settle();
@@ -220,6 +230,7 @@
     tick = requestAnimationFrame(() => {
       const mid = view.scrollTop + view.clientHeight / 2, el = [...box.children].find((c) => c.offsetTop + c.offsetHeight > mid);
       if (el && +el.dataset.n !== cur) { cur = +el.dataset.n; load(); }
+      keep();
     });
   }, { passive: true });
 
@@ -245,10 +256,10 @@
   function zoomTo(v) {
     const next = Math.max(ZMIN, Math.min(ZMAX, Math.round(v / ZSTEP) * ZSTEP));
     if (next === zoom) return;
-    const ratio = (view.scrollTop + view.clientHeight / 2) / Math.max(1, view.scrollHeight);
+    keep();
     zoom = next;
     size();
-    if (followOn()) center(false); else view.scrollTop = ratio * view.scrollHeight - view.clientHeight / 2;
+    if (followOn()) center(false); else restore();
     load();
   }
   /* 논문 원문 페이지 창처럼 Ctrl（⌘）+휠로 확대 */
@@ -273,7 +284,7 @@
     topH = topBar.offsetHeight + 20;
     sb.style.setProperty("--sb-top", topH + "px");
   }
-  const watch = new ResizeObserver(() => { fitBar(); if (built && view.clientWidth) { size(); if (followOn()) center(false); else load(); } });
+  const watch = new ResizeObserver(() => { fitBar(); if (built && view.clientWidth) { size(); if (followOn()) center(false); else { restore(); load(); } } });
   watch.observe(view); watch.observe(topBar);
 
   /* ---------- 열고 닫기, 폭 ---------- */
