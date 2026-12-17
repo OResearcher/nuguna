@@ -155,6 +155,7 @@
     const m = S.paper.meta || {};
     document.title = (m.short_zh || m.title_zh || m.title_en || PR.t("论文")) + " · " + PR.APP;
     PR.$(".bar-title").innerHTML = PR.titleHtml(m.short_zh || m.title_zh || m.title_en || "");
+    PR.renderModeSwitch?.();  // [읽기|문제집]（js/study/mode.js）
     if (PR.mode === "study") return PR.studyMode.boot();  // 문제집: 같은 막대·도크·서랍, 가운데만 문제집（js/study/mode.js）
     PR.ls.get("pr-seen-" + PR.paperKey, (S.discussion.entries || []).map((e) => e.id)).forEach((id) => seen.add(id));
     PR.ls.set("pr-seen-" + PR.paperKey, Array.from(seen));

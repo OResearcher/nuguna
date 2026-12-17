@@ -71,6 +71,7 @@ class StudyApiTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("text/html", ctype)
         self.assertIn(b"<html", raw.lower())
+        self.assertIn(b"id=\"studyStageTpl\"", raw)  # reader.html 의 문제집 모드
 
     def test_overview(self):
         status, data = self.json(f"/api/p/{PID}/study")
