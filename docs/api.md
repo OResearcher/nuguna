@@ -49,9 +49,10 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 | POST | `/api/p/{id}/study/scan` | `{"pages": [12, 13], "model": "", "effort": "", "again": false}`，一次最多 5 页，已找过的页只有 `again` 为真才重做。返回 `{"jobs": […]}`，每页一个任务 |
 | POST | `/api/p/{id}/study/lesson` | `{"problems": ["p012-01"], "model", "effort", "again"}`，一次最多 5 题。`ahead` 为 `true` 表示预先生成，排在其他任务之后；同一题仍在排队时不带 `ahead` 再提交，会提前执行。返回 `{"jobs": […]}` |
 | POST | `/api/p/{id}/study/cancel` | `{"job": "j3"}`，返回 `{"jobs": […]}` |
+| POST | `/api/p/{id}/study/clear` | 从列表里去掉结束的任务：`{"job": "j3"}` 只去掉这一个（进行中的不动），不传则去掉所有完成、取消的（出错的留着）。返回 `{"jobs": […]}` |
 | GET | `/open?sha256=<完整 SHA-256>&block=<段落 id>` | 按指纹打开论文；也可用 `id=<论文 id>`。找到就跳到阅读页，找不到回文献库 |
 
-题集模式的任务是 `{"id", "kind": "scan"|"lesson", "key", "state": "queued"|"running"|"done"|"error"|"cancelled", "error", "model", "at", "done_at"}`。同一 `kind` 和 `key` 在排队或运行时不会重复建立，直接返回原任务。`model` 取“问 AI”模型名单（`GET /api/chat/models`）里的 `id`，为空用设置里这一用途的模型（`chat.study`，见该接口的 `study`），再没有就用默认模型；任务的 `role` 是 `scan`（找题）或 `lesson`（讲解）。题集模式的问 AI 用 `POST /api/p/<id>/chat`（带 `study`）。`effort` 为空表示默认，不被该模型接受的值返回 400。
+题集模式的任务是 `{"id", "kind": "scan"|"lesson", "key", "state": "queued"|"running"|"done"|"error"|"cancelled", "error", "model", "at", "started", "done_at", "prio"}`。`at` 是提交时间，`started` 是开始执行的时间（排队时为空），`prio` 越小越先执行（讲解 1、找题 2、预先生成的讲解 3）。同一 `kind` 和 `key` 在排队或运行时不会重复建立，直接返回原任务。`model` 取“问 AI”模型名单（`GET /api/chat/models`）里的 `id`，为空用设置里这一用途的模型（`chat.study`，见该接口的 `study`），再没有就用默认模型；任务的 `role` 是 `scan`（找题）或 `lesson`（讲解）。题集模式的问 AI 用 `POST /api/p/<id>/chat`（带 `study`）。`effort` 为空表示默认，不被该模型接受的值返回 400。
 
 `/api/p/{id}/state` 是阅读页自己用的：会把论文标记成"打开过"、触发补图，外部工具读数据请用上面的 `part/*`。
 

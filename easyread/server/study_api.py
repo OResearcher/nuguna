@@ -48,4 +48,6 @@ def post(app, ws, rest: list[str], body: dict) -> dict | None:
                        ahead=body.get("ahead") is True)
     if action == "cancel":
         return {"jobs": app.study.cancel(ws.id, str(body.get("job") or ""))}
+    if action == "clear":  # 끝난 작업 지우기（job을 주면 그 하나만）
+        return {"jobs": app.study.clear(ws.id, str(body.get("job") or ""))}
     return None

@@ -135,7 +135,15 @@
   function paintEmpty(msg) {
     const job = ((S().data && S().data.jobs) || []).find((j) => j.kind === "lesson" && j.key === cur.id), live = S().jobFor("lesson", cur.id);
     let h = '<div class="st-empty"><h1 class="st-title">' + esc(t("还没有讲解")) + "</h1>";
-    if (live) h += '<p class="st-wait" role="status">' + esc(live.state === "queued" ? t("排队中…") : t("讲解生成中…")) + (live.model ? " · " + esc(live.model) : "") + '</p><button type="button" class="st-quiet" data-st-cancel="' + esc(live.id) + '">' + esc(t("取消")) + "</button>";
+    if (live) {
+      /* 몇 분씩 걸린다: 시간이 흐르는 것（data-clock, core.js 가 1초마다 바꾼다）과 보통 걸리는 시간을 보인다. 알림 영역에는 상태 낱말만 */
+      const usual = S().typical(S().data.jobs, "lesson");
+      h += '<p class="st-wait"><span role="status">' + esc(live.state === "queued" ? t("排队中…") : t("讲解生成中…")) + "</span>" +
+        '<span class="st-clock" data-clock="' + esc(live.id) + '" data-bare>' + esc(S().jobStatus(live, null, true)) + "</span></p>" +
+        (live.model ? '<p class="st-wait-m">' + esc(live.model) + "</p>" : "") +
+        (usual ? "" : '<p class="st-wait-note">' + esc(t("讲解一道题可能要几分钟。可以先看别的题，做好了会自动出现。")) + "</p>") +
+        '<button type="button" class="st-quiet" data-st-cancel="' + esc(live.id) + '">' + esc(t("取消")) + "</button>";
+    }
     else {
       if (job && job.state === "error") h += '<p class="st-err" role="alert">' + esc(t("生成失败：{e}", { e: job.error || "" })) + "</p>";
       else if (job && job.state === "cancelled") h += "<p>" + esc(t("已取消")) + "</p>";

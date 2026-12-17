@@ -140,6 +140,12 @@ class StudyApiTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIsInstance(data["jobs"], list)
 
+    def test_clear_finished_jobs(self):
+        with patch.object(self.app.study, "clear", return_value=[]) as clear:
+            self.assertEqual(self.json(f"/api/p/{PID}/study/clear", {}), (200, {"jobs": []}))
+            self.assertEqual(self.json(f"/api/p/{PID}/study/clear", {"job": "j3"}), (200, {"jobs": []}))
+        self.assertEqual([c.args[1:] for c in clear.call_args_list], [("",), ("j3",)])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -58,6 +58,7 @@ function boot(opts = {}) {
     spots: (d) => { events.push(d); PR.emit("study-spots", d); },
     op(o) { const op = Object.assign({ at: new Date().toISOString() }, o); S.ops.push(op); if (o.op === "seen") state.seen[o.problem] = Math.max(state.seen[o.problem] || 0, o.n); PR.emit("study-data", data); return op; },
     flush: async () => true, run: async () => [], cancel: async () => {}, jobFor: () => null,
+    typical: () => 0, jobStatus: (j, jobs, bare) => (bare ? "" : j.state + " ") + "1 分 5 秒",
     lesson: async (id) => {
       if (opts.empty && opts.empty.includes(id)) return { lesson: null, concept: null };
       const l = Object.assign({}, lessonFix, { id }, opts.check && id === "p012-01" ? { check: opts.check } : {});
@@ -169,6 +170,9 @@ test("설명이 없으면 만들기 단추 하나, 작업 중이면 취소", asy
   busy.S.jobFor = (kind, key) => busy.data.jobs.find((j) => j.kind === kind && j.key === key && j.state === "running") || null;
   busy.S.go({ problem: "p012-01" }); await tick();
   assert.ok(busy.scene().includes('data-st-cancel="j1"') && !busy.scene().includes("data-st-make"));
+  /* 시간은 알림 영역 밖（1초마다 바뀌어도 읽어 주지 않게）, 보통 걸리는 시간을 모르면 몇 분 걸린다는 안내 */
+  assert.ok(/<span role="status">[^<]*<\/span><span class="st-clock" data-clock="j1" data-bare>1 分 5 秒<\/span>/.test(busy.scene()));
+  assert.ok(busy.scene().includes("讲解一道题可能要几分钟"));
 
   const failed = boot({ empty: ["p012-01"], jobs: [{ id: "j2", kind: "lesson", key: "p012-01", state: "error", error: "시간 초과" }] });
   failed.S.go({ problem: "p012-01" }); await tick();

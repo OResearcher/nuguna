@@ -98,7 +98,7 @@ class StudyJobs:
                     continue
                 self.seq += 1
                 job = {"id": f"j{self.seq}", "kind": kind, "role": role, "key": key, "state": "queued", "error": "", "model": label,
-                       "at": now_iso(), "done_at": "", "prio": prio}
+                       "at": now_iso(), "started": "", "done_at": "", "prio": prio}
                 rows.append(job)
                 cancel = self.cancels[job["id"]] = threading.Event()
                 item = self.waiting[job["id"]] = (ws.id, job, ecfg, by, cancel)
@@ -128,6 +128,17 @@ class StudyJobs:
                 self._finish(job, "cancelled")
             return [dict(j) for j in self.jobs.get(pid, [])]
 
+    def clear(self, pid: str, job_id: str = "") -> list[dict]:
+        """끝난 작업을 목록에서 뺀다. job_id를 주면 그 하나（하는 중이 아니면）, 안 주면 완료·취소된 것 모두.
+        오류는 다시 하거나 하나씩 빼도록 남긴다（화면에서 "끝난 작업 지우기"는 완료·취소만 세어 보인다）."""
+        with self.lock:
+            rows = self.jobs.get(pid, [])
+            if job_id:
+                rows[:] = [j for j in rows if j["id"] != job_id or j["state"] in ACTIVE]
+            else:
+                rows[:] = [j for j in rows if j["state"] not in ("done", "cancelled")]
+            return [dict(j) for j in rows]
+
     def busy(self) -> bool:
         with self.lock:
             return any(j["state"] in ACTIVE for rows in self.jobs.values() for j in rows)
@@ -144,7 +155,7 @@ class StudyJobs:
             with self.lock:
                 if job["state"] != "queued":
                     continue
-                job["state"] = "running"
+                job["state"], job["started"] = "running", now_iso()  # 화면이 "몇 분째"를 센다
             try:
                 ws = self.lib.ws(pid)
                 if not ws:

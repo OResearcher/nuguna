@@ -132,7 +132,10 @@ button.st-step-name:hover, .st-step-name[aria-expanded="true"] { background: var
 .st-pn { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .st-pn-at { overflow: hidden; font-size: .82rem; color: var(--st-ink2); white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { .st-foot { background: var(--st-ground); -webkit-backdrop-filter: none; backdrop-filter: none; } }
-.st-wait { color: var(--st-ink2); }
+.st-wait { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 10px; color: var(--st-ink2); }
+.st-wait [role="status"] { color: var(--st-ink); font-weight: 600; }
+.st-clock { font-variant-numeric: tabular-nums; } .st-clock:empty { display: none; }
+.st-scene .st-empty .st-wait-m, .st-scene .st-empty .st-wait-note { margin: -6px 0 0; font-size: .84rem; }
 .st-go { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 12px; margin-left: auto; }
 .st-empty { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; align-content: center; gap: 14px; flex: 1; } .st-err { color: var(--st-warn); }
 .st-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 8px; font-size: .88rem; color: var(--st-ink2); }

@@ -250,6 +250,45 @@ class JobsTest(unittest.TestCase):
         self.assertEqual(len(rows), 30)
         self.assertEqual([j["id"] for j in rows], ids[-30:])
 
+    def test_started_is_stamped_when_a_worker_takes_it(self):
+        gate, started = threading.Event(), threading.Event()
+
+        def hold(*a, **k):
+            started.set()
+            gate.wait(10)
+        with patch.object(generate, "scan_page", hold):
+            (job,) = self.submit()
+            self.assertEqual(job["started"], "")
+            self.assertTrue(started.wait(5))
+            running = next(j for j in self.jobs.list(self.ws.id) if j["id"] == job["id"])
+            gate.set()
+            done = wait_for(self.jobs, self.ws.id, job["id"])
+        self.assertEqual(running["state"], "running")
+        self.assertTrue(running["at"] <= running["started"] <= done["done_at"])
+        self.assertEqual(done["started"], running["started"])
+
+    def test_clear_drops_finished_jobs_and_keeps_live_ones(self):
+        gate, started = threading.Event(), threading.Event()
+
+        def scan(ws, n, *a, **k):
+            if n == 3:
+                raise RuntimeError("안 됨")
+            if n == 4:
+                started.set()
+                gate.wait(10)
+        with patch.object(generate, "scan_page", scan):
+            a, b = self.submit(keys=("1", "3"))
+            wait_for(self.jobs, self.ws.id, a["id"])
+            wait_for(self.jobs, self.ws.id, b["id"])
+            (live,) = self.submit(keys=("4",))
+            self.assertTrue(started.wait(5))
+            self.assertEqual([j["id"] for j in self.jobs.clear(self.ws.id)], [b["id"], live["id"]])  # 완료만 빠지고 오류는 남는다
+            self.assertEqual([j["id"] for j in self.jobs.clear(self.ws.id, live["id"])], [b["id"], live["id"]])  # 하는 중이면 그대로
+            self.assertEqual([j["id"] for j in self.jobs.clear(self.ws.id, b["id"])], [live["id"]])  # 오류는 하나씩
+            gate.set()
+            wait_for(self.jobs, self.ws.id, live["id"])
+        self.assertEqual(self.jobs.clear("nope"), [])
+
     def test_unknown_job_cancel_is_harmless(self):
         self.assertEqual(self.jobs.cancel(self.ws.id, "j999"), [])
         self.assertEqual(self.jobs.cancel("nope", "j1"), [])

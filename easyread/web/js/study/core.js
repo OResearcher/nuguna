@@ -228,6 +228,61 @@
   };
   S.cancel = (job) => S.api("cancel", { job }).then((r) => { S.data.jobs = r.jobs; PR.emit("study-jobs", r.jobs); });
   S.jobFor = (kind, key) => ((S.data && S.data.jobs) || []).find((j) => j.kind === kind && j.key === String(key) && (j.state === "queued" || j.state === "running")) || null;
+  /* 끝난 작업 지우기. job 을 주면 그 하나만（하는 중인 작업은 서버가 남긴다） */
+  S.clearJobs = (job) => S.api("clear", job ? { job } : {}).then((r) => { S.data.jobs = r.jobs; PR.emit("study-jobs", r.jobs); });
+
+  /* ---------- 걸린 시간: 오래 걸리는 작업도 움직이고 있다는 것을 숫자로 보인다 ---------- */
+  S.took = (from, to, now) => {
+    const a = Date.parse(from || ""), b = to ? Date.parse(to) : (now || Date.now());
+    return a && b >= a ? b - a : 0;
+  };
+  /* round: "보통 4분쯤"처럼 어림한 값 */
+  S.dur = (ms, round) => {
+    const s = Math.max(0, Math.round(ms / 1000));
+    if (round) return s >= 90 ? PR.t("{m} 分钟", { m: Math.round(s / 60) }) : PR.t("{s} 秒", { s: Math.max(10, Math.round(s / 10) * 10) });
+    if (s < 60) return PR.t("{s} 秒", { s });
+    const m = Math.floor(s / 60);
+    return m < 60 ? PR.t("{m} 分 {s} 秒", { m, s: s % 60 }) : PR.t("{h} 小时 {m} 分", { h: Math.floor(m / 60), m: m % 60 });
+  };
+  /* 같은 종류의 끝난 작업이 걸린 시간의 가운데 값. 끝난 것이 없으면 0 */
+  S.typical = (jobs, kind) => {
+    const xs = (jobs || []).filter((j) => j.kind === kind && j.state === "done" && j.started && j.done_at)
+      .map((j) => S.took(j.started, j.done_at)).filter(Boolean).sort((a, b) => a - b);
+    return xs.length ? xs[(xs.length - 1) >> 1] : 0;
+  };
+  /* 서버가 꺼내는 순서（study/jobs.py: 우선순위, 들어온 차례） */
+  S.jobOrder = (j) => (j.prio || 0) * 1e9 + (parseInt(String(j.id).slice(1), 10) || 0);
+  /* 작업 한 줄의 상태 글. 대기면 앞에 몇 개, 하는 중이면 몇 분째와 보통 걸리는 시간, 끝났으면 걸린 시간.
+     bare: 상태 낱말（대기 중·진행 중）을 빼고 시간만（배우기 화면은 이미 "만드는 중이에요"라고 쓴다） */
+  S.jobStatus = (j, jobs, bare, now) => {
+    const all = jobs || (S.data && S.data.jobs) || [], t = PR.t, out = [];
+    if (j.state === "queued") {
+      const ahead = all.filter((x) => x.state === "queued" && x.id !== j.id && S.jobOrder(x) < S.jobOrder(j)).length;
+      if (!bare) out.push(t("排队中"));
+      out.push(ahead ? t("前面还有 {n} 个", { n: ahead }) : t("下一个就轮到"));
+    } else if (j.state === "running") {
+      const spent = S.took(j.started, "", now), usual = S.typical(all, j.kind);
+      if (!bare) out.push(t("进行中"));
+      if (spent) out.push(t("已 {t}", { t: S.dur(spent) }));
+      if (usual) out.push(t("通常约 {t}", { t: S.dur(usual, true) }));
+    } else if (j.state === "done") {
+      out.push(t("完成"));
+      const spent = S.took(j.started, j.done_at);
+      if (spent) out.push(t("用了 {t}", { t: S.dur(spent) }));
+    } else out.push(j.state === "cancelled" ? t("已取消") : t("出错了"));
+    return out.join(" · ");
+  };
+  /* 1초마다 [data-clock="작업 id"] 의 글만 바꾼다（다시 그리지 않으니 초점·스크롤이 그대로）. 하는 중인 작업이 없으면 멈춘다 */
+  let clock = 0;
+  S.tick = function () {
+    const jobs = (S.data && S.data.jobs) || [];
+    document.querySelectorAll("[data-clock]").forEach((el) => {
+      const j = jobs.find((x) => x.id === el.dataset.clock);
+      if (j) el.textContent = S.jobStatus(j, jobs, el.hasAttribute("data-bare"));
+    });
+    if (!busy(jobs)) { clearInterval(clock); clock = 0; }
+  };
+  PR.on("study-jobs", (jobs) => { if (busy(jobs) && !clock && typeof setInterval === "function") clock = setInterval(S.tick, 1000); });
 
   /* 모드 버튼과 책 이름 버튼은 공통부가 맡는다 */
   document.addEventListener("click", (e) => {

@@ -14,7 +14,7 @@ function load() {
     esc: String, on: (ev, fn) => (handlers[ev] = handlers[ev] || []).push(fn),
     emit: (ev, d) => (handlers[ev] || []).forEach((fn) => fn(d)),
   };
-  const problems = ["p001-01", "p001-02", "p001-03", "p001-04", "p001-05", "p001-06"].map((id, i) => ({ id, page: 1, no: String(i + 1), topic: "t" + i, lesson: id === "p001-02" }));
+  const problems = ["p001-01", "p001-02", "p001-03", "p001-04", "p001-05", "p001-06"].map((id, i) => ({ id, page: 1, no: String(i + 1), topic: "t" + i, lesson: id === "p001-01" || id === "p001-02" }));
   PR.study = {
     data: { problems, pages: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ n })), jobs },
     now: { mode: "learn", problem: "p001-01", page: 1 },
@@ -84,6 +84,19 @@ test("미리 받기: 배우기가 아니거나 문제가 없으면 요청하지 
   assert.equal(runs.length, 1);
 });
 
+test("미리 받기: 지금 문제에 설명이 없으면 기다렸다가, 그 설명을 만들기 시작하면 준비한다", async () => {
+  const { PR, F, runs, jobs } = load();
+  PR.study.now = { mode: "learn", problem: "p001-04", page: 1 };
+  assert.equal(await F.prefetch(PR.study.now), null);  // 다음 문제가 일꾼을 먼저 차지하지 않게
+  jobs.push({ id: "j2", kind: "lesson", key: "p001-04", state: "queued" });
+  PR.emit("study-jobs", jobs);
+  assert.equal(runs.length, 0);  // 줄을 서 있는 동안도 기다린다
+  jobs[0].state = "running";
+  PR.emit("study-jobs", jobs);
+  await Promise.resolve();
+  assert.deepEqual([...runs[0][1].problems], ["p001-05", "p001-06"]);
+});
+
 test("미리 받기: 요청이 실패하면 다시 요청할 수 있다", async () => {
   const { PR, F, runs } = load();
   PR.study.run = async () => { runs.push(1); throw new Error("fail"); };
@@ -103,13 +116,3 @@ test("찾아 둔 쪽: 그대로 쓰기·다시 찾기·취소, 섞어 고른 경
   assert.deepEqual(plain(F.planScan([13, 14], scanned, true)), { pages: [13, 14], again: false, reuse: [] });
 });
 
-test("미리 보기 줄: 지금 쪽 ±12쪽, 범위 밖으로 나가야 옮긴다", () => {
-  const { F } = load();
-  assert.deepEqual(plain(F.stripWindow(0, 538)), { from: 0, to: 13 });
-  assert.deepEqual(plain(F.stripWindow(100, 538)), { from: 88, to: 113 });
-  assert.deepEqual(plain(F.stripWindow(537, 538)), { from: 525, to: 538 });
-  const win = F.stripWindow(100, 538);
-  assert.equal(F.stripWindow(112, 538, win), win);
-  assert.deepEqual(plain(F.stripWindow(113, 538, win)), { from: 101, to: 126 });
-  assert.deepEqual(plain(F.stripWindow(0, 8, { from: 0, to: 0 })), { from: 0, to: 8 });
-});

@@ -13,6 +13,7 @@ function load() {
     api: (url) => new Promise((resolve, reject) => calls.push({ url, resolve, reject })),
     ls: { get: (k, d) => d, set: () => {} },
     on: () => {}, emit: () => {},
+    t: (k, v) => k.replace(/\{(\w+)\}/g, (_, x) => (v || {})[x]),
   };
   const context = {
     PR, console, setTimeout, clearTimeout,
@@ -33,6 +34,53 @@ test("작업 목록의 서명은 id와 상태만 본다", () => {
   assert.equal(S.jobsSig(a), S.jobsSig([{ id: "j1", state: "queued", at: "2" }, a[1]]));
   assert.notEqual(S.jobsSig(a), S.jobsSig([{ id: "j1", state: "running" }, a[1]]));
   assert.equal(S.jobsSig(undefined), "");
+});
+
+test("걸린 시간: 초·분·시간, 어림하면 분（90초 아래는 10초 단위）", () => {
+  const { S } = load();
+  assert.deepEqual([0, 4400, 59000, 160000, 3725000].map((ms) => S.dur(ms)), ["0 秒", "4 秒", "59 秒", "2 分 40 秒", "1 小时 2 分"]);
+  assert.deepEqual([3000, 44000, 89000, 90000, 250000].map((ms) => S.dur(ms, true)), ["10 秒", "40 秒", "90 秒", "2 分钟", "4 分钟"]);
+  assert.equal(S.took("2026-12-18T08:00:00.000+09:00", "2026-12-18T08:02:30.000+09:00"), 150000);
+  assert.equal(S.took("", "2026-12-18T08:02:30.000+09:00"), 0);
+  assert.equal(S.took("2026-12-18T08:00:00.000+09:00", "", Date.parse("2026-12-18T08:00:05.000+09:00")), 5000);
+});
+
+test("작업 상태 글: 대기는 앞에 몇 개, 하는 중은 몇 분째와 보통 걸리는 시간, 끝나면 걸린 시간", () => {
+  const { S } = load();
+  const T = (s) => "2026-12-18T08:" + s + ".000+09:00";
+  const jobs = [
+    { id: "j1", kind: "lesson", state: "done", started: T("00:00"), done_at: T("03:00") },
+    { id: "j2", kind: "lesson", state: "done", started: T("00:00"), done_at: T("05:00") },
+    { id: "j3", kind: "lesson", state: "done", started: T("00:00"), done_at: T("04:10") },
+    { id: "j4", kind: "lesson", state: "running", started: T("10:00"), prio: 1 },
+    { id: "j9", kind: "lesson", state: "queued", prio: 1 },
+    { id: "j7", kind: "lesson", state: "queued", prio: 3 },
+    { id: "j8", kind: "scan", state: "queued", prio: 2 },
+    { id: "j5", kind: "scan", state: "cancelled" },
+    { id: "j6", kind: "scan", state: "error" },
+  ];
+  assert.equal(S.typical(jobs, "lesson"), 250000);  // 3분, 4분 10초, 5분의 가운데
+  assert.equal(S.typical(jobs, "scan"), 0);
+  assert.equal(S.jobStatus(jobs[3], jobs, false, Date.parse(T("12:40"))), "进行中 · 已 2 分 40 秒 · 通常约 4 分钟");
+  assert.equal(S.jobStatus(jobs[3], jobs, true, Date.parse(T("12:40"))), "已 2 分 40 秒 · 通常约 4 分钟");
+  assert.equal(S.jobStatus(jobs[4], jobs), "排队中 · 下一个就轮到");  // 우선순위 1이 먼저
+  assert.equal(S.jobStatus(jobs[6], jobs), "排队中 · 前面还有 1 个");
+  assert.equal(S.jobStatus(jobs[5], jobs, true), "前面还有 2 个");  // 미리 만드는 설명은 맨 뒤
+  assert.equal(S.jobStatus(jobs[0], jobs), "完成 · 用了 3 分 0 秒");
+  assert.equal(S.jobStatus(jobs[7], jobs), "已取消");
+  assert.equal(S.jobStatus(jobs[8], jobs), "出错了");
+  assert.equal(S.jobStatus({ id: "j10", kind: "scan", state: "running" }, []), "进行中");  // 시작 시각을 모르면 낱말만
+});
+
+test("끝난 작업 지우기: 하나 또는 모두, 받은 목록으로 바꾼다", async () => {
+  const { S } = load();
+  S.data = { jobs: [{ id: "j1", state: "done" }] };
+  const sent = [];
+  S.api = (path, body) => { sent.push([path, body]); return Promise.resolve({ jobs: [] }); };
+  await S.clearJobs("j1");
+  await S.clearJobs();
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)), [["clear", { job: "j1" }], ["clear", {}]]);
+  assert.equal(S.data.jobs.length, 0);
 });
 
 test("묻는 간격은 오래 걸릴수록 늘어난다", () => {
