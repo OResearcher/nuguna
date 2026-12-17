@@ -38,9 +38,9 @@
     $(".st-route").innerHTML = '<span class="st-count" role="status">' + esc(t("{n} / {total}", { n: i + 1, total: all.length })) + '</span><span class="st-bar" aria-hidden="true"><i style="width:' + (((i + 1) / all.length) * 100).toFixed(1) + '%"></i></span>';
     root.innerHTML = '<h1 class="st-title">' + esc(t("现在不用解题，只要记住答案")) + '</h1><div class="st-skim"><div class="st-unit">' + problemHtml(p) + answerHtml(p) + "</div></div>";
     const last = i === all.length - 1;
-    $(".st-say").innerHTML = '<div class="st-words"><div class="st-body"><p>' + esc(t("题和答案交替看，只要记住“这样的题答案是这个”。可以多翻几遍。")) + "</p><p>" + esc(t("为什么是这个答案，到“学懂”里再看。")) + '</p></div></div><div class="st-go">' +
+    $(".st-say").innerHTML = '<div class="st-words"><div class="st-body"><p>' + esc(t("题和答案交替看，只要记住“这样的题答案是这个”。可以多翻几遍。")) + "</p><p>" + esc(t("为什么是这个答案，到“学懂”里再看。")) + '</p></div></div><div class="st-foot"><div class="st-go">' +
       '<button type="button" class="st-round st-glass" data-st-skim="-1" aria-label="' + esc(t("上一步")) + '" title="' + esc(t("上一步")) + '"' + (i ? "" : " disabled") + ">" + svg('<path d="M15 5l-7 7 7 7"/>') + "</button>" +
-      '<button type="button" class="st-btn" data-st-skim="1">' + esc(last ? t("去学懂") : t("下一步")) + svg('<path d="M9 5l7 7-7 7"/>') + "</button></div>";
+      '<button type="button" class="st-btn" data-st-skim="1">' + esc(last ? t("去学懂") : t("下一题")) + svg('<path d="M9 5l7 7-7 7"/>') + "</button></div></div>";
     S().spots({ problem: p.id, keys: ["stem", "answer"], cover: false, terms: [], spots: [] });
   }
 

@@ -154,3 +154,10 @@ test("설명이 없으면 만들기 단추 하나, 작업 중이면 취소", asy
   failed.S.go({ problem: "p012-01" }); await tick();
   assert.ok(failed.scene().includes("시간 초과") && failed.scene().includes("data-st-make"));
 });
+
+test("마지막 장면에서 검은 단추 글은 다음 문제가 된다", () => {
+  const { L, PR } = boot();
+  assert.equal(L.mainText(false, true), PR.t("下一步"));
+  assert.equal(L.mainText(true, true), PR.t("下一题"));
+  assert.equal(L.mainText(true, false), PR.t("去回想"));
+});

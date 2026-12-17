@@ -54,7 +54,7 @@
     const key = document.activeElement && root.contains(document.activeElement) ? document.activeElement.dataset : {};
     const label = loaded && m ? E.text(m, effort, catalog) : PR.t("选择模型");
     root.innerHTML = '<button type="button" class="se-btn st-glass" aria-haspopup="true" aria-expanded="' + open + '"' + (open ? ' aria-controls="sePop"' : "") + ' title="' + PR.t("选择模型和思考强度") + '"' + (m ? "" : " disabled") + ">" +
-      '<span class="se-label">' + esc(label) + "</span>" + PR.icon("chevron", "sm") + "</button>" + (open && m ? popHtml(m, effort) : "");
+      '<span class="se-label">' + esc(loaded && m ? m.label : label) + "</span>" + (loaded && m && label !== m.label ? '<span class="se-level">' + esc(label.slice(m.label.length).trim()) + "</span>" : "") + PR.icon("chevron", "sm") + "</button>" + (open && m ? popHtml(m, effort) : "");
     const again = key.model ? '[data-model="' + key.model + '"]' : key.effort !== undefined ? '[data-effort="' + key.effort + '"]' : key.act ? '[data-act="' + key.act + '"]' : "";
     if (again) { const el = root.querySelector(again); if (el) el.focus(); }
   }

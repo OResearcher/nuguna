@@ -38,7 +38,10 @@
     return '<ol class="st-road">' + li + '<li class="end">' + end + "</li></ol>";
   }
   function goHtml() {
-    if (!allShown()) return "";
+    if (!allShown()) {
+      const k = steps().findIndex((s, i) => !rc.shown.has(i));
+      return '<button type="button" class="st-btn" data-st-ans="' + k + '">' + esc(t("看答案")) + "</button>";
+    }
     return '<div class="st-grade" role="group" aria-label="' + esc(t("今天回想得怎么样")) + '">' + GRADES.map(([m, ic], k) => '<button type="button" data-st-grade="' + m + '" aria-label="' + esc(gradeName(m) + ": " + gradeText(m)) + '"><svg viewBox="0 0 28 28" aria-hidden="true">' + ic + "</svg><span>" + esc(gradeText(m)) + '</span><kbd aria-hidden="true">' + (k + 1) + "</kbd></button>").join("") + "</div>";
   }
   function paintSteps() { $(".st-road-box").innerHTML = roadHtml(); $(".st-go").innerHTML = goHtml(); }
@@ -49,7 +52,7 @@
     const msg = rc.ids.length ? t("今天要回想的题都做完了") : t("今天没有要回想的题");
     const when = nx ? "<p>" + esc(t("下一道题在 {date}", { date: nx.next.toLocaleDateString(undefined, { month: "long", day: "numeric" }) })) + "</p>" : (rc.ids.length ? "" : "<p>" + esc(t("要先在“学懂”里生成讲解，才能回想")) + "</p>");
     $(".st-scene").innerHTML = '<div class="st-empty"><h1 class="st-title">' + esc(msg) + "</h1>" + when + '<button type="button" class="st-btn" data-st-mode="learn">' + esc(t("去学懂")) + "</button></div>";
-    $(".st-say").innerHTML = '<div class="st-words">' + undoHtml() + '</div><div class="st-go"></div>';
+    $(".st-say").innerHTML = '<div class="st-words">' + undoHtml() + '</div><div class="st-foot"><div class="st-go"></div></div>';
     S().spots({ problem: "", keys: [], cover: true, terms: [], spots: [] });
   }
   async function render() {
@@ -64,7 +67,7 @@
     rc.lesson = d && d.lesson;
     $(".st-route").innerHTML = routeHtml();
     $(".st-scene").innerHTML = '<h1 class="st-title">' + esc(t("拿出纸和笔")) + '</h1><div class="st-skim st-recall">' + (F().clip(p) || '<div class="st-clip st-textonly">' + S().rich(p.text || "") + "</div>") + '<div class="st-road-box"></div></div>';
-    $(".st-say").innerHTML = '<div class="st-words"><div class="st-body"><p>' + esc(t("先在纸上写，或者说出来，再按“看答案”。先按的话就不算回想了。")) + "</p></div>" + undoHtml() + '</div><div class="st-go"></div>';
+    $(".st-say").innerHTML = '<div class="st-words"><div class="st-body"><p>' + esc(t("先在纸上写，或者说出来，再按“看答案”。先按的话就不算回想了。")) + "</p></div>" + undoHtml() + '</div><div class="st-foot"><div class="st-go"></div></div>';
     paintSteps();
     S().spots({ problem: id, keys: ["stem"], cover: true, terms: [], spots: [] });
   }
@@ -83,8 +86,9 @@
     render();
   }
   function reveal(k) {
+    const onMain = !!(document.activeElement && document.activeElement.closest && document.activeElement.closest(".st-go"));
     rc.shown.add(k); paintSteps();
-    const b = $("[data-st-ans]") || $("[data-st-grade]"); if (b) b.focus();
+    const b = (onMain && $(".st-go [data-st-ans]")) || $("[data-st-ans]") || $("[data-st-grade]"); if (b) b.focus();
   }
 
   PR.studyRecall = { start, grade, undo, reveal, state: () => rc };
