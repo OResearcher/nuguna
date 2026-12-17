@@ -1,0 +1,137 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const { test } = require("node:test");
+
+const root = path.resolve(__dirname, "..", "..");
+const source = fs.readFileSync(path.join(root, "easyread/web/js/study/figures.js"), "utf8");
+
+/* 브라우저 없이 쓰는 아주 작은 DOM: step 조각만 찾아 준다 */
+function node(step) {
+  const cls = new Set(), attrs = { "data-step": String(step) };
+  return { cls, getAttribute: (k) => (k in attrs ? attrs[k] : null), classList: { toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)), contains: (c) => cls.has(c) } };
+}
+function element() {
+  return {
+    className: "", dataset: {}, attrs: {}, html: "", nodes: null,
+    setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
+    get innerHTML() { return this.html; }, set innerHTML(v) { this.html = v; this.nodes = null; },
+    querySelectorAll(sel) {
+      if (sel !== "[data-step]") return [];
+      if (!this.nodes) this.nodes = [...this.html.matchAll(/<[a-zA-Z]+[^>]*\sdata-step="(\d+)"/g)].map((m) => node(m[1]));
+      return this.nodes;
+    },
+  };
+}
+function load(data) {
+  const ctx = vm.createContext({});
+  ctx.window = ctx;
+  ctx.document = { createElement: element };
+  ctx.PR = {
+    esc: (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"),
+    t: (s, v) => (v ? s.replace(/\{(\w+)\}/g, (m, k) => v[k]) : s),
+    study: { pid: "doc 1", data: data || null, rich: (s) => "<r>" + s + "</r>", tex: (s) => "<k>" + s + "</k>" },
+  };
+  vm.runInContext(source, ctx);
+  return ctx.PR.studyFigures;
+}
+
+const SAFE = '<svg viewBox="0 0 940 388"><g data-step="1"><path class="ln sa" d="M0 0L10 10"/></g><g data-step="2"><text class="h fb" x="4" y="9">R</text></g></svg>';
+const GRAPH = {
+  kind: "graph", alt: "그래프", x: { label: "시간", max: 16, ticks: [4, 8] }, y: { label: "전류", max: 0.5, ticks: [0.2] },
+  items: [
+    { type: "curve", points: [[0, 0], [8, 0.35]], role: "", label: "실제", at: [6, 0.3] },
+    { type: "line", from: [0, 0], to: [4, 0.4], role: "a", dash: true, label: "오르막", at: [1, 0.2], step: 1 },
+    { type: "point", at: [4, 0.4], role: "t", label: "여기", step: 2 },
+    { type: "note", at: [5, 0.1], text: "메모", role: "b" },
+  ],
+};
+
+test("다섯 가지 그림이 모두 요소를 만든다", () => {
+  const F = load();
+  const kinds = {
+    svg: [{ kind: "svg", svg: SAFE, alt: "회로" }, "<svg"],
+    graph: [GRAPH, "<svg"],
+    table: [{ kind: "table", head: null, rows: [["① a", "1", "x"], ["② b", "2", "y"]], right: 1 }, '<tr class="right">'],
+    lines: [{ kind: "lines", lines: [{ tex: "a=b", note: "n" }] }, "st-lines"],
+    road: [{ kind: "road" }, "st-road"],
+  };
+  for (const [kind, [fig, mark]] of Object.entries(kinds)) {
+    const el = F.draw(fig, { steps: [{ name: "값 읽기", plan: "읽어요", need: "m", full: "x", scene: "read" }], goal: "② 4" });
+    assert.ok(el, kind);
+    assert.equal(el.dataset.kind, kind);
+    assert.ok(el.innerHTML.includes(mark), kind + ": " + el.innerHTML.slice(0, 80));
+  }
+  assert.equal(F.draw({ kind: "nope" }), null);
+  assert.equal(F.draw(null), null);
+  assert.equal(F.draw({ kind: "svg", svg: "<p>not svg</p>" }), null);
+});
+
+test("road: 걸음 하나에 점 하나, 끝에는 정답, full 이면 식", () => {
+  const F = load();
+  const steps = [{ name: "A", plan: "p1", need: "n1", full: "f1", scene: "read" }, { name: "B", plan: "p2", need: "", full: "f2", scene: "concept" }];
+  const plain = F.html({ kind: "road" }, { steps, goal: "② 4" });
+  assert.equal((plain.match(/class="no"/g) || []).length, 2);
+  assert.ok(plain.includes("p1") && plain.includes("② 4") && plain.includes('data-st-scene="concept"'));
+  const full = F.html({ kind: "road", full: true }, { steps, goal: "② 4" });
+  assert.ok(full.includes("f1") && full.includes("f2") && !full.includes("p1"));
+});
+
+test("svg 에서 script, on*, foreignObject, href 가 지워진다", () => {
+  const F = load();
+  const dirty = '<svg viewBox="0 0 10 10" onload="x()" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">' +
+    '<script>alert(1)</script><foreignObject><div onclick="x()">hi</div></foreignObject>' +
+    '<a href="javascript:alert(1)"><path class="ln" d="M0 0L5 5" onclick="x()" xlink:href="http://e.x/a"/></a>' +
+    '<image href="http://e.x/i.png"/><use href="#a"/><style>@import url(http://e.x/c.css)</style><g data-step="1"><circle class="pa" cx="1" cy="1" r="1" style="fill:red"/></g>' +
+    '<text fill="url(http://e.x/p)">t</text></svg>';
+  const out = F.cleanSvg(dirty);
+  for (const bad of ["script", "foreignObject", "onload", "onclick", "href", "javascript", "<image", "<use", "<style", "@import", "http://e.x", "style="]) {
+    assert.ok(!out.toLowerCase().includes(bad.toLowerCase()), bad + " 가 남았다: " + out);
+  }
+  assert.ok(out.startsWith("<svg"));
+  assert.ok(out.includes('viewBox="0 0 10 10"') && out.includes('class="ln"') && out.includes('data-step="1"') && out.includes("<circle"));
+  assert.equal(F.draw({ kind: "svg", svg: dirty }).innerHTML, out);
+});
+
+test("graph: 원점은 왼쪽 아래, 값이 크면 위와 오른쪽", () => {
+  const F = load();
+  const { X, Y } = F.plot(GRAPH);
+  assert.equal(X(0), 84);
+  assert.equal(Y(0), 352);
+  assert.ok(Y(0.5) < Y(0.2) && Y(0.2) < Y(0), "y 는 위로 갈수록 화면 좌표가 작아진다");
+  assert.ok(X(16) > X(8) && X(8) > X(0));
+  assert.equal(Y(0.5), 352 - 312);
+  const html = F.html(GRAPH);
+  const cx = +(X(4)).toFixed(1), cy = +(Y(0.4)).toFixed(1);
+  assert.ok(html.includes('cx="' + cx + '"') && html.includes('cy="' + cy + '"'), "점이 계산한 자리에 찍힌다");
+  assert.ok(html.includes("ln dash sa"));
+  assert.ok(html.includes('class="pt"') && html.includes("ft") && html.includes("fb"), "role 색 class");
+});
+
+test("step 이 있는 조각은 reveal(el, n)으로 n번째까지만 보인다", () => {
+  const F = load();
+  const el = F.draw(GRAPH);
+  assert.equal(F.steps(el), 2);
+  assert.equal(F.reveal(el, 0), 2);
+  assert.deepEqual(el.querySelectorAll("[data-step]").map((g) => g.classList.contains("st-off")), [true, true]);
+  F.reveal(el, 1);
+  assert.deepEqual(el.querySelectorAll("[data-step]").map((g) => g.classList.contains("st-off")), [false, true]);
+  F.reveal(el, 2);
+  assert.deepEqual(el.querySelectorAll("[data-step]").map((g) => g.classList.contains("st-off")), [false, false]);
+  const svg = F.draw({ kind: "svg", svg: SAFE });
+  assert.equal(F.steps(svg), 2);
+});
+
+test("clip: 문제 상자만 잘라 내고 상자가 둘이면 위아래로 잇는다", () => {
+  const F = load({ pages: [{ n: 1, w: 1000, h: 1400, img: "pages/p1.webp" }] });
+  const one = F.clip({ page: 1, boxes: [[0.1, 0.1, 0.6, 0.3]] });
+  assert.ok(one.includes("/p/doc%201/pages/p1.webp?w=1400"));
+  // 상자를 좌우 0.012, 위 0.01, 아래 0.004 넓혀 자른다: [0.088, 0.09, 0.612, 0.304]
+  assert.ok(one.includes("aspect-ratio:1.7490"), one);
+  assert.ok(one.includes("width:190.840%") && one.includes("left:-16.794%") && one.includes("top:-42.056%"));
+  const two = F.clip({ page: 1, boxes: [[0.1, 0.1, 0.6, 0.3], [0.1, 0.5, 0.6, 0.7]] });
+  assert.equal((two.match(/class="st-cut"/g) || []).length, 2);
+  assert.ok(two.includes("--r:0.8745"), two);
+  assert.equal(F.clip({ page: 9, boxes: [[0, 0, 1, 1]] }), "");
+});

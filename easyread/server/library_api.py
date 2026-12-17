@@ -39,7 +39,7 @@ class LibraryLocation:
         protected = (method == "POST" and path not in (
             "/api/library/move", "/api/library/inspect", "/api/library/pick-folder", "/api/library/reveal", "/api/shutdown", "/api/presence/keep"))
         if method in ("GET", "HEAD"):
-            protected = path.startswith(("/read/", "/p/")) or (path.startswith("/api/p/") and not path.endswith("/versions"))
+            protected = path.startswith(("/read/", "/study/", "/p/")) or (path.startswith("/api/p/") and not path.endswith("/versions"))
         entered = False
         if protected:
             with self.lock:
@@ -66,7 +66,7 @@ class LibraryLocation:
         # Jobs.bulk.get() 与登记 cancels 之间有短暂空档；持久 job 状态也必须核对。
         mig = getattr(self.app, "bulk", None)  # 正在从 Zotero 迁移或导入文件夹
         babeldoc = getattr(self.app, "babeldoc", None)
-        return self.app.jobs.busy() or bool(babeldoc and babeldoc.running) or bool(mig and mig.busy()) or any((ws.load("job") or {}).get("state") in ("queued", "running")
+        return self.app.jobs.busy() or bool(getattr(self.app, "study", None) and self.app.study.busy()) or bool(babeldoc and babeldoc.running) or bool(mig and mig.busy()) or any((ws.load("job") or {}).get("state") in ("queued", "running")
                                            for ws in self.app.lib.all())
 
     def move(self, body: dict) -> dict:

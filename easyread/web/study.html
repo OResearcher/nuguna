@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nuguna</title>
+<script src="/web/js/common/desktop-bridge.js"></script>
+<link rel="icon" href="/web/favicon.svg">
+<link rel="stylesheet" href="/web/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="/web/css/base.css">
+<link rel="stylesheet" href="/web/css/nuguna-foundation.css">
+<link rel="stylesheet" href="/web/css/settings.css">
+<link rel="stylesheet" href="/web/css/usage.css">
+<link rel="stylesheet" href="/web/css/study-tokens.css">
+<link rel="stylesheet" href="/web/css/study.css">
+<link rel="stylesheet" href="/web/css/study-side.css">
+<script>try{var p=JSON.parse(localStorage.getItem("easyread-prefs")||"{}");var d=p.theme==="dark"||(p.theme!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.dataset.theme=d?"dark":"light"}catch(e){}</script>
+</head>
+<body class="ng-study" data-mode="find">
+<div class="st-app">
+  <main class="st-main">
+    <header class="st-top">
+      <button type="button" class="st-name" id="stName" data-st-mode="find" title="选题和找题"><b id="stTitle"></b><span id="stSub"></span></button>
+      <div class="st-seg st-glass" id="stModes" role="group" aria-label="学习阶段">
+        <i class="st-thumb" aria-hidden="true"></i>
+        <button type="button" data-st-mode="skim" aria-pressed="false" title="只看题和答案，看几遍混个眼熟">过一遍</button>
+        <button type="button" data-st-mode="learn" aria-pressed="false" title="弄懂走到答案的每一步和理由">学懂</button>
+        <button type="button" data-st-mode="recall" aria-pressed="false" title="遮住讲解，在白纸上自己写出来">回想</button>
+      </div>
+      <div id="stEngine"></div>
+      <button type="button" class="st-round st-glass" id="stBookOpen" aria-label="显示原书" title="显示原书" hidden></button>
+    </header>
+    <section id="stFind" aria-label="找题"></section>
+    <section id="stLesson" hidden>
+      <nav class="st-route" aria-label="走到答案的路"></nav>
+      <div class="st-scene"></div>
+      <div class="st-say"></div>
+    </section>
+  </main>
+  <aside id="stBook" aria-label="原书"></aside>
+</div>
+<div class="dialog-backdrop" id="settingsDlg"><div class="dialog wide" role="dialog" aria-label="设置"></div></div>
+<div class="dialog-backdrop" id="textDlg"><div class="dialog wide" role="dialog"></div></div>
+<script src="/web/vendor/katex/katex.min.js"></script>
+<script src="/web/vendor/markdown-it.js"></script>
+<script src="/web/js/common/i18n.js"></script>
+<script src="/web/js/common/util.js"></script>
+<script src="/web/js/common/markup.js"></script>
+<script src="/web/js/common/presence.js"></script>
+<script src="/web/js/common/confirm.js"></script>
+<script src="/web/js/common/features.js"></script>
+<script src="/web/js/common/reader-typography.js"></script>
+<script src="/web/js/common/font-picker.js"></script>
+<script src="/web/js/common/usage.js"></script>
+<script src="/web/js/common/theme.js"></script>
+<script src="/web/js/common/settings-models.js"></script>
+<script src="/web/js/common/settings-api.js"></script>
+<script src="/web/js/common/settings-custom-apis.js"></script>
+<script src="/web/js/common/settings.js"></script>
+<script src="/web/js/common/settings-tabs.js"></script>
+<script src="/web/js/common/settings-chat.js"></script>
+<script src="/web/js/common/settings-translation.js"></script>
+<script src="/web/js/reader/chat-effort.js"></script>
+<script src="/web/js/study/core.js"></script>
+<script src="/web/js/study/schedule.js"></script>
+<script src="/web/js/study/figures.js"></script>
+<script src="/web/js/study/lesson.js"></script>
+<script src="/web/js/study/skim.js"></script>
+<script src="/web/js/study/recall.js"></script>
+<script src="/web/js/study/book.js"></script>
+<script src="/web/js/study/engine.js"></script>
+<script src="/web/js/study/finder.js"></script>
+<script>PR.study.start();</script>
+</body>
+</html>

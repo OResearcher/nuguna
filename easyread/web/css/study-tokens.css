@@ -1,0 +1,42 @@
+/* 문제집 모드의 색과 크기. 바탕은 늘 한 가지 색이고, 색은 뜻이 있는 곳에만 쓴다.
+   a 주황 = 첫째 값, b 분홍 = 둘째 값, c 청록 = 셋째 값, t 파랑 = 구하는 것과 정답.
+   --st-a 는 글자, --st-a-line 은 그림의 선과 면, --st-a-mark 는 책 위의 칠. */
+:root {
+  --st-ground: #f5f5f7; --st-paper: #ffffff; --st-desk: #e4e4e9; --st-foot: #fbfbfd;
+  --st-ink: #1d1d1f; --st-ink2: #55555b; --st-on-ink: #ffffff; --st-ink-hover: #3a3a3e;
+  --st-rule: rgba(29, 29, 31, .34); --st-hair: rgba(29, 29, 31, .12); --st-soft: rgba(29, 29, 31, .06); --st-soft-hover: rgba(29, 29, 31, .12);
+  --st-dot: #b4b4ba;
+  --st-a: #9c4600; --st-b: #b8124f; --st-c: #0b6457; --st-t: #0055bd;
+  --st-a-line: #d96300; --st-b-line: #e8275f; --st-c-line: #0e9a85; --st-t-line: #0a72f0;
+  --st-a-mark: #ffd3a1; --st-b-mark: #ffc2d4; --st-c-mark: #b4ece1; --st-t-mark: #bfdcff;
+  --st-right: #e0eeff; --st-goal: #0055bd; --st-on-goal: #ffffff; --st-warn: #8a4b00; --st-warn-bg: #fff1dc;
+  --st-glass: rgba(255, 255, 255, .66); --st-glass-edge: rgba(255, 255, 255, .85); --st-glass-top: #ffffff; --st-glass-hover: rgba(255, 255, 255, .9);
+  --st-lift: 0 0 0 .5px rgba(0, 0, 0, .1), 0 8px 28px rgba(0, 0, 0, .12);
+  --st-focus: #0a72f0; --st-ease: cubic-bezier(.32, .72, 0, 1);
+}
+:root[data-theme="dark"] {
+  --st-ground: #1b1d21; --st-paper: #2a2c32; --st-desk: #131417; --st-foot: #23252a;
+  --st-ink: #f3f3f7; --st-ink2: #b3b5bf; --st-on-ink: #17181b; --st-ink-hover: #d9d9df;
+  --st-rule: rgba(243, 243, 247, .38); --st-hair: rgba(243, 243, 247, .15); --st-soft: rgba(243, 243, 247, .09); --st-soft-hover: rgba(243, 243, 247, .17);
+  --st-dot: #6b6e78;
+  --st-a: #ffb066; --st-b: #ff93b5; --st-c: #6fd6c3; --st-t: #8ac0ff;
+  --st-a-line: #ff9a3d; --st-b-line: #ff6f98; --st-c-line: #3fc7ae; --st-t-line: #5ba7ff;
+  --st-right: #233a57; --st-goal: #8ac0ff; --st-on-goal: #10233c; --st-warn: #ffcf8f; --st-warn-bg: #43321b;
+  --st-glass: rgba(52, 55, 65, .7); --st-glass-edge: rgba(255, 255, 255, .1); --st-glass-top: rgba(255, 255, 255, .16); --st-glass-hover: rgba(82, 86, 99, .9);
+  --st-lift: 0 0 0 .5px rgba(255, 255, 255, .12), 0 10px 30px rgba(0, 0, 0, .45);
+  --st-focus: #8ec4ff;
+}
+/* 유리는 내용 위에 떠 있는 조작 도구에만 쓴다 */
+.st-glass {
+  background: var(--st-glass);
+  -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7);
+  box-shadow: inset 0 0 0 1px var(--st-glass-edge), inset 0 1px 0 var(--st-glass-top), var(--st-lift);
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root, :root[data-theme="dark"] { --st-glass: var(--st-paper); }
+  .st-glass { -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--st-rule); }
+}
+@media (prefers-contrast: more) {
+  :root { --st-ink2: #3a3a3f; --st-rule: rgba(29, 29, 31, .7); --st-hair: rgba(29, 29, 31, .5); }
+  :root[data-theme="dark"] { --st-ink2: #d6d7de; --st-rule: rgba(243, 243, 247, .75); --st-hair: rgba(243, 243, 247, .5); }
+}

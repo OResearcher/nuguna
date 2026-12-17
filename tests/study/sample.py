@@ -1,0 +1,93 @@
+"""문제집 모드 시험용 예제 문서.
+
+13쪽짜리 PDF를 그려서 문헌 폴더에 넣는다. 12쪽에는 직접 지은 문제 3개와 정답 줄이 있고, 13쪽에는 문제 1개가 있다(아직 찾지 않은 쪽).
+with_study=True면 tests/study/fixtures의 자료를 study/ 폴더에 깐다(12쪽을 찾았고, 1번 문제의 해설이 있는 상태).
+
+    python -m tests.study.sample <문헌 폴더>     # 폴더에 예제 문서를 만들고 id를 찍는다
+"""
+from __future__ import annotations
+
+import json
+import shutil
+import sys
+from pathlib import Path
+
+PID = "demo0study01"
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+PAGES = 13
+W, H = 1240, 1754  # A4, 150 dpi
+
+PAGE_12 = [  # (x, y, 글) 비율 좌표. 문제 상자는 fixtures/page-012.json의 boxes와 맞춘다
+    (0.08, 0.105, "1. 저항 50 Ω과 코일 200 mH를 직렬로"),
+    (0.08, 0.13, "    연결한 회로의 시정수[s]는? (예제 1회)"),
+    (0.09, 0.17, "① 4×10^3          ② 4×10^-3"),
+    (0.09, 0.2, "③ 0.25×10^3       ④ 0.25×10^-3"),
+    (0.08, 0.335, "2. 저항이 10 Ω인 RL 직렬 회로의 시정수가"),
+    (0.08, 0.36, "    0.05초일 때 코일의 인덕턴스[mH]는?"),
+    (0.09, 0.4, "① 5        ② 50        ③ 200        ④ 500"),
+    (0.52, 0.105, "3. 다음 중 저압으로 구분하는 교류"),
+    (0.52, 0.13, "    전압의 범위로 옳은 것은?"),
+    (0.53, 0.17, "① 600 V 이하       ② 750 V 이하"),
+    (0.53, 0.2, "③ 1 kV 이하          ④ 7 kV 이하"),
+    (0.08, 0.93, "정답   1 ②     2 ④     3 ③"),
+]
+PAGE_13 = [
+    (0.08, 0.105, "4. 저항 4 Ω과 코일 20 mH를 직렬로"),
+    (0.08, 0.13, "    연결한 회로의 시정수[ms]는?"),
+    (0.09, 0.17, "① 0.2        ② 5        ③ 80        ④ 200"),
+    (0.08, 0.93, "정답   4 ②"),
+]
+
+
+def _font(size: int):
+    from PIL import ImageFont
+    for name in ("malgun.ttf", "AppleSDGothicNeo.ttc", "NotoSansCJK-Regular.ttc"):
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    return ImageFont.load_default()
+
+
+def draw_page(n: int):
+    from PIL import Image, ImageDraw
+    img = Image.new("RGB", (W, H), "white")
+    d = ImageDraw.Draw(img)
+    font, small = _font(25), _font(22)
+    d.text((W * 0.08, H * 0.04), "예제 문제집 · 회로이론", font=small, fill="#555")
+    d.text((W * 0.9, H * 0.96), str(n), font=small, fill="#555", anchor="ra")
+    d.line((W * 0.5, H * 0.09, W * 0.5, H * 0.88), fill="#bbb", width=2)
+    for x, y, text in {12: PAGE_12, 13: PAGE_13}.get(n, []):
+        d.text((W * x, H * y), text, font=font, fill="black")
+    return img
+
+
+def make(library: Path, with_study: bool = True) -> Path:
+    """예제 문서 폴더를 만들고 그 경로를 돌려준다. 이미 있으면 새로 만든다."""
+    from easyread.pdf import pdfwork
+    root = Path(library) / PID
+    shutil.rmtree(root, ignore_errors=True)
+    root.mkdir(parents=True)
+    pages = [draw_page(n) for n in range(1, PAGES + 1)]
+    pages[0].save(root / "source.pdf", "PDF", resolution=150, save_all=True, append_images=pages[1:])
+    meta_pages = pdfwork.render_pages(root / "source.pdf", root / "pages", scale=2.0)
+    paper = {"schema": 2, "meta": {"title_en": "예제 문제집", "title_zh": "", "authors": "", "pages": meta_pages,
+                                    "source": "sample.pdf", "pdf": "source.pdf", "target": "ko"},
+             "blocks": [], "translation": {}}
+    (root / "paper.json").write_text(json.dumps(paper, ensure_ascii=False, indent=1), encoding="utf-8")
+    if with_study:
+        study = root / "study"
+        for sub in ("pages", "lessons"):
+            (study / sub).mkdir(parents=True, exist_ok=True)
+        shutil.copy(FIXTURES / "page-012.json", study / "pages" / "page-012.json")
+        shutil.copy(FIXTURES / "lesson.json", study / "lessons" / "p012-01.json")
+        shutil.copy(FIXTURES / "state.json", study / "state.json")
+        shutil.copy(FIXTURES / "answers.json", study / "answers.json")
+        concept = json.loads((FIXTURES / "concept.json").read_text(encoding="utf-8"))
+        (study / "concepts.json").write_text(json.dumps({"schema": 1, "concepts": {concept["id"]: concept}}, ensure_ascii=False, indent=1),
+                                             encoding="utf-8")
+    return root
+
+
+if __name__ == "__main__":
+    print(make(Path(sys.argv[1])).name)

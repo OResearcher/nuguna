@@ -41,7 +41,18 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 | GET | `/api/p/{id}/part/discussion` | `{"data": discussion.json, "version": …}`：保存到页边的 AI 回答 |
 | GET | `/api/p/{id}/export?format=epub` | 导出 EPUB 3.0（`application/epub+zip`），包含译文、原文、图表、划线与笔记。公式嵌入为 SVG，无法转换时保留 TeX 原文。不带 `format` 时导出离线 HTML（`mobile=1` 导出手机版） |
 | GET | `/read/{id}` | 阅读页，可加 `#段落id` 定位 |
+| GET | `/study/{id}` | 题集模式页面 |
+| GET | `/api/p/{id}/study` | 题集模式的全部数据：`id`、`title`、`token`、`pages`（`n`、`w`、`h`、`img`）、`problems`（已套用 `fixes`、不含隐藏题，每题带 `lesson` 是否已有讲解）、`scanned`（已找题的页，`count`、`at`、`by`）、`concepts`（`id`、`name`、`one`）、`state`、`answers`、`jobs`、`target` |
+| GET | `/api/p/{id}/study/lesson/{题 id}` | `{"lesson": …\|null, "concept": …\|null}`：这道题的讲解和它用的公共概念 |
+| GET | `/api/p/{id}/study/jobs` | `{"jobs": […]}`：本篇最近 30 个任务，只在内存里，重启后清空 |
+| POST | `/api/p/{id}/study/state` | `{"ops": […], "client": "…"}`，返回 `{"rev", "state"}`。ops 幂等，`at`（ISO 时间）较新的赢，相同则后到的赢：`settings`、`at`、`mark`、`mark_del`、`seen`、`why`、`why_del`、`fix`。未知操作或非法值返回 400，且整批都不保存 |
+| POST | `/api/p/{id}/study/scan` | `{"pages": [12, 13], "model": "", "effort": "", "again": false}`，一次最多 5 页，已找过的页只有 `again` 为真才重做。返回 `{"jobs": […]}`，每页一个任务 |
+| POST | `/api/p/{id}/study/lesson` | `{"problems": ["p012-01"], "model", "effort", "again"}`，一次最多 5 题。返回 `{"jobs": […]}` |
+| POST | `/api/p/{id}/study/why` | `{"id": "<提问 id>", "model", "effort"}`；提问要先用 `state` 存好。返回 `{"jobs": […]}` |
+| POST | `/api/p/{id}/study/cancel` | `{"job": "j3"}`，返回 `{"jobs": […]}` |
 | GET | `/open?sha256=<完整 SHA-256>&block=<段落 id>` | 按指纹打开论文；也可用 `id=<论文 id>`。找到就跳到阅读页，找不到回文献库 |
+
+题集模式的任务是 `{"id", "kind": "scan"|"lesson"|"why", "key", "state": "queued"|"running"|"done"|"error"|"cancelled", "error", "model", "at", "done_at"}`。同一 `kind` 和 `key` 在排队或运行时不会重复建立，直接返回原任务。`model` 取“问 AI”模型名单（`GET /api/chat/models`）里的 `id`，为空用默认模型；`effort` 为空表示默认，不被该模型接受的值返回 400。
 
 `/api/p/{id}/state` 是阅读页自己用的：会把论文标记成"打开过"、触发补图，外部工具读数据请用上面的 `part/*`。
 

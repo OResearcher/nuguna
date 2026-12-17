@@ -6,12 +6,15 @@ from ..chat import chat_store
 from ..library import paperdata
 from ..library.reader_files import reveal
 from ..translate import translate_api
+from . import study_api
 from ..app.i18n import tr
 
 
 def post(app, ws, parts: list[str], body: dict):
     """返回要回给页面的 JSON；不认识的 action 返回 None。"""
     action = parts[4]
+    if action == "study":
+        return study_api.post(app, ws, parts[5:], body)
     if action == "match-category":
         from ..chat.category_match import analyze
         return analyze(ws, body)
