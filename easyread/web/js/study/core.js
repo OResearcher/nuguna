@@ -1,5 +1,5 @@
 /* 문제집 모드의 공통부: 자료 받기, 기록 보내기, 화면 이동, 글과 수식 그리기.
-   화면 파일(lesson, skim, recall, finder, book, engine)은 서로 부르지 않고 PR.study와 이벤트로만 만난다.
+   화면 파일(lesson, skim, recall, finder, pages, engine)은 서로 부르지 않고 PR.study와 이벤트로만 만난다.
    이벤트: study-data（자료가 바뀜） study-now（모드·문제·장면·쪽이 바뀜） study-spots（책에서 짚을 곳）
            study-pick（책에서 짚은 곳을 누름） study-jobs（작업 목록이 바뀜） */
 (function (PR) {
@@ -213,7 +213,8 @@
       const at = (d.state && d.state.at) || {};
       S.go({ mode: MODES.includes(at.mode) ? at.mode : "find", problem: at.problem || "", scene: at.scene || "", page: at.page || ((d.problems || [])[0] || {}).page || 1 });
     }).catch((e) => {
-      document.body.innerHTML = '<p class="st-fatal">' + PR.esc(e.message) + "</p>";
+      const stage = document.getElementById("studyStage");
+      if (stage) stage.innerHTML = '<p class="st-fatal" role="alert">' + PR.esc(e.message) + "</p>";
     });
   };
   /* kind: scan | lesson. body는 계약서 4절. 모델과 추론 강도는 이 문서의 역할별 설정을 쓴다 */

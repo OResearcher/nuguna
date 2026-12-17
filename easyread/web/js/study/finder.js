@@ -1,4 +1,4 @@
-/* 문제집 모드: 문제 찾기（#stFind）. 오른쪽 책 원본에서 문제가 있는 쪽을 골라 문제를 찾고, 작업을 보고, 찾은 문제를 훑어보고 고친다.
+/* 문제집 모드: 문제 찾기（#stFind）. 도크의 PDF 창에서 문제가 있는 쪽을 골라 문제를 찾고, 작업을 보고, 찾은 문제를 훑어보고 고친다.
    배우기로 문제를 열면 다음 3문제의 설명을 미리 만들어 둔다（책 전체를 미리 하지 않는다）. */
 (function (PR) {
   "use strict";
@@ -60,13 +60,13 @@
 
   root.innerHTML = '<div class="sf">' +
     '<div class="sf-pick"><h2 class="sf-title">' + t("找题") + '</h2><p class="sf-hint">' + t("在右边的原书里翻到有题的页，点“选这一页”。一次最多 {n} 页。", { n: LIMIT }) + "</p>" +
-    '<div class="sf-row"><div class="sf-chips" aria-label="' + t("选好的页") + '"></div><button type="button" class="sf-go st-btn" disabled>' + t("找题") + '</button></div><p class="sa-scan" hidden></p>' +
+    '<div class="sf-row"><div class="sf-chips" aria-label="' + t("选好的页") + '"></div><button type="button" class="sf-go st-btn" disabled>' + t("找题") + '</button></div><p class="sf-scan" hidden></p>' +
     '<button type="button" class="sf-btn sf-openbook" hidden>' + t("打开原书") + "</button>" +
     '<p class="sf-msg" id="sfMsg" role="status" aria-live="polite"></p></div>' +
     '<div class="sf-strip" aria-label="' + t("书页") + '"></div><ul class="sf-jobs" aria-label="' + t("进行中的工作") + '"></ul>' +
     '<div class="sf-empty" hidden><b>' + t("选好要学的页，找出里面的题") + "</b><p>" + t("在右边的原书里选几页有题的页，再点“找题”。先找几页就够了，不用整本书。") + "</p><ol><li>" + t("过一遍：只看题和答案") + "</li><li>" + t("学懂：弄懂每一步和理由") + "</li><li>" + t("回想：遮住讲解，自己写出来") + "</li></ol></div>" +
     '<div class="sf-head" hidden><h2>' + t("题目") + '</h2><div class="sf-seg" role="group" aria-label="' + t("排列顺序") + '"><button type="button" data-order="concept">' + t("按概念") + '</button><button type="button" data-order="book">' + t("按书的顺序") + "</button></div></div>" +
-    '<div class="sf-list"></div><section class="sa-hist" aria-labelledby="saHist" hidden></section></div>';
+    '<div class="sf-list"></div></div>';
   const $ = (s) => root.querySelector(s);
   const msg = $("#sfMsg"), go = $(".sf-go");
   const data = () => S.data || { pages: [], problems: [], scanned: {}, jobs: [], state: {} };
@@ -81,7 +81,6 @@
     if (dirty.delete("strip")) strip();
     if (dirty.delete("list")) list();
     if (dirty.delete("jobs")) jobs();
-    if (dirty.delete("hist")) hist();
   }
   function mark(...parts) {
     parts.forEach((p) => dirty.add(p));
@@ -111,7 +110,7 @@
     PR.emit("study-picked", picked.slice());
   }
   function scanBy() {
-    const ai = PR.studyEngine && PR.studyEngine.summary ? PR.studyEngine.summary("scan") : "", el = $(".sa-scan");
+    const ai = PR.studyEngine && PR.studyEngine.summary ? PR.studyEngine.summary("scan") : "", el = $(".sf-scan");
     el.hidden = !ai; el.textContent = ai ? t("用 {model} 找题", { model: ai }) : "";
   }
   PR.on("study-engine", scanBy);
@@ -205,8 +204,8 @@
   /* ---------- 작업 ---------- */
   function jobText(j) {
     if (j.kind === "scan") return t("在第 {n} 页找题", { n: j.key });
-    if (j.kind === "lesson") { const p = S.problem(j.key); return p ? t("为第 {page} 页 {no} 题做讲解", { page: p.page, no: p.no }) : t("做讲解"); }
-    return t("回答你的疑问");
+    const p = S.problem(j.key);
+    return p ? t("为第 {page} 页 {no} 题做讲解", { page: p.page, no: p.no }) : t("做讲解");
   }
   const STATE = { queued: () => t("排队中"), running: () => t("进行中"), done: () => t("完成"), cancelled: () => t("已取消"), error: () => t("出错了") };
   function jobLi(j) {
@@ -216,7 +215,7 @@
       (live ? '<button type="button" class="sf-btn" data-cancel="' + esc(j.id) + '">' + t("取消") + "</button>" : j.state === "error" ? '<button type="button" class="sf-btn" data-retry="' + esc(j.id) + '">' + t("再试一次") + "</button>" : "") + "</li>";
   }
   function jobs() {
-    const all = data().jobs || [], shown = all.filter((j) => j.state !== "done" && j.state !== "cancelled"), rest = all.filter((j) => j.state === "done" || j.state === "cancelled");
+    const all = (data().jobs || []).filter((j) => j.kind === "scan" || j.kind === "lesson"), shown = all.filter((j) => j.state !== "done" && j.state !== "cancelled"), rest = all.filter((j) => j.state === "done" || j.state === "cancelled");
     $(".sf-jobs").innerHTML = shown.map(jobLi).join("") + (rest.length ? '<li class="sf-fold"><details' + (doneOpen ? " open" : "") + "><summary>" + t("已结束 {n} 项", { n: rest.length }) + '</summary><ul class="sf-jobs">' + rest.map(jobLi).join("") + "</ul></details></li>" : "");
   }
   async function retry(id) {
@@ -224,47 +223,13 @@
     if (!j) return;
     try {
       if (j.kind === "scan") await S.run("scan", { pages: [Number(j.key)], again: !!data().scanned[j.key] });
-      else if (j.kind === "lesson") await S.run("lesson", { problems: [j.key], again: !!(S.problem(j.key) || {}).lesson });
-      else await S.run("why", { id: j.key });
+      else await S.run("lesson", { problems: [j.key], again: !!(S.problem(j.key) || {}).lesson });
     } catch (err) { say(err.message, true); }
   }
 
   /* ---------- 문제 목록 ---------- */
   const circled = "①②③④⑤⑥⑦⑧⑨⑩";
   const oneLine = (s) => { let x = String(s || "").split("\n")[0].slice(0, 160); if ((x.match(/\$/g) || []).length % 2) x = x.slice(0, x.lastIndexOf("$")); return x; };
-  /* "질문 N" 표. 누르면 그 문제의 질문 창까지 연다 */
-  function asked_(id) {
-    const n = PR.studyAsk ? PR.studyAsk.badge(data().state, id) : 0;
-    return n ? '<button type="button" class="sa-count" data-ask="' + esc(id) + '">' + esc(t("提问 {n}", { n })) + "</button>" : "";
-  }
-  function openAsk(id, from) {
-    S.go({ mode: "learn", problem: id });
-    PR.studyAsk.open({ problem: id, from });
-  }
-  /* ---------- 내 질문 기록 ---------- */
-  const HIST = 20;
-  let histShown = HIST, histSig = "";
-  function hist() {
-    if (!PR.studyAsk) return;
-    const d = data(), all = PR.studyAsk.history(d.state, d.answers, d.problems), box = $(".sa-hist");
-    const rows = all.slice(0, histShown).map((q) => {
-      const st = q.answer ? null : PR.studyAsk.status(d.jobs, q.id);
-      const a = q.answer ? oneLine(q.answer.text) : st.wait ? t("正在写回答…") : st.error || t("重新获取");
-      return [q.problem, q.of.page, q.of.no, oneLine(q.text), a, q.at, !q.answer, q.id];
-    });
-    const sig = JSON.stringify([rows, all.length]);
-    box.hidden = !all.length;
-    if (sig === histSig) return;
-    histSig = sig;
-    const had = box.contains(document.activeElement) && document.activeElement.dataset.q;
-    box.innerHTML = '<h2 id="saHist">' + esc(t("我的提问记录")) + "</h2>" + rows.map(([id, page, no, q, a, at, none, wid]) => {
-      const day = new Date(at);
-      return '<button type="button" class="sa-row-h" data-ask="' + esc(id) + '" data-q="' + esc(wid) + '"><span class="sa-hof">' + esc(t("第 {page} 页 {no} 题", { page, no })) + '</span><span class="sa-hq">' + S.rich(q) + '</span><span class="sa-ha' + (none ? " none" : "") + '">' + (none ? esc(a) : S.rich(a)) + '</span><span class="sa-hat">' + esc(isNaN(day) ? "" : day.toLocaleDateString(undefined, { month: "numeric", day: "numeric" })) + "</span></button>";
-    }).join("") + (all.length > rows.length ? '<button type="button" class="sf-btn" data-hist-more>' + esc(t("显示更多")) + "</button>" : "");
-    const back = had && box.querySelector('[data-q="' + had + '"]');
-    if (back) back.focus({ preventScroll: true });
-  }
-
   function row(p) {
     const a = p.answer || {}, marks = (data().state.marks || {})[p.id] || [], last = marks.length ? marks[marks.length - 1].mark : "";
     const les = p.lesson ? ["has", t("有讲解")] : S.jobFor("lesson", p.id) ? ["busy", t("生成中")] : ["none", t("没有讲解")];
@@ -274,7 +239,6 @@
     return '<div class="sf-prob' + (flash === p.id ? " sf-flash" : "") + '" data-id="' + esc(p.id) + '"><button type="button" class="sf-main" data-open="' + esc(p.id) + '"><span class="sf-no"><b>' + t("{no} 题", { no: esc(p.no) }) + "</b></span>" +
       '<span class="sf-q">' + S.rich(oneLine(p.text)) + '</span><span class="sf-kind">' + esc((KIND[p.kind] || (() => ""))()) + "</span>" + ans + '<span class="sf-les" data-s="' + les[0] + '">' + les[1] + "</span>" +
       '<span class="sf-mark" data-m="' + last + '"' + (last ? ' aria-label="' + t("最近一次：{m}", { m: MARK[last] }) + '"' : "") + ">" + (MARK[last] || "") + "</span></button>" +
-      asked_(p.id) +
       '<button type="button" class="sf-page" data-page="' + p.page + '" aria-label="' + jump + '" title="' + jump + '">' + page + "</button>" +
       '<button type="button" class="sf-more" data-more="' + esc(p.id) + '" aria-haspopup="true" aria-expanded="' + open + '" aria-label="' + t("这道题的选项") + '">…</button>' +
       (open ? '<div class="sf-menu" role="menu"><button type="button" role="menuitem" data-edit="' + esc(p.id) + '">' + (a.from ? t("修改答案") : t("填写答案")) + '</button><button type="button" role="menuitem" data-lesson="' + esc(p.id) + '"' + (S.jobFor("lesson", p.id) ? " disabled" : "") + ">" + (p.lesson ? t("重新生成讲解") : t("生成讲解")) + '</button><button type="button" role="menuitem" data-hide="' + esc(p.id) + '">' + t("隐藏这道题") + "</button></div>" : "") +
@@ -287,7 +251,7 @@
     let prev = null;
     const active = document.activeElement, box = $(".sf-list");
     const was = active && active.id === "sfAns", pos = was ? active.selectionStart : 0;
-    const key = active && box.contains(active) && ["open", "page", "more", "ask"].find((k) => active.dataset[k] !== undefined);
+    const key = active && box.contains(active) && ["open", "page", "more"].find((k) => active.dataset[k] !== undefined);
     const keep = key ? "[data-" + key + '="' + active.dataset[key] + '"]' : "", id = keep && active.closest(".sf-prob").dataset.id;
     box.innerHTML = items.map((p) => {
       const g = how === "book" ? p.page : p.topic || "";
@@ -319,8 +283,6 @@
     if (d.cancel) return S.cancel(d.cancel);
     if (d.retry) return retry(d.retry);
     if (d.order) return S.set({ order: d.order });
-    if (d.ask) return openAsk(d.ask, b);
-    if (d.histMore !== undefined) { const at = histShown; histShown += HIST; hist(); const next = root.querySelectorAll(".sa-row-h")[at]; return next && next.focus(); }
     if (d.open) return S.go({ mode: "learn", problem: d.open });
     if (d.page) return S.go({ page: +d.page });
     if (d.lesson) { menu = ""; drawList(); const el = $('[data-more="' + d.lesson + '"]'); if (el) el.focus(); return makeLesson(d.lesson); }
@@ -353,10 +315,10 @@
 
   /* ---------- 이벤트 ---------- */
   PR.on("study-data", () => {
-    mark("list", "jobs", "hist");
+    mark("list", "jobs");
     onPage(seen || S.now.page);
   });
-  PR.on("study-jobs", () => mark("strip", "jobs", "list", "hist"));
+  PR.on("study-jobs", () => mark("strip", "jobs", "list"));
   PR.on("study-now", (now) => { if (now.page) onPage(now.page); });
   PR.on("study-book-page", (n) => { if (S.now.mode === "find" && n) onPage(n); });  // 책을 손으로 넘기면 미리 보기 줄도 따라간다
   chips();

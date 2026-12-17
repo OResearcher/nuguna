@@ -1,7 +1,7 @@
-/* 문제집 모드: 문제 찾기(#stFind)와 찾은 문제 목록. study-side.css 의 공통 바탕(#stFind 단추·초점)을 쓴다. */
+/* 문제집 모드: 문제 찾기(#stFind)와 찾은 문제 목록. study-engine.css 의 공통 바탕(#stFind 단추·초점)을 쓴다. */
 /* ---------- 문제 찾기 ---------- */
 #stFind { min-height: 0; overflow-y: auto; }
-.sf { max-width: 1080px; margin: 0 auto; padding: 18px 28px 56px; }
+.sf { max-width: calc(var(--st-measure) + 56px); margin: 0 auto; padding: 18px 28px 56px; }
 .sf-title { margin: 0 0 4px; font-size: 1.25rem; font-weight: 700; }
 .sf-label { display: block; margin-bottom: 8px; font-size: .84rem; font-weight: 600; color: var(--st-ink2); }
 .sf-row { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -19,6 +19,7 @@
 .sf-none { font-size: .9rem; color: var(--st-ink2); }
 .sf-go.st-btn:disabled { opacity: .38; cursor: default; }
 .sf-openbook { margin-top: 10px; }
+.sf-scan { margin: 6px 4px 0; font-size: .76rem; color: var(--st-ink2); }
 
 .sf-strip { display: flex; gap: 10px; margin: 8px -28px 4px; padding: 6px 28px 14px; overflow-x: auto; scrollbar-width: thin; }
 .sf-t { position: relative; flex: none; width: 84px; }
@@ -95,8 +96,6 @@
 .sf-edit { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 8px 14px 12px; border-top: 1px solid var(--st-hair); }
 .sf-edit label { flex-basis: 100%; font-size: .8rem; color: var(--st-ink2); }
 .sf-edit .sf-input { height: 38px; width: min(100%, 320px); font-size: .9rem; }
-/* 내 질문 기록: 여기서는 배치만（행 모양은 study-ask.css） */
-#stFind .sa-hist { margin-top: 32px; }
 @container st-main (max-width: 700px) {
   .sf { padding: 16px 16px 40px; }
   .sf-strip { margin: 8px -16px 4px; padding: 6px 16px 14px; }
