@@ -12,7 +12,7 @@
         (options.body ? '<p class="hint">' + PR.esc(options.body) + '</p>' : '') +
         (editor ? '<textarea class="input translation-prompt-editor" data-translation-extra maxlength="12000" rows="10" aria-label="' + PR.t("翻译提示词") + '"></textarea>' : PR.translationExtraHtml()) +
         '<div class="actions">' + (editor ? '<button class="btn line" data-translation-reset>' + PR.t("恢复默认") + '</button><span class="grow"></span>' : '') +
-        '<button class="btn" data-translation-cancel>' + PR.t("取消") + '</button><button class="btn primary" data-translation-go>' + PR.esc(options.ok || PR.t("开始翻译")) + '</button></div></div>');
+        '<button class="btn" data-translation-cancel>' + PR.t("取消") + '</button>' + (options.skip ? '<button class="btn" data-translation-skip>' + PR.esc(options.skip) + '</button>' : '') + '<button class="btn primary" data-translation-go>' + PR.esc(options.ok || PR.t("开始翻译")) + '</button></div></div>');
       document.body.appendChild(backdrop);
       const input = backdrop.querySelector('textarea'), go = backdrop.querySelector('[data-translation-go]');
       input.value = options.value || '';
@@ -24,6 +24,7 @@
       backdrop.addEventListener('pointerdown', e => { downOnBackdrop = e.target === backdrop; });
       backdrop.addEventListener('click', async e => {
         if ((e.target === backdrop && downOnBackdrop) || e.target.closest('[data-translation-cancel]')) return close(null);
+        if (e.target.closest('[data-translation-skip]')) return close(false);  // options.skip：不翻译，照样往下做
         if (e.target.closest('[data-translation-reset]')) { input.value = options.defaultValue; input.focus(); return; }
         if (!e.target.closest('[data-translation-go]') || saving) return;
         const value = input.value.trim();

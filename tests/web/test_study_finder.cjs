@@ -6,7 +6,7 @@ const { test } = require("node:test");
 
 const root = path.join(__dirname, "..", "..", "easyread", "web", "js", "study");
 
-/* 문제 찾기 화면: DOM 없이 쪽 입력 해석과 미리 받기만 돌려 본다 */
+/* 문제 찾기 화면: DOM 없이 쪽 고르기와 미리 받기만 돌려 본다 */
 function load() {
   const handlers = {}, runs = [], jobs = [];
   const PR = {
@@ -29,29 +29,21 @@ function load() {
   return { PR, F: PR.studyFinder, runs, jobs };
 }
 
-test("쪽 입력: 한 쪽, 범위, 쉼표", () => {
-  const { F } = load(), valid = [1, 2, 3, 4, 5, 6, 7, 8];
-  assert.deepEqual([...F.parsePages("3", valid).pages], [3]);
-  assert.deepEqual([...F.parsePages("12-14", [...valid, 12, 13, 14]).pages], [12, 13, 14]);
-  assert.deepEqual([...F.parsePages("3,5", valid).pages], [3, 5]);
-  assert.deepEqual([...F.parsePages(" 5 , 3 ,3 ", valid).pages], [3, 5]);
-  assert.deepEqual([...F.parsePages("2 - 4", valid).pages], [2, 3, 4]);
-  assert.deepEqual([...F.parsePages("１-２", valid).pages], [1, 2]);
-  assert.deepEqual([...F.parsePages("1-5", valid).pages], [1, 2, 3, 4, 5]);
+test("쪽 고르기: 넣으면 순서대로, 다시 누르면 뺀다", () => {
+  const { F } = load();
+  assert.deepEqual([...F.togglePick([], 44).pages], [44]);
+  assert.deepEqual([...F.togglePick([44], 12).pages], [12, 44]);
+  assert.deepEqual([...F.togglePick([12, 44], 44).pages], [12]);
+  assert.equal(F.togglePick([12, 44], 44).error, undefined);
 });
 
-test("쪽 입력: 6쪽 넘으면 거절, 범위 밖 거절, 잘못된 글 거절", () => {
-  const { F } = load(), valid = [1, 2, 3, 4, 5, 6, 7, 8];
-  assert.equal(F.parsePages("1-6", valid).error, "count");
-  assert.equal(F.parsePages("1,2,3,4,5,6", valid).error, "count");
-  assert.equal(F.parsePages("1-100", valid).error, "count");
-  assert.equal(F.parsePages("9", valid).error, "range");
-  assert.equal(F.parsePages("0", valid).error, "range");
-  assert.equal(F.parsePages("7-9", valid).error, "range");
-  assert.equal(F.parsePages("", valid).error, "empty");
-  assert.equal(F.parsePages("abc", valid).error, "format");
-  assert.equal(F.parsePages("4-2", valid).error, "format");
-  assert.equal(F.parsePages("1-", valid).error, "format");
+test("쪽 고르기: 한 번에 5쪽까지, 넘치면 그대로 두고 알린다", () => {
+  const { F } = load(), five = [1, 2, 3, 4, 5];
+  const r = F.togglePick(five, 6);
+  assert.equal(r.error, "count");
+  assert.deepEqual([...r.pages], five);
+  assert.deepEqual([...F.togglePick(five, 3).pages], [1, 2, 4, 5]);
+  assert.equal(F.togglePick([1, 2], 3, 2).error, "count");
 });
 
 test("답 입력: 보기 번호면 그 보기, 아니면 글", () => {

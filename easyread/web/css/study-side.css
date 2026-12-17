@@ -43,6 +43,15 @@
 .sf-go:hover:not(:disabled) { background: var(--st-ink-hover); }
 .sf-msg { min-height: 1.5em; margin: 8px 4px 0; font-size: .84rem; color: var(--st-ink2); }
 .sf-msg.bad { color: var(--st-warn); }
+.sf-hint { max-width: 44em; margin: 0 0 12px; font-size: .9rem; line-height: 1.55; color: var(--st-ink2); }
+.sf-chips { display: flex; flex: 1 1 240px; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 46px; }
+.sf-chip { display: inline-flex; align-items: center; gap: 2px; height: 36px; padding: 0 4px 0 14px; border-radius: 18px; background: var(--st-soft); font-size: .9rem; font-weight: 600; white-space: nowrap; }
+.sf-chip button { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 14px; }
+.sf-chip button:hover { background: var(--st-soft-hover); }
+.sf-chip svg { width: 12px; height: 12px; }
+.sf-none { font-size: .9rem; color: var(--st-ink2); }
+.sf-go:disabled { opacity: .38; cursor: default; }
+.sf-openbook { margin-top: 10px; }
 
 .sf-strip { display: flex; gap: 10px; margin: 8px -28px 4px; padding: 6px 28px 14px; overflow-x: auto; scrollbar-width: thin; }
 .sf-t { position: relative; flex: none; width: 84px; }
@@ -59,6 +68,10 @@
 @keyframes sf-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 .sf-tx { position: absolute; right: 4px; top: 8px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 12px; background: var(--st-paper); box-shadow: 0 0 0 1px var(--st-rule); }
 .sf-tx svg { width: 12px; height: 12px; }
+.sf-tk { position: absolute; left: 6px; top: 6px; display: none; place-items: center; width: 22px; height: 22px; border-radius: 11px; background: var(--st-ink); color: var(--st-on-ink); }
+.sf-tk svg { width: 12px; height: 12px; stroke-width: 2.6; }
+.sf-t[data-picked] .sf-tk { display: grid; }
+.sf-t[data-picked] img { opacity: 1; }
 
 .sf-jobs { margin: 0; padding: 0; list-style: none; }
 .sf-job { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; padding: 8px 14px; border-radius: 12px; background: var(--st-paper); font-size: .86rem; }
@@ -119,12 +132,30 @@ body:not(.st-book-on) #stBook .sb { display: none; }
 .sb-page img { display: block; width: 100%; height: 100%; border-radius: 4px; }
 .sb-page img:not([src]) { visibility: hidden; }
 .sb-marks { position: absolute; inset: 0; pointer-events: none; }
+/* 문제 찾기: 쪽 위에 떠서 따라오는 쪽 번호와 고르기 단추. 쪽을 덮는 층 안에서 sticky 라 그림 자리를 밀지 않고, 그 쪽이 끝나면 같이 올라간다 */
+.sb-tags { position: absolute; z-index: 1; inset: 0 0 64px; display: none; pointer-events: none; }  /* 아래 64px 는 비워서, 다음 쪽이 올라오면 이 쪽 표시는 위로 빠진다 */
+[data-mode="find"] .sb-tags { display: block; }
+.sb-tag { position: sticky; top: 64px; height: 56px; }
+.sb-tag > * { position: absolute; top: 10px; pointer-events: auto; }
+.sb-tn { left: 10px; height: 30px; padding: 0 12px; border-radius: 15px; background: var(--st-ink); color: var(--st-on-ink); font-size: .8rem; font-weight: 650; line-height: 30px; white-space: nowrap; }
+.sb-pick { right: 10px; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 16px; border-radius: 18px; background: var(--st-paper); color: var(--st-ink); font-size: .86rem; font-weight: 650; white-space: nowrap; box-shadow: 0 0 0 1px var(--st-rule), var(--st-lift); }
+.sb-pick:hover { background: var(--st-foot); }
+.sb-pick[aria-pressed="true"] { background: var(--st-ink); color: var(--st-on-ink); }
+.sb-pick svg { width: 15px; height: 15px; stroke-width: 2.6; }
+[data-mode="find"] .sb-page.picked { box-shadow: 0 0 0 3px var(--st-ink), 0 2px 10px rgba(0, 0, 0, .08); }
+[data-mode="find"] .sb-follow { display: none; }
+[data-mode="find"] .sb-marks { display: none; }
 .sb-stage::before { content: ""; position: absolute; z-index: 1; left: 0; right: 0; top: 0; height: 84px; pointer-events: none; -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); -webkit-mask: linear-gradient(#000 30%, transparent); mask: linear-gradient(#000 30%, transparent); }
 .sb-top { position: absolute; z-index: 2; top: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between; gap: 8px; pointer-events: none; }
 .sb-top > * { pointer-events: auto; }
 .sb-bar { display: flex; align-items: center; height: 44px; padding: 4px; border-radius: 22px; }
-.sb-bar button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 36px; height: 36px; border-radius: 18px; font-size: .82rem; font-weight: 600; white-space: nowrap; }
-.sb-bar button:hover { background: var(--st-soft-hover); }
+.sb-tools { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; pointer-events: none; }
+.sb-tools > * { pointer-events: auto; }
+.sb-label { padding: 0 4px; font-size: .82rem; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sb-bar :is(button, a) { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 36px; height: 36px; border-radius: 18px; font-size: .82rem; font-weight: 600; white-space: nowrap; }
+.sb-bar :is(button, a):hover:not(:disabled) { background: var(--st-soft-hover); }
+.sb-bar button:disabled { opacity: .35; cursor: default; }
+.sb-pdf { padding: 0 12px; color: inherit; text-decoration: none; }
 .sb-bar :is(.sb-follow, .sb-fit) { padding: 0 12px; }
 .sb-bar svg { width: 18px; height: 18px; }
 .sb-follow svg { width: 15px; height: 15px; stroke-width: 2.6; }

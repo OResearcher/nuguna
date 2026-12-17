@@ -1,54 +1,90 @@
 /* 문제집 모드: 책 원본 창（#stBook）. 책 쪽을 세로로 이어 보여 주고, 설명하는 곳을 따라가며 짚어 준다.
    - study-now 의 page 를 따라간다. 직접 스크롤하면 잠시 멈추고, 다른 문제로 가면 다시 따라간다.
    - study-spots 로 짚을 곳을 받는다. 짚은 곳을 누르면 study-pick（PR.study.pick）.
-   - 꺼내기（cover）에서는 답 줄을 종이색으로 덮고 짚은 표시를 모두 숨긴다. */
+   - 꺼내기（cover）에서는 답 줄을 종이색으로 덮고 짚은 표시를 모두 숨긴다.
+   - 문제 찾기（find）에서는 쪽마다 쪽 번호와 "이 쪽 고르기"를 띄운다. 고른 쪽은 PR.studyFinder 가 가진다.
+   - 쪽 넘기기, 확대（50–300%, 25%씩, Ctrl+휠）, 그림 해상도, "PDF" 열기는 논문 읽기의 원문 페이지 창（reader/pageview.js）과 맞춘다. */
 (function (PR) {
   "use strict";
   const root = document.getElementById("stBook");
   if (!root) return;
   const S = PR.study, esc = PR.esc, t = PR.t;
-  const KEY = "easyread-study-book-w", MIN_W = 25, MAX_W = 70, TOP = 64;
+  const KEY = "easyread-study-book-w", MIN_W = 25, MAX_W = 70, TOP = 64, ZMIN = 0.5, ZMAX = 3, ZSTEP = 0.25;
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let zoom = 1, cur = 0, detail = null, paused = false, lastProblem = null, lastPage = 0, built = false, tick = 0;
 
   root.innerHTML = '<div class="sb"><div class="sb-grip" role="separator" aria-orientation="vertical" tabindex="0" aria-label="' + t("调整原书的宽度") + '" aria-valuemin="' + MIN_W + '" aria-valuemax="' + MAX_W + '"></div>' +
     '<div class="sb-stage"><div class="sb-view" tabindex="0" aria-label="' + t("书页图片") + '"><div class="sb-pages"></div></div>' +
-    '<div class="sb-top"><div class="sb-bar st-glass" role="group" aria-label="' + t("原书的查看方式") + '">' +
+    '<div class="sb-top"><div class="sb-tools"><div class="sb-bar st-glass" role="group" aria-label="' + t("原书的查看方式") + '">' +
     '<button type="button" class="sb-follow" data-sb="follow" aria-pressed="true" title="' + t("讲解翻到哪里，原书就跟到哪里") + '">' + PR.icon("check", "sm") + "<span>" + t("跟着讲解") + "</span></button>" +
-    '<button type="button" data-sb="out" aria-label="' + t("缩小") + '" title="' + t("缩小") + '"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h10"/></svg></button>' +
-    '<button type="button" data-sb="in" aria-label="' + t("放大") + '" title="' + t("放大") + '"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h10M10 5v10"/></svg></button>' +
-    '<button type="button" class="sb-fit" data-sb="fit" title="' + t("恢复到刚好放进宽度") + '">100%</button></div>' +
+    '<button type="button" data-sb="out" aria-label="' + t("缩小 PDF") + '" title="' + t("缩小 PDF") + '"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h10"/></svg></button>' +
+    '<button type="button" class="sb-fit" data-sb="fit" title="' + t("恢复适合宽度") + '">100%</button>' +
+    '<button type="button" data-sb="in" aria-label="' + t("放大 PDF") + '" title="' + t("放大 PDF") + '"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h10M10 5v10"/></svg></button></div>' +
+    '<div class="sb-bar st-glass" role="group" aria-label="' + t("书页") + '">' +
+    '<button type="button" data-sb="prev" aria-label="' + t("上一页") + '" title="' + t("上一页") + '"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5"/></svg></button>' +
+    '<span class="sb-label"></span>' +
+    '<button type="button" data-sb="next" aria-label="' + t("下一页") + '" title="' + t("下一页") + '"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg></button>' +
+    '<a class="sb-pdf" data-sb="pdf" target="_blank" rel="noopener" title="' + t("用 PDF 打开这一页") + '">PDF</a></div></div>' +
     '<button type="button" class="sb-round st-glass" data-sb="close" aria-label="' + t("收起原书") + '" title="' + t("收起原书") + '">' + PR.icon("panel") + "</button></div></div></div>";
   const $ = (s) => root.querySelector(s);
-  const view = $(".sb-view"), box = $(".sb-pages"), grip = $(".sb-grip"), followBtn = $(".sb-follow"), fitBtn = $(".sb-fit");
+  const view = $(".sb-view"), box = $(".sb-pages"), grip = $(".sb-grip"), followBtn = $(".sb-follow"), fitBtn = $(".sb-fit"), label = $(".sb-label"), pdfLink = $(".sb-pdf");
   const openBtn = document.getElementById("stBookOpen");
   if (openBtn) openBtn.innerHTML = PR.icon("panel");
 
   const pages = () => (S.data && S.data.pages) || [];
   const pageEl = (n) => box.querySelector('.sb-page[data-n="' + n + '"]');
-  const followOn = () => S.setting("follow", true) !== false && !paused;
+  const followOn = () => S.now.mode !== "find" && S.setting("follow", true) !== false && !paused;  // 문제 찾기에는 따라갈 설명이 없다
   const pct = (b) => "left:" + b[0] * 100 + "%;top:" + b[1] * 100 + "%;width:" + (b[2] - b[0]) * 100 + "%;height:" + (b[3] - b[1]) * 100 + "%";
 
   /* ---------- 쪽 자리와 그림 ---------- */
   function build() {
     if (!pages().length) return;
     built = true;
-    box.innerHTML = pages().map((p) => '<div class="sb-page" data-n="' + p.n + '" style="aspect-ratio:' + p.w + " / " + p.h + '"><img alt="' + esc(t("第 {n} 页", { n: p.n })) + '" decoding="async"><div class="sb-marks"></div></div>').join("");
-    size();
+    box.innerHTML = pages().map((p) => '<div class="sb-page" data-n="' + p.n + '" style="aspect-ratio:' + p.w + " / " + p.h + '"><div class="sb-tags"><div class="sb-tag"><span class="sb-tn"></span><button type="button" class="sb-pick" data-pick="' + p.n + '" aria-pressed="false" aria-label="' + esc(t("选第 {n} 页", { n: p.n })) + '"></button></div></div><img alt="' + esc(t("第 {n} 页", { n: p.n })) + '" decoding="async"><div class="sb-marks"></div></div>').join("");
+    size(); tags();
   }
+  let pageW = 0;
   function size() {
-    box.style.setProperty("--sb-w", Math.max(160, Math.round((view.clientWidth - 24) * zoom)) + "px");
+    pageW = Math.max(160, Math.round((view.clientWidth - 24) * zoom));
+    box.style.setProperty("--sb-w", pageW + "px");
     fitBtn.textContent = Math.round(zoom * 100) + "%";
+    $('[data-sb="out"]').disabled = zoom <= ZMIN; $('[data-sb="in"]').disabled = zoom >= ZMAX;
+  }
+  /* 논문 원문 페이지 창과 같은 규칙: 보이는 폭에 맞는 그림（1000 은 서버가 미리 만들어 둔다） */
+  function srcOf(p) {
+    const base = "/p/" + encodeURIComponent(S.pid) + "/" + p.img, need = pageW * (devicePixelRatio || 1);
+    return need <= 1000 ? base + "?w=1000" : need <= 1600 ? base + "?w=1600" : base;
+  }
+  function pageBar() {
+    const list = pages(), i = list.findIndex((p) => p.n === cur);
+    label.textContent = t("第 {p} / {n} 页", { p: cur || 1, n: list.length });
+    pdfLink.href = "/p/" + encodeURIComponent(S.pid) + "/source.pdf#page=" + (cur || 1);
+    $('[data-sb="prev"]').disabled = i <= 0; $('[data-sb="next"]').disabled = i < 0 || i >= list.length - 1;
   }
   /* 지금 쪽 ±2 에만 그림을 넣는다 */
   function load() {
     const list = pages(), i = list.findIndex((p) => p.n === cur);
     list.forEach((p, k) => {
-      const img = box.children[k] && box.children[k].firstChild;
+      const img = box.children[k] && box.children[k].querySelector("img");
       if (!img) return;
-      const want = i >= 0 && Math.abs(k - i) <= 2;
-      if (want && !img.getAttribute("src")) img.src = "/p/" + encodeURIComponent(S.pid) + "/" + p.img + "?w=1000";
+      const want = i >= 0 && Math.abs(k - i) <= 2, src = want ? srcOf(p) : "";
+      if (want && img.getAttribute("src") !== src) img.src = src;
       else if (!want && img.getAttribute("src")) img.removeAttribute("src");
+    });
+    pageBar();
+    PR.emit("study-book-page", cur);
+  }
+
+  /* ---------- 문제 찾기: 쪽 번호, 찾은 문제 수, 고르기 ---------- */
+  function tags() {
+    if (!built) return;
+    const sc = (S.data && S.data.scanned) || {}, picked = PR.studyFinder && PR.studyFinder.picked ? PR.studyFinder.picked() : [];
+    box.querySelectorAll(".sb-page").forEach((el) => {
+      const n = +el.dataset.n, on = picked.includes(n), job = S.jobFor("scan", n), b = el.querySelector(".sb-pick");
+      el.classList.toggle("picked", on);
+      el.querySelector(".sb-tn").textContent = t("第 {n} 页", { n }) + (job ? " · " + t("正在找题") : sc[n] ? " · " + t("{n} 道题", { n: sc[n].count }) : "");
+      b.setAttribute("aria-pressed", String(on));
+      b.innerHTML = (on ? PR.icon("check", "sm") : "") + "<span>" + esc(on ? t("选好了") : t("选这一页")) + "</span>";
     });
   }
 
@@ -79,6 +115,8 @@
     host.innerHTML = html;
   }
   box.addEventListener("click", (e) => {
+    const pk = e.target.closest("[data-pick]");
+    if (pk) { if (PR.studyFinder && PR.studyFinder.toggle) PR.studyFinder.toggle(+pk.dataset.pick); return; }
     const b = e.target.closest("[data-key]");
     if (b) S.pick({ key: b.dataset.key, scene: b.dataset.scene });
   });
@@ -86,7 +124,7 @@
   /* ---------- 따라가기 ---------- */
   /* 짚은 곳（없으면 문제）가 도구 사이 가운데에 오게 한다. 너무 크면 위쪽부터 */
   function center(smooth) {
-    const p = S.problem(S.now.problem), page = p ? p.page : S.now.page, el = pageEl(page);
+    const p = S.now.mode === "find" ? null : S.problem(S.now.problem), page = p ? p.page : S.now.page, el = pageEl(page);
     if (!el || !view.clientHeight) return;
     let boxes = [];
     if (p) {
@@ -99,7 +137,7 @@
       if (!boxes.length) boxes = p.boxes || [];
     }
     const k = el.offsetHeight, room = view.clientHeight - TOP - 12;
-    let top = el.offsetTop - 12, left = 0;
+    let top = el.offsetTop - (p ? 12 : TOP + 8), left = 0;
     if (boxes.length) {
       const y0 = Math.min(...boxes.map((b) => b[1])), y1 = Math.max(...boxes.map((b) => b[3]));
       top = (y1 - y0) * k > room ? el.offsetTop + y0 * k - TOP - 8 : el.offsetTop + ((y0 + y1) / 2) * k - TOP - room / 2;
@@ -116,7 +154,7 @@
     followBtn.dataset.paused = String(!on && S.setting("follow", true) !== false);
   }
   /* 직접 스크롤하면 따라가기를 잠시 멈춘다 */
-  const user = () => { if (!paused) { paused = true; bar(); } };
+  const user = (e) => { if (e && (e.ctrlKey || e.metaKey)) return; if (!paused) { paused = true; bar(); } };
   ["wheel", "touchmove"].forEach((n) => view.addEventListener(n, user, { passive: true }));
   view.addEventListener("keydown", (e) => { if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(e.key)) user(); });
   /* 손으로 넘기다 보면 가운데에 온 쪽이 바뀐다. 그 쪽 둘레의 그림을 불러온다 */
@@ -139,18 +177,43 @@
       if (S.setting("follow", true) === false) S.set({ follow: true });
       return center(true);
     }
-    const next = act === "fit" ? 1 : zoom * (act === "in" ? 1.15 : 1 / 1.15);
+    if (act === "pdf") return;  // 링크가 그대로 연다
+    if (act === "prev" || act === "next") {
+      const list = pages(), to = list[list.findIndex((p) => p.n === cur) + (act === "next" ? 1 : -1)];
+      if (to) { user(); goPage(to.n); }
+      return;
+    }
+    zoomTo(act === "fit" ? 1 : zoom + (act === "in" ? ZSTEP : -ZSTEP));
+  });
+  function zoomTo(v) {
+    const next = Math.max(ZMIN, Math.min(ZMAX, Math.round(v / ZSTEP) * ZSTEP));
+    if (next === zoom) return;
     const ratio = (view.scrollTop + view.clientHeight / 2) / Math.max(1, view.scrollHeight);
-    zoom = Math.min(2.5, Math.max(0.8, Math.round(next * 100) / 100));
+    zoom = next;
     size();
     if (followOn()) center(false); else view.scrollTop = ratio * view.scrollHeight - view.clientHeight / 2;
-  });
+    load();
+  }
+  /* 논문 원문 페이지 창처럼 Ctrl（⌘）+휠로 확대 */
+  view.addEventListener("wheel", (e) => {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    zoomTo(zoom + (e.deltaY < 0 ? ZSTEP : -ZSTEP));
+  }, { passive: false });
+  function goPage(n) {
+    const el = pageEl(n);
+    if (!el) return;
+    cur = n;
+    view.scrollTo({ top: Math.max(0, el.offsetTop - TOP - 8), behavior: calm ? "instant" : "smooth" });
+    load();
+  }
   if (openBtn) openBtn.addEventListener("click", () => show(true));
-  new ResizeObserver(() => { if (built && view.clientWidth) { size(); if (followOn()) center(false); } }).observe(view);
+  new ResizeObserver(() => { if (built && view.clientWidth) { size(); if (followOn()) center(false); else load(); } }).observe(view);
 
   /* ---------- 열고 닫기, 폭 ---------- */
   function show(on, quiet) {
     document.body.classList.toggle("st-book-on", on);
+    PR.emit("study-book", on);
     root.inert = !on; root.setAttribute("aria-hidden", String(!on));
     if (openBtn) openBtn.hidden = on;
     if (on) { size(); center(false); if (!quiet) $('[data-sb="close"]').focus(); } else if (openBtn && !quiet) openBtn.focus();
@@ -177,7 +240,9 @@
   });
 
   /* ---------- 이벤트 ---------- */
-  PR.on("study-data", () => { if (!built) build(); bar(); load(); marks(); });
+  PR.on("study-data", () => { if (!built) build(); bar(); load(); marks(); tags(); });
+  PR.on("study-jobs", tags);
+  PR.on("study-picked", tags);
   PR.on("study-now", (now) => {
     if (now.problem !== lastProblem || now.page !== lastPage) paused = false;
     if (detail && detail.problem !== now.problem) { detail = null; marks(); }
@@ -185,8 +250,9 @@
     if (!built) build();
     bar();
     if (!cur) cur = now.page;
-    if (followOn()) center(true); else load();
+    if (followOn() || now.mode === "find") center(true); else load();
   });
   PR.on("study-spots", (d) => { detail = d; marks(); if (followOn()) center(true); });
+  PR.studyBook = { show: (on) => show(on), isOpen: () => document.body.classList.contains("st-book-on") };
   show(true, true);
 })(window.PR);

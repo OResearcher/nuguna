@@ -1,29 +1,16 @@
-/* 문제집 모드: 문제 찾기（#stFind）. 쪽을 골라 문제를 찾고, 작업을 보고, 찾은 문제를 훑어보고 고친다.
+/* 문제집 모드: 문제 찾기（#stFind）. 오른쪽 책 원본에서 문제가 있는 쪽을 골라 문제를 찾고, 작업을 보고, 찾은 문제를 훑어보고 고친다.
    배우기로 문제를 열면 다음 3문제의 설명을 미리 만들어 둔다（책 전체를 미리 하지 않는다）. */
 (function (PR) {
   "use strict";
   const F = PR.studyFinder = {};
   const LIMIT = 5, NEXT = 3;
 
-  /* "12", "12-14", "3,5" → {pages:[…]} 또는 {error:"empty"|"format"|"count"|"range"}. valid = 책에 있는 쪽 번호 */
-  F.parsePages = function (text, valid, limit) {
-    const max = limit || LIMIT, ok = new Set(valid);
-    const s = String(text == null ? "" : text).replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
-      .replace(/[~～–—－]/g, "-").replace(/\s*-\s*/g, "-").replace(/[\s,，、;；]+/g, ",").replace(/^,|,$/g, "");
-    if (!s) return { error: "empty" };
-    const out = new Set();
-    for (const part of s.split(",")) {
-      const m = part.match(/^(\d+)(?:-(\d+))?$/);
-      if (!m) return { error: "format" };
-      const a = +m[1], b = m[2] === undefined ? a : +m[2];
-      if (b < a) return { error: "format" };
-      if (b - a >= max) return { error: "count" };
-      for (let n = a; n <= b; n++) out.add(n);
-    }
-    const pages = [...out].sort((x, y) => x - y);
-    if (pages.length > max) return { error: "count" };
-    if (pages.some((n) => !ok.has(n))) return { error: "range" };
-    return { pages };
+  /* 고른 쪽에 n 을 넣거나 뺀다. 한 번에 limit 쪽까지: 넘치면 그대로 두고 error:"count" */
+  F.togglePick = function (pages, n, limit) {
+    const max = limit || LIMIT, now = pages || [], rest = now.filter((x) => x !== n);
+    if (rest.length < now.length) return { pages: rest };
+    if (now.length >= max) return { pages: now.slice(), error: "count" };
+    return { pages: [...now, n].sort((x, y) => x - y) };
   };
 
   /* 순서상 지금 문제 다음 3문제 중 설명도 작업도 없고, 아직 요청하지 않은 것 */
@@ -53,61 +40,74 @@
   const root = document.getElementById("stFind");
   if (!root) return;
   const S = PR.study, esc = PR.esc, t = PR.t;
-  const ERR = { empty: () => t("请输入要找题的页码"), format: () => t("页码请这样写：12 或 12-14 或 3,5"), count: () => t("一次最多找 {n} 页", { n: LIMIT }), range: () => t("没有这一页（共 {n} 页）", { n: ((S.data && S.data.pages) || []).length }) };
   const KIND = { calc: () => t("计算"), think: () => t("思考"), memory: () => t("记忆") };
   const MARK = { o: "O", tri: "△", x: "X" };
-  let dirty = false, menu = "", editing = "", editVal = "", doneOpen = false, focused = false;
+  let picked = [], seen = 0, menu = "", editing = "", editVal = "", doneOpen = false, focused = false;
 
   root.innerHTML = '<div class="sf">' +
-    '<form class="sf-pick" novalidate><label class="sf-label" for="sfPages">' + t("要找题的页码") + '</label><div class="sf-row"><input id="sfPages" class="sf-input" inputmode="numeric" autocomplete="off" placeholder="' + t("例如 12 或 12-14，一次最多 {n} 页", { n: LIMIT }) + '" aria-describedby="sfMsg"><button type="submit" class="sf-go">' + t("找题") + "</button></div>" +
-    '<p class="sf-msg" id="sfMsg" role="status" aria-live="polite"></p></form>' +
+    '<div class="sf-pick"><h2 class="sf-label">' + t("挑出有题的页") + '</h2><p class="sf-hint">' + t("在右边的原书里翻到有题的页，点“选这一页”。一次最多 {n} 页。", { n: LIMIT }) + "</p>" +
+    '<div class="sf-row"><div class="sf-chips" aria-label="' + t("选好的页") + '"></div><button type="button" class="sf-go" disabled>' + t("找题") + "</button></div>" +
+    '<button type="button" class="sf-btn sf-openbook" hidden>' + t("打开原书") + "</button>" +
+    '<p class="sf-msg" id="sfMsg" role="status" aria-live="polite"></p></div>' +
     '<div class="sf-strip" aria-label="' + t("书页") + '"></div><ul class="sf-jobs" aria-label="' + t("进行中的工作") + '"></ul>' +
-    '<div class="sf-empty" hidden><b>' + t("选好要学的页，找出里面的题") + "</b><p>" + t("在上面输入页码，再点“找题”。先找几页就够了，不用整本书。") + "</p><ol><li>" + t("过一遍：只看题和答案") + "</li><li>" + t("学懂：弄懂每一步和理由") + "</li><li>" + t("回想：遮住讲解，自己写出来") + "</li></ol></div>" +
+    '<div class="sf-empty" hidden><b>' + t("选好要学的页，找出里面的题") + "</b><p>" + t("在右边的原书里选几页有题的页，再点“找题”。先找几页就够了，不用整本书。") + "</p><ol><li>" + t("过一遍：只看题和答案") + "</li><li>" + t("学懂：弄懂每一步和理由") + "</li><li>" + t("回想：遮住讲解，自己写出来") + "</li></ol></div>" +
     '<div class="sf-head" hidden><h2>' + t("题目") + '</h2><div class="sf-seg" role="group" aria-label="' + t("排列顺序") + '"><button type="button" data-order="concept">' + t("按概念") + '</button><button type="button" data-order="book">' + t("按书的顺序") + "</button></div></div>" +
     '<div class="sf-list"></div></div>';
   const $ = (s) => root.querySelector(s);
-  const form = $(".sf-pick"), input = $("#sfPages"), msg = $("#sfMsg"), go = $(".sf-go");
+  const msg = $("#sfMsg"), go = $(".sf-go");
   const data = () => S.data || { pages: [], problems: [], scanned: {}, jobs: [], state: {} };
   const say = (text, bad) => { msg.textContent = text || ""; msg.classList.toggle("bad", !!bad); };
-  const parsed = () => F.parsePages(input.value, data().pages.map((p) => p.n));
 
   /* ---------- 쪽 고르기와 찾기 ---------- */
-  input.addEventListener("input", () => {
-    dirty = true;
-    const r = parsed();
-    say(r.error && r.error !== "empty" ? ERR[r.error]() : "", true);
-    go.disabled = !!r.error;
-  });
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const r = parsed();
-    if (r.error) { say(ERR[r.error](), true); return input.focus(); }
-    const again = r.pages.filter((n) => data().scanned[n]);
+  F.picked = () => picked.slice();
+  /* 책 원본의 "이 쪽 고르기"와 고른 쪽 칩의 ×가 부른다 */
+  F.toggle = function (n) {
+    const r = F.togglePick(picked, n);
+    if (r.error) { say(t("一次最多找 {n} 页", { n: LIMIT }), true); return false; }
+    picked = r.pages; say(""); chips();
+    return true;
+  };
+  function chips() {
+    $(".sf-chips").innerHTML = picked.length ? picked.map((n) => {
+      const name = t("第 {n} 页", { n }), off = t("不选第 {n} 页", { n });
+      return '<span class="sf-chip">' + esc(name) + '<button type="button" data-unpick="' + n + '" aria-label="' + esc(off) + '" title="' + esc(off) + '">' + PR.icon("x", "sm") + "</button></span>";
+    }).join("") : '<span class="sf-none">' + t("还没选页") + "</span>";
+    go.textContent = picked.length ? t("在 {n} 页里找题", { n: picked.length }) : t("找题");
+    go.disabled = !picked.length;
+    root.querySelectorAll(".sf-t").forEach((el) => el.toggleAttribute("data-picked", picked.includes(+el.dataset.n)));
+    PR.emit("study-picked", picked.slice());
+  }
+  go.addEventListener("click", async () => {
+    const pages = picked.slice(), again = pages.filter((n) => data().scanned[n]);
+    if (!pages.length) return;
     if (again.length && PR.confirm && !(await PR.confirm({ title: t("再找一遍吗？"), body: t("第 {pages} 页已经找过了。再找一遍，这几页的题目会按新结果更新。", { pages: again.join(", ") }), ok: t("再找一遍") }))) return;
     say(""); go.disabled = true;
-    try { await S.run("scan", { pages: r.pages, again: again.length > 0 }); dirty = false; } catch (err) { say(err.message, true); }
-    go.disabled = !!parsed().error;
+    try { await S.run("scan", { pages, again: again.length > 0 }); picked = picked.filter((n) => !pages.includes(n)); } catch (err) { say(err.message, true); }
+    chips();
   });
+  /* 책 원본을 닫아 두면 고를 곳이 없으니 여는 단추를 보인다 */
+  const bookOn = (on) => { $(".sf-openbook").hidden = on; };
+  $(".sf-openbook").addEventListener("click", () => PR.studyBook && PR.studyBook.show(true));
+  PR.on("study-book", bookOn);
 
   /* ---------- 쪽 미리 보기 줄 ---------- */
   function strip() {
-    const d = data(), now = S.now.page;
+    const d = data(), now = seen || S.now.page;  // 책을 손으로 넘겨 본 쪽이 있으면 그 쪽
     $(".sf-strip").innerHTML = d.pages.map((p) => {
       const sc = d.scanned[p.n], job = S.jobFor("scan", p.n), cur = p.n === now;
       const text = job ? t("第 {n} 页，正在找题", { n: p.n }) : sc ? t("第 {n} 页，{c} 道题", { n: p.n, c: sc.count }) : t("第 {n} 页", { n: p.n });
-      return '<div class="sf-t" data-s="' + (job ? "busy" : sc ? "done" : "idle") + '"><button type="button" class="sf-thumb" data-n="' + p.n + '"' + (cur ? ' aria-current="true"' : "") + ' aria-label="' + esc(text) + '" title="' + esc(text) + '">' +
+      return '<div class="sf-t" data-n="' + p.n + '" data-s="' + (job ? "busy" : sc ? "done" : "idle") + '"' + (picked.includes(p.n) ? " data-picked" : "") + '><button type="button" class="sf-thumb" data-n="' + p.n + '"' + (cur ? ' aria-current="true"' : "") + ' aria-label="' + esc(text) + '" title="' + esc(text) + '">' +
         '<img loading="lazy" alt="" src="/p/' + encodeURIComponent(S.pid) + "/" + p.img + '?w=240"><span class="sf-tn">' + p.n + "</span>" +
-        (sc && !job ? '<span class="sf-tc">' + sc.count + "</span>" : "") + (job ? '<span class="sf-tb"><i></i></span>' : "") + "</button>" +
+        (sc && !job ? '<span class="sf-tc">' + sc.count + "</span>" : "") + '<span class="sf-tk" aria-hidden="true">' + PR.icon("check", "sm") + "</span>" + (job ? '<span class="sf-tb"><i></i></span>' : "") + "</button>" +
         (job ? '<button type="button" class="sf-tx" data-cancel="' + esc(job.id) + '" aria-label="' + t("取消") + '" title="' + t("取消") + '">' + PR.icon("x", "sm") + "</button>" : "") + "</div>";
     }).join("");
   }
   function onPage(n) {
-    if (!dirty) input.value = String(n);
+    seen = n;
     const cur = $('.sf-thumb[aria-current="true"]');
     if (cur) cur.removeAttribute("aria-current");
     const el = $('.sf-thumb[data-n="' + n + '"]');
     if (el) { el.setAttribute("aria-current", "true"); el.scrollIntoView({ block: "nearest", inline: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" }); }
-    go.disabled = !!parsed().error;
   }
 
   /* ---------- 작업 ---------- */
@@ -175,6 +175,7 @@
     const b = e.target.closest("button");
     if (!b) { if (menu) { menu = ""; list(); } return; }
     const d = b.dataset;
+    if (d.unpick) return F.toggle(+d.unpick);
     if (d.n) return S.go({ page: +d.n });
     if (d.cancel) return S.cancel(d.cancel);
     if (d.retry) return retry(d.retry);
@@ -208,13 +209,13 @@
   document.addEventListener("pointerdown", (e) => { if (menu && !e.target.closest(".sf-prob")) { menu = ""; list(); } });
 
   /* ---------- 이벤트 ---------- */
-  let first = true;
   PR.on("study-data", () => {
     strip(); list(); jobs();
-    onPage(S.now.page);
-    if (first) { first = false; if (!(data().problems || []).length && S.now.mode === "find") input.focus(); }
+    onPage(seen || S.now.page);
   });
   PR.on("study-jobs", () => { strip(); jobs(); list(); });
   PR.on("study-now", (now) => { if (now.page) onPage(now.page); });
-  go.disabled = true;
+  PR.on("study-book-page", (n) => { if (S.now.mode === "find" && n) onPage(n); });  // 책을 손으로 넘기면 미리 보기 줄도 따라간다
+  chips();
+  bookOn(!PR.studyBook || PR.studyBook.isOpen());
 })(window.PR);

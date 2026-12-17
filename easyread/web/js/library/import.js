@@ -171,9 +171,11 @@
       if (pick === true) o = Object.assign(o, { translate: false, read: false, model: "", target: "", pdf_export: false });
     }
     if (!wasOpen && o.translate && !o.read) {
-      const extra = await PR.translationDialog();
+      // 拖进来的不经过导入框：在这里也能选不翻译（原文本来就读得懂的习题集之类）
+      const extra = await PR.translationDialog({ skip: PR.t("不翻译，直接导入"), body: PR.t("原文本来就读得懂的话，可以不翻译直接导入。习题集模式不翻译也能用。") });
       if (extra === null) return;
-      o.translation_extra = extra;
+      if (extra === false) o = Object.assign(o, { translate: false, read: false, model: "", target: "", pdf_export: false });
+      else o.translation_extra = extra;
     }
     const keepFilename = pref().keepFilename ? "1" : "0";
     const activeCat = !pdfOnly && L.tag ? L.tag : "";
