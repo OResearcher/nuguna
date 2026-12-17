@@ -10,7 +10,7 @@
   function rememberTabs() {
     if (restoring) return;
     const state = new URLSearchParams();
-    for (const id of tabs.keys()) if (id !== "library") state.append("paper", id);
+    for (const id of tabs.keys()) if (id.startsWith("study-")) state.append("study", id.slice(6)); else if (id !== "library") state.append("paper", id);
     if (active !== "library") state.set("active", active);
     const url = new URL(location.href);
     url.searchParams.delete("open");
@@ -100,12 +100,13 @@
         return open(target.href, options);
       } catch (error) { notify(error.message); return; }
     }
-    const match = url.pathname.match(/^\/read\/([a-zA-Z0-9_-]+)$/);
+    const match = url.pathname.match(/^\/(read|study)\/([a-zA-Z0-9_-]+)$/);
     if (url.origin !== location.origin || !match) return;
-    const id = match[1];
+    const study = match[1] === "study", id = (study ? "study-" : "") + match[2];
     const existing = tabs.has(id);
     if (!existing) create(id, url.href, t("正在打开…"));
     select(id);
+    if (study) return;
     if (options.interactive) {
       const frame = tabs.get(id).frame;
       frame.dataset.requestInline = "true";
@@ -135,7 +136,7 @@
       const url = new URL(link.href);
       if (url.origin !== location.origin) return;
       if (url.hash && url.pathname === win.location.pathname && url.search === win.location.search) return;
-      if (url.pathname.startsWith("/read/")) {
+      if (url.pathname.startsWith("/read/") || url.pathname.startsWith("/study/")) {
         e.preventDefault(); e.stopImmediatePropagation(); open(url.href);
       } else if (url.pathname === "/" || url.pathname === "/index.html") {
         e.preventDefault(); e.stopImmediatePropagation(); select("library");
@@ -143,7 +144,9 @@
     }, true);
     doc.addEventListener("keydown", keyboard, true);
     const updateTitle = () => {
-      const title = tab.id === "library" ? t("文献库") : (doc.title.replace(/\s*[·|–-]\s*(?:Nuguna|EasyRead).*$/i, "") || t("论文"));
+      const study = tab.id.startsWith("study-"), tail = study ? " · " + t("习题集") : "";
+      const raw = tail && doc.title.endsWith(tail) ? doc.title.slice(0, -tail.length) : doc.title;
+      const title = tab.id === "library" ? t("文献库") : (raw.replace(/\s*[·|–-]\s*(?:Nuguna|EasyRead).*$/i, "") || (study ? t("习题集") : t("论文")));
       tab.button.textContent = title; tab.button.title = title;
       tab.frame.title = title;
       if (active === tab.id) document.title = title + " · Nuguna";
@@ -215,6 +218,9 @@
   create("library", "/", t("文献库")); select("library");
   for (const id of new Set(saved.getAll("paper"))) {
     if (/^[a-zA-Z0-9_-]+$/.test(id) && id !== "library") create(id, "/read/" + id, t("正在打开…"));
+  }
+  for (const id of new Set(saved.getAll("study"))) {
+    if (/^[a-zA-Z0-9_-]+$/.test(id)) create("study-" + id, "/study/" + id, t("正在打开…"));
   }
   if (tabs.has(saved.get("active"))) select(saved.get("active"));
   restoring = false;

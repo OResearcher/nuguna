@@ -141,6 +141,16 @@ Select text in interactive Web layout to highlight or underline it in four color
 3. Translation runs in the background page by page. Translated parts are readable immediately; untranslated pages show the original. Importing more than 5 PDFs at once asks before translating them all (the default is "Import only"); "Stop translation" at the top of the list stops every running job and keeps what is already translated.
 4. Click a paragraph for its action bar; select text to highlight, note or ask. Shortcuts are listed and editable under Settings → Shortcuts; the question mark at top right has help and updates.
 
+### Workbook mode
+
+Made for people who have a workbook PDF but a shaky foundation: **see the answer first, then learn why it is right**, instead of deriving everything from scratch. Select the workbook in the library and click "Study with the workbook" to open it in a new tab.
+
+- **Three passes.** "Skim" shows only the questions and answers, several times, until they look familiar. "Learn" walks through the path to the answer and the reason for each step, and the original book on the right points to the part being explained. "Recall" hides the explanation and the answer: write it out on blank paper first, then grade yourself O / △ / X.
+- **Find only what you need.** The whole book is never processed at once. On the "Find problems" page, enter page numbers (for example `12`, `12-14` or `3,5`, up to 5 pages at a time) and click "Find problems". Pages that were already searched ask for confirmation first. When you open a problem to learn, the next 3 problems get their explanations prepared in the background.
+- **Pick the model and reasoning effort.** The model button in the top bar switches between Claude, GPT and any other configured model, and sets the reasoning effort (higher is slower and uses more quota). The choice is saved per document and used for finding problems and writing explanations.
+- **Fix a missing or wrong answer.** If the book has no answer or it was read wrongly, use the "…" menu on the problem, then "Enter answer / Edit answer", and type a choice number or the answer text. Something that is not a problem can be hidden with "Hide this problem".
+- **AI explanations can be wrong.** They are written by an AI and there is no printed solution to compare with. When the AI's own re-solve disagrees with the book's answer, the problem is marked "Needs checking". If a step feels doubtful, check the original book and your textbook.
+
 ## Reading with an AI agent
 
 EasyRead ships with a CLI, so agents like Claude Code or Codex can read your notes and questions in a conversation, write answers next to the right paragraphs, or translate / re-translate pages themselves. The skill is in [`skill/paper-reading/SKILL.md`](../skill/paper-reading/SKILL.md); put that folder in `~/.claude/skills/` or `~/.codex/skills/`.
