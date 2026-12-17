@@ -1,4 +1,4 @@
-# 每次推送和 PR：在 Windows / macOS / Linux 上装一遍、跑单元测试、真的启动一次服务看页面能不能打开。
+# 每次推送和 PR：在 Windows / Linux 上装一遍、跑单元测试、真的启动一次服务看页面能不能打开。Nuguna 只发 Windows 版，不跑 macOS。
 name: test
 on:
   push:
@@ -43,7 +43,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
         python: ["3.10", "3.12"]
     runs-on: ${{ matrix.os }}
     defaults:
@@ -81,11 +81,8 @@ jobs:
           echo OK
 
   start-sh:
-    # macOS / Linux 的一键启动脚本
-    strategy:
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    # Linux 的一键启动脚本
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
