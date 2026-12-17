@@ -6,6 +6,7 @@ import json
 
 from ..translate import codeblocks, sentences
 from ..app.i18n import tr
+from . import manual_figures
 from .glossary import merge_glossary
 from .reference_entries import merge_references
 from .store import Workspace, now_iso
@@ -66,6 +67,8 @@ def merge_blocks(ws: Workspace, data: dict, done=None, replace_pages=None, en_on
 
     def apply(paper):
         blocks = paper.setdefault("blocks", [])
+        uploads = manual_figures.uploaded(blocks)
+        fresh = []
         if replace_pages:
             drop = set(replace_pages)
             blocks[:] = [b for b in blocks if b.get("page") not in drop]
@@ -75,6 +78,7 @@ def merge_blocks(ws: Workspace, data: dict, done=None, replace_pages=None, en_on
         last = None  # 同一批的新块保持给定顺序，接在上一个新块后面
         for b in data.get("blocks", []):
             b = dict(b)
+            fresh.append(b)
             after = b.pop("_after", None)
             index = {x["id"]: i for i, x in enumerate(blocks)}
             if b["id"] in index:
@@ -90,6 +94,8 @@ def merge_blocks(ws: Workspace, data: dict, done=None, replace_pages=None, en_on
             blocks.insert(pos, b)
             last = b["id"]
             n_new += 1
+        if uploads:
+            manual_figures.carry_over(uploads, blocks, fresh)
         merge_glossary(paper, data.get("glossary"))
         if data.get("references"):
             paper["references"] = merge_references(paper.get("references", []), data["references"])
