@@ -1,27 +1,24 @@
-/* 문제집 모드 화면 가운데: 상단 막대와 배우기·훑기·꺼내기. 색은 study-tokens.css 의 토큰만 쓴다.
+/* 문제집 모드 화면 가운데: 배우기·훑기·꺼내기. 색은 study-tokens.css 의 토큰만 쓴다.
    조작하는 것은 무채색, 색은 뜻이 있는 곳（a·b·c·t, 정답）에만. 바탕은 장면이 바뀌어도 --st-ground 하나.
-   #stFind #stBook #stEngine 의 안쪽은 study-side.css（W4）가 맡는다. */
-html:has(body.ng-study) { font-size: 17px; }
-body.ng-study { margin: 0; background: var(--st-ground); color: var(--st-ink); font: 400 1rem/1.6 "Wanted Sans", "Pretendard", var(--ng-system); word-break: keep-all; overflow-wrap: break-word; overflow: hidden; }
-.ng-study *, .ng-study *::before, .ng-study *::after { box-sizing: border-box; }
-.ng-study ::selection { background: var(--st-t-mark); color: var(--st-ink); }
-:where(.ng-study) :is(button, input) { font: inherit; color: inherit; }
-:where(.ng-study) button { cursor: pointer; border: 0; background: none; padding: 0; }
-.ng-study :focus-visible { outline: 2px solid var(--st-focus); outline-offset: 2px; }
-:where(.ng-study) :is(h1, p, ol) { margin: 0; padding: 0; } :where(.ng-study) ol { list-style: none; }
-:where(.ng-study) svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-:where(.ng-study) b { font-weight: 700; }
-.ng-study [hidden] { display: none !important; }
-.ng-study .katex .hangul_fallback, .ng-study .katex .cjk_fallback { font-weight: 600; }
-.ng-study :disabled { opacity: .35; cursor: default; pointer-events: none; }
+   규칙은 모두 #studyStage（.st-main） 안에만 건다: 위 막대·도크·채팅은 논문 모드와 같아야 한다. */
+#studyStage { background: var(--st-ground); color: var(--st-ink); font: 400 1rem/1.6 "Wanted Sans", "Pretendard", var(--ng-system); word-break: keep-all; overflow-wrap: break-word; }
+.st-main *, .st-main *::before, .st-main *::after { box-sizing: border-box; }
+.st-main ::selection { background: var(--st-t-mark); color: var(--st-ink); }
+:where(.st-main) :is(button, input) { font: inherit; color: inherit; }
+:where(.st-main) button { cursor: pointer; border: 0; background: none; padding: 0; }
+.st-main :focus-visible { outline: 2px solid var(--st-focus); outline-offset: 2px; }
+:where(.st-main) :is(h1, p, ol) { margin: 0; padding: 0; } :where(.st-main) ol { list-style: none; }
+:where(.st-main) svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+:where(.st-main) b { font-weight: 700; }
+.st-main [hidden] { display: none !important; }
+.st-main .katex .hangul_fallback, .st-main .katex .cjk_fallback { font-weight: 600; }
+.st-main :disabled { opacity: .35; cursor: default; pointer-events: none; }
 .st-fatal { padding: 32px; color: var(--st-warn); }
 .st-ca { color: var(--st-a); } .st-cb { color: var(--st-b); } .st-cc { color: var(--st-c); } .st-ct { color: var(--st-t); }
 
-/* 큰 틀: 왼쪽 설명, 오른쪽 책 원본（W4가 #stBook 안쪽을 정한다） */
-.st-app { display: grid; grid-template-columns: minmax(0, 1fr) var(--st-book-w, 44%); height: 100vh; min-height: 620px; }
-body:not(.st-book-on) .st-app { grid-template-columns: minmax(0, 1fr) 0; }
-/* 열을 정하지 않으면 자식의 최소 폭까지 늘어나 책 창 밑으로 들어간다. 폭 규칙은 창이 아니라 이 칸（@container st-main）을 본다. */
-.st-main { --st-pad: clamp(14px, 2.4vw, 32px); display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); container: st-main / inline-size; min-width: 0; min-height: 0; padding: 12px var(--st-pad) 24px; }
+/* 큰 틀: 보이는 화면（#stFind 또는 #stLesson） 하나가 칸을 다 채운다. 폭 규칙은 창이 아니라 이 칸（@container st-main）을 본다.
+   --st-measure 는 가운데 읽기 폭. 도크를 닫아 칸이 넓어지면 가운데로 모인다. */
+.st-main { --st-pad: clamp(14px, 2.4vw, 32px); --st-measure: 44rem; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); container: st-main / inline-size; min-width: 0; min-height: 0; padding: 12px var(--st-pad) 24px; }
 .st-main:has(> #stLesson:not([hidden])) { padding-bottom: 0; }
 
 /* 조작 도구: 알약은 행동(.st-btn .st-act .st-round), 조용한 것은 모서리 10px */
@@ -38,7 +35,7 @@ body:not(.st-book-on) .st-app { grid-template-columns: minmax(0, 1fr) 0; }
 
 /* 배우기·훑기·꺼내기 공통 뼈대: 길 / 장면 / 말 */
 #stLesson { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; }
-.st-route { position: relative; z-index: 3; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.st-route { position: relative; z-index: 3; display: flex; flex-direction: column; justify-self: center; gap: 6px; width: 100%; max-width: var(--st-measure); min-width: 0; }
 .st-route:empty { display: none; }
 .st-route-top { display: flex; align-items: center; gap: 12px; height: 32px; min-width: 0; white-space: nowrap; }
 .st-step-name { display: inline-flex; align-items: center; gap: 4px; min-width: 0; height: 32px; padding: 0 8px; margin-left: -8px; border-radius: 10px; font-size: .9rem; font-weight: 650; }
@@ -70,7 +67,7 @@ button.st-step-name:hover, .st-step-name[aria-expanded="true"] { background: var
 .st-bar { flex: 1; height: 4px; margin-bottom: 8px; background: var(--st-hair); border-radius: 2px; overflow: hidden; } .st-bar i { display: block; height: 100%; background: var(--st-ink); transition: width .3s var(--st-ease); }
 
 /* 장면: 가운데 칸의 유일한 세로 스크롤. 안쪽은 내용 높이대로 흐른다 */
-.st-scene { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin-inline: calc(-1 * var(--st-pad)); padding: 16px var(--st-pad) 24px; overflow: hidden auto; scroll-padding-bottom: 88px; }
+.st-scene { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin-inline: calc(-1 * var(--st-pad)); padding: 16px calc(var(--st-pad) + max(0px, (100% - var(--st-measure)) / 2)) 24px; overflow: hidden auto; scroll-padding-bottom: 88px; }
 .st-scene > :not(.st-skim, .st-empty) { flex-shrink: 0; }
 .st-eyebrow { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: .78rem; font-weight: 600; color: var(--st-ink2); }
 .st-title { max-width: 30em; margin-block: 4px 12px; font-size: 1.5rem; line-height: 1.35; font-weight: 700; letter-spacing: -.02em; text-wrap: balance; }
@@ -123,12 +120,12 @@ button.st-step-name:hover, .st-step-name[aria-expanded="true"] { background: var
 
 
 /* 설명 글은 장면 스크롤 안에 있고, .st-say 는 아래 막대 */
-.st-body { max-width: 40rem; line-height: 1.75; } .st-scene > .st-body { margin-top: 20px; }
+.st-body { max-width: 40rem; font-size: 1.0625rem; line-height: 1.7; } .st-scene > .st-body { margin-top: 20px; }
 .st-body p { text-wrap: pretty; } .st-body p + p { margin-top: .6em; }
 .st-say { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px 44px; align-items: end; align-content: end; min-width: 0; }
-.st-words { min-width: 0; max-width: 41rem; padding-top: 8px; } .st-words:empty { display: none; }
+.st-words { justify-self: center; width: 100%; min-width: 0; max-width: var(--st-measure); padding-top: 8px; } .st-words:empty { display: none; }
 /* 아래 막대: 왼쪽 문제 이동, 오른쪽 장면 이동. 유리라서 스크롤 내용이 밑으로 지나간다 */
-.st-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; height: 64px; margin-inline: calc(-1 * var(--st-pad)); padding-inline: var(--st-pad); border-top: 1px solid var(--st-hair);
+.st-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; height: 64px; margin-inline: calc(-1 * var(--st-pad)); padding-inline: calc(var(--st-pad) + max(0px, (100% - var(--st-measure)) / 2)); border-top: 1px solid var(--st-hair);
   background: color-mix(in srgb, var(--st-ground) 82%, transparent); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
 #stLesson:has(.st-say > .st-foot:only-child) .st-scene { grid-row: 2 / 4; grid-column: 1; padding-bottom: 88px; }
 #stLesson:has(.st-say > .st-foot:only-child) .st-say { position: relative; z-index: 2; grid-row: 3; grid-column: 1; }
@@ -141,8 +138,7 @@ button.st-step-name:hover, .st-step-name[aria-expanded="true"] { background: var
 .st-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 8px; font-size: .88rem; color: var(--st-ink2); }
 
 
-/* 폭: 왼쪽 칸 기준 */
-@container st-main (min-width: 640px) { [data-mode="recall"] .st-say { grid-template-columns: minmax(0, 1fr) auto; } }
+/* 폭: 가운데 칸 기준 */
 @container st-main (max-width: 760px) { .st-say { gap: 10px 20px; } .st-grade { width: min(330px, 100%); } }
 @container st-main (max-width: 639px) {
   .st-lines { grid-template-columns: minmax(0, 1fr); } .st-lines > span { padding: 7px 0 0; } .st-lines > p { padding-top: 2px; border-top: 0; }
@@ -154,9 +150,7 @@ button.st-step-name:hover, .st-step-name[aria-expanded="true"] { background: var
   .st-picks { font-size: .92rem; } .st-picks td, .st-picks th { padding-inline: 8px; } .st-picks th { white-space: normal; }
 }
 @container st-main (max-width: 559px) { .st-pn-at { display: none; } .st-btn { min-width: 0; padding: 0 20px; } .st-go { gap: 8px; } }
-@container st-main (min-width: 900px) { @media (min-height: 940px) { .st-road { max-width: 1080px; } } }
 
 /* 높이: 창 기준 */
-@media (max-height: 800px) { html:has(body.ng-study) { font-size: 16px; } .st-main { padding-top: 10px; } .st-scene { padding-top: 12px; } .st-fig-in text { font-size: 21px; } .st-fig .s { font-size: 18px; } }
-@media (min-width: 1700px) and (min-height: 940px) { html:has(body.ng-study) { font-size: 19.5px; } }
-@media (prefers-reduced-motion: reduce) { .ng-study *, .ng-study *::before, .ng-study *::after { animation: none !important; transition: none !important; } }
+@media (max-height: 800px) { .st-main { padding-top: 10px; } .st-scene { padding-top: 12px; } .st-fig-in text { font-size: 21px; } .st-fig .s { font-size: 18px; } }
+@media (prefers-reduced-motion: reduce) { .st-main *, .st-main *::before, .st-main *::after { animation: none !important; transition: none !important; } }
