@@ -17,6 +17,8 @@
   "类似的题容易在哪里弄混？": "What gets confusing in similar problems?",
   "公共概念": "Shared concept",
   "题目切换": "Move between problems",
+  "第 {page} 页 {no} 题 · {i} / {n}": "p. {page} #{no} · {i} / {n}",
+  "原本": "Source",
   "正文宽度": "Text width",
   "手动宽度": "Manual width",
   "标准宽度": "Standard",
