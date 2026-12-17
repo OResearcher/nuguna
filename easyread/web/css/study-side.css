@@ -17,7 +17,10 @@
 @container st-main (max-width: 640px) { .se-level { display: none; } }
 .se-btn svg { width: 14px; height: 14px; stroke-width: 2.2; color: var(--st-ink2); }
 .se-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
-.se-pop { --st-glass: color-mix(in srgb, var(--st-paper) 88%, transparent); position: absolute; z-index: 30; right: 0; top: calc(100% + 8px); width: 340px; max-width: min(100cqw, calc(100vw - 24px)); padding: 8px; border-radius: 20px; }
+.se-pop { --st-glass: color-mix(in srgb, var(--st-paper) 88%, transparent); position: absolute; z-index: 30; right: 0; top: calc(100% + 8px); width: 340px; max-width: min(100cqw, calc(100vw - 24px)); max-height: calc(100vh - 140px); overflow: auto; overscroll-behavior: contain; padding: 8px; border-radius: 20px; }
+.se-group + .se-group { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--st-hair); }
+.se-title { padding: 6px 12px 4px; font-size: .84rem; font-weight: 700; }
+.se-hint { margin: -2px 12px 4px; font-size: .74rem; color: var(--st-ink2); }
 .se-opt { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; padding: 8px 12px; border-radius: 12px; text-align: left; }
 .se-opt b { display: block; font-size: .88rem; font-weight: 600; }
 .se-opt small { display: block; margin-top: 1px; font-size: .74rem; color: var(--st-ink2); }

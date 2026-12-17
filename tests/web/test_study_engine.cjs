@@ -11,7 +11,7 @@ function load() {
   const sets = [];
   const PR = {
     t: (s) => s, esc: String, on() {},
-    study: { set: (o) => sets.push(o), setting: (k, d) => d },
+    study: { set: (o) => sets.push(o), setting: (k, d) => d, roleSetting: () => ({ model: "", effort: "" }) },
   };
   const context = { PR, document: { getElementById: () => null }, console };
   context.window = context;
@@ -68,7 +68,27 @@ test("저장된 모델이 목록에 없거나 쓸 수 없으면 기본 모델", 
 
 test("모델을 바꾸면 추론은 기본으로, 추론만 바꿀 수도 있다", () => {
   const { E, sets } = load();
-  E.chooseModel("gpt");
-  E.chooseEffort("high");
-  assert.deepEqual(sets.map((o) => ({ ...o })), [{ model: "gpt", effort: "" }, { effort: "high" }]);
+  E.chooseModel("scan", "gpt");
+  E.chooseEffort("lesson", "high");
+  E.chooseModel("lesson", "");
+  assert.deepEqual(sets.map((o) => ({ ...o })), [{ scan_model: "gpt", scan_effort: "" }, { lesson_effort: "high" }, { lesson_model: "", lesson_effort: "" }]);
+});
+
+test("쓰일 AI: 문서 값, 없으면 설정 값, 그것도 없으면 기본 모델", () => {
+  const { E } = load(), list = [sonnet, gpt, grok];
+  const study = { scan: { model: "gpt", effort: "low" }, lesson: { model: "", effort: "high" } };
+  const pick = (role, model, effort, cfg = study) => {
+    const p = E.pick(role, { model, effort }, list, "sonnet", cfg);
+    return [p.model.id, p.effort, p.from];
+  };
+  assert.deepEqual(pick("scan", "sonnet", "max"), ["sonnet", "max", "doc"]);
+  assert.deepEqual(pick("scan", "sonnet", ""), ["sonnet", "", "doc"]);
+  assert.deepEqual(pick("scan", "", ""), ["gpt", "low", "settings"]);
+  assert.deepEqual(pick("scan", "", "xhigh"), ["gpt", "xhigh", "settings"]);
+  assert.deepEqual(pick("lesson", "", ""), ["sonnet", "high", "default"]);
+  assert.deepEqual(pick("lesson", "grok", ""), ["sonnet", "", "default"]);
+  assert.deepEqual(pick("scan", "", "", { scan: { model: "없는 것", effort: "" } }), ["sonnet", "", "default"]);
+  assert.deepEqual(pick("lesson", "", "", null), ["sonnet", "", "default"]);
+  assert.equal(E.pick("scan", { model: "", effort: "" }, [], "", study).model, null);
+  assert.equal(E.summary("lesson"), "");
 });
