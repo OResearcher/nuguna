@@ -2,7 +2,7 @@
    조작하는 것은 무채색, 색은 뜻이 있는 곳（a·b·c·t, 정답）에만. 바탕은 장면이 바뀌어도 --st-ground 하나.
    #stFind #stBook #stEngine 의 안쪽은 study-side.css（W4）가 맡는다. */
 html:has(body.ng-study) { font-size: 17px; }
-body.ng-study { margin: 0; background: var(--st-ground); color: var(--st-ink); font: 400 1rem/1.6 "Pretendard", var(--ng-system); word-break: keep-all; overflow-wrap: break-word; overflow: hidden; }
+body.ng-study { margin: 0; background: var(--st-ground); color: var(--st-ink); font: 400 1rem/1.6 "Wanted Sans", "Pretendard", var(--ng-system); word-break: keep-all; overflow-wrap: break-word; overflow: hidden; }
 .ng-study *, .ng-study *::before, .ng-study *::after { box-sizing: border-box; }
 .ng-study ::selection { background: var(--st-t-mark); color: var(--st-ink); }
 :where(.ng-study) :is(button, input) { font: inherit; color: inherit; }
@@ -62,7 +62,7 @@ button.st-step-name:hover, .st-step-name[aria-expanded="true"] { background: var
 .st-steps-go b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; } .st-steps-go span { color: var(--st-ink2); font-variant-numeric: tabular-nums; }
 .st-steps-go:hover, .st-steps-go[aria-current] { background: var(--st-soft); } .st-steps-go[aria-current] b { font-weight: 700; }
 .st-steps-row .st-txt { flex: none; min-height: 36px; padding: 0 8px; font-size: .78rem; font-weight: 600; }
-.st-goal { display: inline-flex; align-items: center; max-width: 100%; min-height: 34px; padding: 0 16px; border-radius: 17px; background: var(--st-goal); color: var(--st-on-goal); font-weight: 700; font-variant-numeric: tabular-nums; }
+.st-goal { display: inline-flex; align-items: center; max-width: 100%; min-height: 34px; padding: 0 16px; border-radius: 17px; background: var(--st-right); color: var(--st-t); font-weight: 700; font-variant-numeric: tabular-nums; }
 .st-goal .katex { font-size: 1em; }
 .st-goal.blank { background: var(--st-ground); color: var(--st-ink); box-shadow: inset 0 0 0 2px var(--st-rule); }
 .st-route .st-goal { display: block; min-width: 0; min-height: 28px; height: 28px; padding: 0 12px; overflow: hidden; background: var(--st-right); color: var(--st-t); font-size: .88rem; line-height: 28px; white-space: nowrap; text-overflow: ellipsis; }
