@@ -29,9 +29,10 @@
 
   PR.studySettingsHtml = function (s) {
     const models = s.chat.models, study = normalize(s.chat.study, models);
-    const name = (m) => m.label || m.name;
+    const card = (m) => (PR.modelCardName ? PR.modelCardName(s, m) : { primary: m.label || m.name, detail: "" });
+    const name = (m) => { const c = card(m); return c.detail ? c.primary + " · " + c.detail : c.primary; };
     const dflt = models.find((m) => m.id === s.chat.default);
-    const follow = PR.t("跟随“问 AI”默认（{model}）", { model: dflt ? name(dflt) : "" });
+    const follow = PR.t("跟随“问 AI”默认（{model}）", { model: dflt ? card(dflt).primary : "" });
     const rows = ROLES.map((role) => {
       const cur = study[role], title = role === "scan" ? PR.t("找题用的模型") : PR.t("讲解用的模型");
       const modelOptions = [["", follow]].concat(models.map((m) => [m.id, name(m) + (m.ready === false ? " · " + PR.t("不可用") : "")]));

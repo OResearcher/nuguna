@@ -21,9 +21,11 @@
 .se-group + .se-group { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--st-hair); }
 .se-title { padding: 6px 12px 4px; font-size: .84rem; font-weight: 700; }
 .se-hint { margin: -2px 12px 4px; font-size: .74rem; color: var(--st-ink2); }
-.se-opt { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; padding: 8px 12px; border-radius: 12px; text-align: left; }
-.se-opt b { display: block; font-size: .88rem; font-weight: 600; }
-.se-opt small { display: block; margin-top: 1px; font-size: .74rem; color: var(--st-ink2); }
+.se-opt { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; padding: 7px 12px; border-radius: 12px; text-align: left; }
+/* 묶음이 둘이라 한 항목을 한 줄로: 이름 뒤에 출처를 작게 잇고, 넘치면 출처만 줄인다 */
+.se-opt > span { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.se-opt b { flex: none; font-size: .88rem; font-weight: 600; white-space: nowrap; }
+.se-opt small { min-width: 0; overflow: hidden; font-size: .74rem; color: var(--st-ink2); white-space: nowrap; text-overflow: ellipsis; }
 .se-opt:hover:not([aria-disabled="true"]) { background: var(--st-soft-hover); }
 .se-opt[aria-checked="true"] { background: var(--st-soft); }
 .se-opt[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
@@ -228,8 +230,8 @@ button.sb-m:hover { box-shadow: 0 0 0 2px rgba(var(--sb-ink), .4); }
 .sa-wait { font-size: .88rem; }
 .sa-err { margin-bottom: 6px; font-size: .84rem; color: var(--st-warn); }
 .sa-empty { padding: 14px 0; font-size: .9rem; color: var(--st-ink2); }
-.sa-live { flex: none; padding: 0 18px; font-size: .76rem; color: var(--st-ink2); }
-.sa-live:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; }
+/* 화면 읽기 프로그램에만 "답이 왔어요"를 알린다. 눈에는 새 답이 바로 보이므로 글을 남기지 않는다 */
+.sa-live { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .sa-in { flex: none; padding: 8px 12px 10px; border-top: 1px solid var(--st-hair); }
 .sa-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; margin-bottom: 6px; padding: 3px 12px; border-radius: 14px; background: var(--st-soft); font-size: .78rem; }
 .sa-chip[hidden], .sa-by[hidden] { display: none; }
