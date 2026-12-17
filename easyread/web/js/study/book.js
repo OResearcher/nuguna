@@ -22,27 +22,24 @@
   const root = document.getElementById("stBook");
   if (!root) return;
   const S = PR.study, esc = PR.esc, t = PR.t;
-  const KEY = "easyread-study-book-w", MIN_W = 25, MAX_W = 70, NARROW = 460, ZMIN = 0.5, ZMAX = 3, ZSTEP = 0.25;
+  const NARROW = 460, ZMIN = 0.5, ZMAX = 3, ZSTEP = 0.25;
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let zoom = 1, cur = 0, detail = null, paused = false, lastProblem = null, lastPage = 0, built = false, tick = 0, topH = 64, seq = 0;
 
-  root.innerHTML = '<div class="sb"><div class="sb-grip" role="separator" aria-orientation="vertical" tabindex="0" aria-label="' + t("调整原书的宽度") + '" aria-valuemin="' + MIN_W + '" aria-valuemax="' + MAX_W + '"></div>' +
+  root.innerHTML = '<div class="sb">' +
     '<div class="sb-stage"><div class="sb-view" tabindex="0" aria-label="' + t("书页图片") + '"><div class="sb-pages"></div></div>' +
-    '<div class="sb-top"><div class="sb-tools"><div class="sb-bar st-glass" role="group" aria-label="' + t("原书的查看方式") + '">' +
+    '<div class="sb-top"><div class="sb-tools st-glass"><div class="sb-bar" role="group" aria-label="' + t("原书的查看方式") + '">' +
     '<button type="button" class="sb-follow" data-sb="follow" aria-pressed="true" aria-label="' + t("跟着讲解") + '" title="' + t("讲解翻到哪里，原书就跟到哪里") + '">' + PR.icon("check", "sm") + "<span>" + t("跟着讲解") + "</span></button>" +
     '<button type="button" data-sb="out" aria-label="' + t("缩小 PDF") + '" title="' + t("缩小 PDF") + '"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h10"/></svg></button>' +
     '<button type="button" class="sb-fit" data-sb="fit" title="' + t("恢复适合宽度") + '">100%</button>' +
     '<button type="button" data-sb="in" aria-label="' + t("放大 PDF") + '" title="' + t("放大 PDF") + '"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h10M10 5v10"/></svg></button></div>' +
-    '<div class="sb-bar st-glass" role="group" aria-label="' + t("书页") + '">' +
+    '<div class="sb-bar" role="group" aria-label="' + t("书页") + '">' +
     '<button type="button" data-sb="prev" aria-label="' + t("上一页") + '" title="' + t("上一页") + '"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5"/></svg></button>' +
     '<span class="sb-label"></span>' +
     '<button type="button" data-sb="next" aria-label="' + t("下一页") + '" title="' + t("下一页") + '"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg></button>' +
-    '<a class="sb-pdf" data-sb="pdf" target="_blank" rel="noopener" title="' + t("用 PDF 打开这一页") + '">PDF</a></div></div>' +
-    '<button type="button" class="sb-round st-glass" data-sb="close" aria-label="' + t("收起原书") + '" title="' + t("收起原书") + '">' + PR.icon("panel") + "</button></div></div></div>";
+    '<a class="sb-pdf" data-sb="pdf" target="_blank" rel="noopener" title="' + t("用 PDF 打开这一页") + '">PDF</a></div></div></div></div></div>';
   const $ = (s) => root.querySelector(s);
-  const view = $(".sb-view"), box = $(".sb-pages"), grip = $(".sb-grip"), followBtn = $(".sb-follow"), fitBtn = $(".sb-fit"), label = $(".sb-label"), pdfLink = $(".sb-pdf");
-  const openBtn = document.getElementById("stBookOpen");
-  if (openBtn) openBtn.innerHTML = PR.icon("panel");
+  const view = $(".sb-view"), box = $(".sb-pages"), followBtn = $(".sb-follow"), fitBtn = $(".sb-fit"), label = $(".sb-label"), pdfLink = $(".sb-pdf");
 
   const pages = () => (S.data && S.data.pages) || [];
   const pageEl = (n) => box.querySelector('.sb-page[data-n="' + n + '"]');
@@ -238,7 +235,6 @@
     const b = e.target.closest("[data-sb]");
     if (!b) return;
     const act = b.dataset.sb;
-    if (act === "close") return show(false);
     if (act === "follow") {
       if (followOn()) return S.set({ follow: false });
       paused = false; bar();
@@ -275,7 +271,6 @@
     view.scrollTo({ top: Math.max(0, el.offsetTop - topH - 8), behavior: calm ? "instant" : "smooth" });
     load();
   }
-  if (openBtn) openBtn.addEventListener("click", () => show(true));
   /* 좁으면 "따라가기" 글을 숨긴다. 막대가 두 줄이 되면 그 높이만큼 쪽을 내린다 */
   const sb = $(".sb"), topBar = $(".sb-top");
   function fitBar() {
@@ -286,35 +281,6 @@
   }
   const watch = new ResizeObserver(() => { fitBar(); if (built && view.clientWidth) { size(); if (followOn()) center(false); else { restore(); load(); } } });
   watch.observe(view); watch.observe(topBar);
-
-  /* ---------- 열고 닫기, 폭 ---------- */
-  function show(on, quiet) {
-    document.body.classList.toggle("st-book-on", on);
-    PR.emit("study-book", on);
-    root.inert = !on; root.setAttribute("aria-hidden", String(!on));
-    if (openBtn) openBtn.hidden = on;
-    if (on) { size(); center(false); if (!quiet) $('[data-sb="close"]').focus(); } else if (openBtn && !quiet) openBtn.focus();
-  }
-  function width(v, save) {
-    const w = Math.min(MAX_W, Math.max(MIN_W, Math.round(v * 10) / 10));
-    document.documentElement.style.setProperty("--st-book-w", w + "%");
-    grip.setAttribute("aria-valuenow", String(Math.round(w)));
-    if (save) PR.ls.set(KEY, w);
-    return w;
-  }
-  const saved = Number(PR.ls.get(KEY, 0));
-  width(saved || 44);
-  grip.addEventListener("pointerdown", (e) => {
-    e.preventDefault(); grip.setPointerCapture(e.pointerId); document.body.classList.add("sb-drag");
-    const move = (m) => width(((innerWidth - m.clientX) / innerWidth) * 100);
-    const stop = (u) => { grip.removeEventListener("pointermove", move); grip.removeEventListener("pointerup", stop); grip.removeEventListener("pointercancel", stop); document.body.classList.remove("sb-drag"); width(((innerWidth - u.clientX) / innerWidth) * 100, true); };
-    grip.addEventListener("pointermove", move); grip.addEventListener("pointerup", stop); grip.addEventListener("pointercancel", stop);
-  });
-  grip.addEventListener("keydown", (e) => {
-    const now = Number(grip.getAttribute("aria-valuenow")) || 44, step = { ArrowLeft: 2, ArrowRight: -2, Home: MAX_W - now, End: MIN_W - now }[e.key];
-    if (step === undefined) return;
-    e.preventDefault(); width(now + step, true);
-  });
 
   /* ---------- 이벤트 ---------- */
   PR.on("study-data", () => { if (!built) build(); bar(); load(); marks(); tags(); });
@@ -330,6 +296,7 @@
     if (followOn() || now.mode === "find") center(true); else load();
   });
   PR.on("study-spots", (d) => { detail = d; marks(); if (followOn()) center(true); });
-  PR.studyBook = { show: (on) => show(on), isOpen: () => document.body.classList.contains("st-book-on"), hasImage: (src) => seen.has(src) };
-  show(true, true);
+  /* 열고 닫기는 shell.js 한 곳에서 한다 */
+  const isOpen = () => { const s = PR.studyShell.state(); return s.open && s.tab === "book"; };
+  PR.studyBook = { show: (on) => PR.studyShell.dock(on ? "book" : null), isOpen, hasImage: (src) => seen.has(src) };
 })(window.PR);

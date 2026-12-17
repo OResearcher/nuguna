@@ -1,23 +1,23 @@
 /* 문제집 모드의 가장자리: 모델 고르기(#stEngine), 문제 찾기(#stFind), 책 원본(#stBook).
    조작 도구는 무채색. 채운 버튼은 이 화면에서 "문제 찾기" 하나. 색은 뜻(a·b·c·t, 정답)에만 쓴다.
-   유리(.st-glass)는 모델 버튼과 그 팝오버, 책 위의 도구에만. */
+   유리(.st-glass)는 모델 팝오버와 책 위의 도구에만. */
 #stEngine, #stFind, #stBook { --sf-focus: 0 0 0 2px var(--st-focus); }
-:where(#stEngine, #stFind, #stBook, #stBookOpen) :where(button, input) { font: inherit; color: var(--st-ink); }
-:where(#stEngine, #stFind, #stBook, #stBookOpen) button { background: none; border: 0; padding: 0; cursor: pointer; }
-:where(#stEngine, #stFind, #stBook, #stBookOpen) :where(button, input, summary, [tabindex]):focus-visible { outline: 2px solid var(--st-focus); outline-offset: 2px; }
-:where(#stEngine, #stFind, #stBook, #stBookOpen) svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+:where(#stEngine, #stFind, #stBook) :where(button, input) { font: inherit; color: var(--st-ink); }
+:where(#stEngine, #stFind, #stBook) button { background: none; border: 0; padding: 0; cursor: pointer; }
+:where(#stEngine, #stFind, #stBook) :where(button, input, summary, [tabindex]):focus-visible { outline: 2px solid var(--st-focus); outline-offset: 2px; }
+:where(#stEngine, #stFind, #stBook) svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 :where(#stEngine, #stFind, #stBook) :disabled { opacity: .35; cursor: default; }
 
 /* ---------- 모델과 추론 강도 ---------- */
 #stEngine { position: relative; min-width: 0; }
-.se-btn { display: inline-flex; align-items: center; gap: 6px; height: 40px; max-width: min(240px, 100%); padding: 0 12px 0 16px; border-radius: 20px; font-size: .85rem; font-weight: 600; }
-.se-btn:hover:not(:disabled) { background: var(--st-glass-hover); }
+.se-btn { display: inline-flex; align-items: center; gap: 6px; height: 36px; max-width: min(220px, 100%); padding: 0 10px; border-radius: var(--st-r-ctl); font-size: .85rem; font-weight: 600; }
+.se-btn:hover:not(:disabled) { background: var(--st-soft); }
+#stEngine .se-ico { display: none; }
 .se-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .se-level { flex: none; white-space: nowrap; }
-@container st-main (max-width: 640px) { .se-level { display: none; } }
 .se-btn svg { width: 14px; height: 14px; stroke-width: 2.2; color: var(--st-ink2); }
 .se-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
-.se-pop { --st-glass: color-mix(in srgb, var(--st-paper) 88%, transparent); position: absolute; z-index: 30; right: 0; top: calc(100% + 8px); width: 340px; max-width: min(100cqw, calc(100vw - 24px)); max-height: calc(100vh - 140px); overflow: auto; overscroll-behavior: contain; padding: 8px; border-radius: 20px; }
+.se-pop { --st-glass: color-mix(in srgb, var(--st-paper) 94%, transparent); position: absolute; z-index: 30; right: 0; top: calc(100% + 8px); width: 340px; max-width: calc(100vw - 24px); max-height: calc(100vh - 140px); overflow: auto; overscroll-behavior: contain; padding: 8px; border-radius: 20px; }
 .se-group + .se-group { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--st-hair); }
 .se-title { padding: 6px 12px 4px; font-size: .84rem; font-weight: 700; }
 .se-hint { margin: -2px 12px 4px; font-size: .74rem; color: var(--st-ink2); }
@@ -41,9 +41,9 @@
 
 /* ---------- 책 원본 ---------- */
 #stBook { min-width: 0; }
-.sb { position: relative; height: 100%; margin: 12px 12px 12px 0; }
+.sb { position: absolute; inset: 4px 12px 12px 0; }
 body:not(.st-book-on) #stBook .sb { display: none; }
-.sb-stage { position: absolute; inset: 0; overflow: hidden; border-radius: 24px; background: var(--st-desk); box-shadow: var(--st-lift); }
+.sb-stage { position: absolute; inset: 0; overflow: hidden; border-radius: var(--st-r-panel); background: var(--st-desk); box-shadow: var(--st-lift); }
 .sb-view { position: absolute; inset: 0; overflow: auto; scrollbar-width: none; }
 .sb-view::-webkit-scrollbar { display: none; }
 .sb-pages { position: relative; display: flex; flex-direction: column; align-items: center; gap: 12px; width: max-content; min-width: 100%; padding: calc(var(--sb-top, 64px) + 8px) 12px 80px; }
@@ -65,13 +65,12 @@ body:not(.st-book-on) #stBook .sb { display: none; }
 [data-mode="find"] .sb-follow { display: none; }
 [data-mode="find"] .sb-marks { display: none; }
 .sb-stage::before { content: ""; position: absolute; z-index: 1; left: 0; right: 0; top: 0; height: calc(var(--sb-top, 64px) + 20px); pointer-events: none; -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); -webkit-mask: linear-gradient(#000 30%, transparent); mask: linear-gradient(#000 30%, transparent); }
-.sb-top { position: absolute; z-index: 2; top: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between; gap: 8px; pointer-events: none; }
-.sb-top > * { pointer-events: auto; }
-.sb-bar { display: flex; align-items: center; height: 44px; padding: 4px; border-radius: 22px; }
-.sb-tools { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; pointer-events: none; }
-.sb-tools > * { pointer-events: auto; }
+.sb-top { position: absolute; z-index: 2; top: 12px; left: 12px; right: 12px; display: flex; justify-content: center; pointer-events: none; }
+.sb-tools { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; min-width: 0; max-width: 100%; padding: 4px; border-radius: 22px; pointer-events: auto; }
+.sb-bar { display: flex; align-items: center; }
+.sb-bar + .sb-bar { margin-left: 4px; padding-left: 4px; box-shadow: -1px 0 0 var(--st-hair); }
 .sb-label { padding: 0 4px; font-size: .82rem; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.sb-bar :is(button, a) { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 36px; height: 36px; border-radius: 18px; font-size: .82rem; font-weight: 600; white-space: nowrap; }
+.sb-bar :is(button, a) { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 36px; height: 36px; border-radius: var(--st-r-ctl); font-size: .82rem; font-weight: 600; white-space: nowrap; }
 .sb-bar :is(button, a):hover:not(:disabled) { background: var(--st-soft-hover); }
 .sb-bar button:disabled { opacity: .35; cursor: default; }
 .sb-pdf { padding: 0 12px; color: inherit; text-decoration: none; }
@@ -84,13 +83,7 @@ body:not(.st-book-on) #stBook .sb { display: none; }
 .sb-follow[data-paused="true"] svg { opacity: 1; }
 .sb-narrow .sb-follow span { display: none; }
 .sb-narrow .sb-bar .sb-follow { padding: 0; }
-.sb-round { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 22px; }
-.sb-round:hover { background: var(--st-glass-hover); }
-.sb-grip { position: absolute; z-index: 4; left: -14px; top: 0; bottom: 0; width: 16px; cursor: col-resize; touch-action: none; }
-.sb-grip::after { content: ""; position: absolute; left: 6px; top: 50%; width: 4px; height: 56px; margin-top: -28px; border-radius: 2px; background: var(--st-rule); opacity: 0; transition: opacity .2s; }
-.sb-grip:is(:hover, :focus-visible)::after, body.sb-drag .sb-grip::after { opacity: 1; }
-body.sb-drag { cursor: col-resize; user-select: none; }
-body.sb-drag .sb-view { pointer-events: none; }
+body.st-drag .sb-view { pointer-events: none; }
 
 /* 책 위의 표시. 책 쪽은 테마와 상관없이 흰 종이라서, 짚는 선은 어두운 먹색과 색 토큰을 쓴다 */
 .sb-m { position: absolute; display: block; padding: 0; border: 0; border-radius: 5px; background: transparent; mix-blend-mode: multiply; transition: background-color .25s, box-shadow .25s; }
@@ -107,6 +100,4 @@ button.sb-m:hover { box-shadow: 0 0 0 2px rgba(var(--sb-ink), .4); }
 .sb-m:focus-visible { outline: 2px solid var(--st-focus); outline-offset: 2px; }
 @keyframes sb-land { from { box-shadow: 0 0 0 14px transparent; } }
 .sb-cover { position: absolute; border-radius: 4px; background: var(--st-paper); box-shadow: 0 0 0 1px var(--st-hair); }
-#stBookOpen { display: grid; place-items: center; }
-#stBookOpen[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { .sb-m, .sf-tb i { animation: none; transition: none; } .sf-tb i { width: 100%; } }

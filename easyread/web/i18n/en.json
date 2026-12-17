@@ -1,4 +1,6 @@
 {
+  "第 {page} 页 {no} 题 · {i} / {n}": "p. {page} #{no} · {i} / {n}",
+  "原本": "Source",
   "正文宽度": "Text width",
   "手动宽度": "Manual width",
   "标准宽度": "Standard",

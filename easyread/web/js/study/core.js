@@ -243,9 +243,14 @@
     document.getElementById("stFind").hidden = !find;
     document.getElementById("stLesson").hidden = find;
   });
-  PR.on("study-data", (d) => {
-    const t = document.getElementById("stTitle"), sub = document.getElementById("stSub");
+  /* 위 막대의 책 제목과 그 아래 한 줄: 문제 모드는 문제 수, 다른 모드는 지금 문제의 자리 */
+  function head() {
+    const d = S.data, t = document.getElementById("stTitle"), sub = document.getElementById("stSub");
+    if (!d) return;
+    const list = d.problems || [], i = S.now.mode === "find" ? -1 : list.findIndex((p) => p.id === S.now.problem);
     if (t) t.textContent = d.title || "";
-    if (sub) sub.textContent = PR.t("{n} 道题", { n: (d.problems || []).length });
-  });
+    if (sub) sub.textContent = i < 0 ? PR.t("{n} 道题", { n: list.length }) : PR.t("第 {page} 页 {no} 题 · {i} / {n}", { page: list[i].page, no: list[i].no, i: i + 1, n: list.length });
+  }
+  PR.on("study-data", head);
+  PR.on("study-now", head);
 })(window.PR);
