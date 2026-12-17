@@ -1,0 +1,105 @@
+/* 문제집 모드: 문제 찾기(#stFind)와 찾은 문제 목록. study-side.css 의 공통 바탕(#stFind 단추·초점)을 쓴다. */
+/* ---------- 문제 찾기 ---------- */
+#stFind { min-height: 0; overflow-y: auto; }
+.sf { max-width: 1080px; margin: 0 auto; padding: 18px 28px 56px; }
+.sf-title { margin: 0 0 4px; font-size: 1.25rem; font-weight: 700; }
+.sf-label { display: block; margin-bottom: 8px; font-size: .84rem; font-weight: 600; color: var(--st-ink2); }
+.sf-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.sf-input { height: 46px; width: min(100%, 360px); padding: 0 18px; border: 1px solid var(--st-rule); border-radius: 23px; background: var(--st-paper); font-size: 1rem; }
+.sf-input::placeholder { color: var(--st-ink2); opacity: 1; }
+.sf-go.st-btn { height: 44px; min-height: 44px; border-radius: 999px; white-space: nowrap; }
+.sf-msg { min-height: 1.5em; margin: 8px 4px 0; font-size: .84rem; color: var(--st-ink2); }
+.sf-msg.bad { color: var(--st-warn); }
+.sf-hint { max-width: 40rem; margin: 0 0 16px; font-size: .9rem; line-height: 1.55; color: var(--st-ink2); }
+.sf-chips { display: flex; flex: 1 1 240px; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 46px; }
+.sf-chip { display: inline-flex; align-items: center; gap: 2px; height: 36px; padding: 0 4px 0 14px; border-radius: 18px; background: var(--st-soft); font-size: .9rem; font-weight: 600; white-space: nowrap; }
+.sf-chip button { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 14px; }
+.sf-chip button:hover { background: var(--st-soft-hover); }
+.sf-chip svg { width: 12px; height: 12px; }
+.sf-none { font-size: .9rem; color: var(--st-ink2); }
+.sf-go.st-btn:disabled { opacity: .38; cursor: default; }
+.sf-openbook { margin-top: 10px; }
+
+.sf-strip { display: flex; gap: 10px; margin: 8px -28px 4px; padding: 6px 28px 14px; overflow-x: auto; scrollbar-width: thin; }
+.sf-t { position: relative; flex: none; width: 84px; }
+.sf-thumb { position: relative; display: block; width: 100%; border-radius: 10px; overflow: hidden; background: var(--st-paper); box-shadow: 0 0 0 1px var(--st-hair); }
+.sf-thumb img { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: cover; }
+.sf-t[data-s="idle"] img { opacity: .62; }
+.sf-thumb:hover { box-shadow: 0 0 0 2px var(--st-rule); }
+.sf-thumb[aria-current="true"] { box-shadow: 0 0 0 2.5px var(--st-ink); }
+.sf-tn, .sf-tc { position: absolute; display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; font-size: .72rem; font-weight: 650; }
+.sf-tn { left: 6px; bottom: 6px; background: var(--st-ink); color: var(--st-on-ink); }
+.sf-tc { right: 6px; bottom: 6px; background: var(--st-paper); color: var(--st-ink); box-shadow: 0 0 0 1px var(--st-rule); }
+.sf-tb { position: absolute; left: 0; right: 0; top: 0; height: 4px; background: var(--st-soft-hover); overflow: hidden; }
+.sf-tb i { display: block; width: 40%; height: 100%; background: var(--st-ink); animation: sf-run 1.2s var(--st-ease) infinite; }
+@keyframes sf-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+.sf-tx { position: absolute; right: 4px; top: 8px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 12px; background: var(--st-paper); box-shadow: 0 0 0 1px var(--st-rule); }
+.sf-tx svg { width: 12px; height: 12px; }
+.sf-tk { position: absolute; left: 6px; top: 6px; display: none; place-items: center; width: 22px; height: 22px; border-radius: 11px; background: var(--st-ink); color: var(--st-on-ink); }
+.sf-tk svg { width: 12px; height: 12px; stroke-width: 2.6; }
+.sf-t[data-picked] .sf-tk { display: grid; }
+.sf-t[data-picked] img { opacity: 1; }
+
+.sf-jobs { margin: 0; padding: 0; list-style: none; }
+.sf-job { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; padding: 4px 4px 8px; font-size: .84rem; color: var(--st-ink2); }
+.sf-jt { font-weight: 600; }
+.sf-js { flex: 1; min-width: 0; }
+.sf-job[data-state="queued"]::after, .sf-job[data-state="running"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 1px; background: linear-gradient(var(--st-ink), var(--st-ink)) 0 0 / 30% 100% no-repeat var(--st-hair); }
+.sf-job[data-state="running"]::after { animation: sf-bar 1.4s var(--st-ease) infinite alternate; }
+@keyframes sf-bar { to { background-position: 100% 0; } }
+@media (prefers-reduced-motion: reduce) { .sf-job::after { animation: none !important; } }
+.sf-job[data-state="error"] { padding: 8px 12px; border-radius: 10px; background: var(--st-warn-bg); color: var(--st-warn); }
+.sf-je { flex-basis: 100%; font-size: .8rem; }
+.sf-btn { height: 32px; padding: 0 14px; border-radius: 16px; background: var(--st-soft); font-size: .82rem; font-weight: 600; white-space: nowrap; }
+.sf-btn:hover { background: var(--st-soft-hover); }
+.sf-fold { margin-top: 6px; font-size: .82rem; color: var(--st-ink2); }
+.sf-fold summary { cursor: pointer; padding: 4px 2px; }
+.sf-fold .sf-jobs { opacity: .8; }
+
+.sf-empty { max-width: 520px; margin: 56px auto 0; text-align: center; }
+.sf-empty b { display: block; font-size: 1.15rem; font-weight: 650; }
+.sf-empty p { margin: 8px 0 14px; color: var(--st-ink2); }
+.sf-empty ol { display: inline-block; margin: 0; padding: 0; text-align: left; list-style-position: inside; color: var(--st-ink2); font-size: .9rem; line-height: 1.8; }
+
+.sf-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 22px; }
+.sf-head h2 { margin: 0 4px; font-size: 1.05rem; font-weight: 700; }
+.sf-seg { display: inline-flex; padding: 3px; border-radius: 18px; background: var(--st-soft); }
+.sf-seg button { height: 30px; padding: 0 14px; border-radius: 15px; font-size: .82rem; color: var(--st-ink2); }
+.sf-seg button[aria-pressed="true"] { background: var(--st-paper); color: var(--st-ink); font-weight: 650; box-shadow: 0 0 0 .5px var(--st-rule); }
+.sf-topic { margin: 18px 4px 6px; font-size: .8rem; font-weight: 650; color: var(--st-ink2); }
+.sf-prob { position: relative; display: flex; flex-wrap: wrap; align-items: stretch; border-bottom: 1px solid var(--st-hair); }
+.sf-main { flex: 1 1 0; min-width: 0; min-height: 48px; display: grid; grid-template-columns: 7rem minmax(0, 1fr) auto auto auto 1.6rem; align-items: center; gap: 12px; padding: 8px 8px 8px 4px; border-radius: 10px; text-align: start; }
+.sf-main:hover { background: var(--st-soft); }
+/* 왼쪽 "7쪽 01번": 쪽은 책으로 가는 단추라 문제 단추 위에 따로 얹는다 */
+.sf-no { padding-inline-start: 3.4rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sf-no b { font-size: .84rem; font-weight: 600; color: var(--st-ink2); }
+.sf-page { position: absolute; inset-inline-start: 4px; top: 6px; width: 3.2rem; height: 36px; border-radius: 6px; font-size: .84rem; font-variant-numeric: tabular-nums; text-align: end; color: var(--st-ink2); white-space: nowrap; }
+.sf-page:hover { color: var(--st-ink); text-decoration: underline; text-underline-offset: 3px; }
+.sf-flash { animation: sf-flash 1.2s var(--st-ease); }
+@keyframes sf-flash { 0%, 60% { box-shadow: 0 0 0 2px var(--st-ink); } 100% { box-shadow: 0 0 0 2px transparent; } }
+@media (prefers-reduced-motion: reduce) { .sf-flash { animation: none; box-shadow: 0 0 0 2px var(--st-ink); } }
+.sf-q { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9rem; }
+.sf-kind { font-size: .76rem; color: var(--st-ink2); }
+.sf-ans { max-width: min(13rem, 28cqw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .84rem; }
+.sf-ans i { font-style: normal; font-weight: 700; color: var(--st-t); }
+.sf-ans.none { color: var(--st-warn); font-weight: 600; }
+.sf-les { font-size: .76rem; color: var(--st-ink2); white-space: nowrap; }
+.sf-les[data-s="has"] { color: var(--st-ink); font-weight: 600; }
+.sf-mark { font-size: .95rem; font-weight: 700; text-align: center; }
+.sf-more { flex: none; width: 40px; border-radius: 10px; color: var(--st-ink2); font-size: 1.1rem; }
+.sf-more:hover { background: var(--st-soft); }
+.sf-menu { position: absolute; z-index: 6; right: 8px; top: calc(100% - 4px); min-width: 180px; padding: 6px; border-radius: 14px; background: var(--st-paper); box-shadow: var(--st-lift); }
+.sf-menu button { display: block; width: 100%; padding: 9px 12px; border-radius: 10px; text-align: left; font-size: .86rem; }
+.sf-menu button:hover:not(:disabled) { background: var(--st-soft); }
+.sf-menu button:disabled { opacity: .38; cursor: default; }
+.sf-edit { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 8px 14px 12px; border-top: 1px solid var(--st-hair); }
+.sf-edit label { flex-basis: 100%; font-size: .8rem; color: var(--st-ink2); }
+.sf-edit .sf-input { height: 38px; width: min(100%, 320px); font-size: .9rem; }
+/* 내 질문 기록: 여기서는 배치만（행 모양은 study-ask.css） */
+#stFind .sa-hist { margin-top: 32px; }
+@container st-main (max-width: 700px) {
+  .sf { padding: 16px 16px 40px; }
+  .sf-strip { margin: 8px -16px 4px; padding: 6px 16px 14px; }
+  .sf-kind, .sf-les { display: none; }
+  .sf-main { grid-template-columns: 6.4rem minmax(0, 1fr) auto 1.6rem; gap: 8px; }
+}

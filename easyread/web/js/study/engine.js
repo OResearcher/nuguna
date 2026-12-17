@@ -92,8 +92,8 @@
       const scan = textOf(picked("scan"));
       title = scan === label ? label : PR.t("找题：{scan} / 讲解：{lesson}", { scan, lesson: label });
     }
-    root.innerHTML = '<button type="button" class="se-btn st-glass" aria-haspopup="true" aria-expanded="' + open + '"' + (open ? ' aria-controls="sePop"' : "") + ' title="' + esc(title) + '"' + (m ? "" : " disabled") + ">" +
-      '<span class="se-label">' + esc(m ? m.label : label) + "</span>" + (m && label !== m.label ? '<span class="se-level">' + esc(label.slice(m.label.length).trim()) + "</span>" : "") + PR.icon("chevron", "sm") + "</button>" + (open && m ? popHtml() : "");
+    root.innerHTML = '<button type="button" class="se-btn" aria-haspopup="true" aria-expanded="' + open + '"' + (open ? ' aria-controls="sePop"' : "") + ' title="' + esc(title) + '"' + (m ? "" : " disabled") + ">" + PR.icon("sparkle", "se-ico") +
+      '<span class="se-label">' + esc(m ? m.label.replace(/^Claude /, "") : label) + "</span>" + (m && label !== m.label ? '<span class="se-level">' + esc(label.slice(m.label.length).trim()) + "</span>" : "") + PR.icon("chevron", "sm") + "</button>" + (open && m ? popHtml() : "");
     const next = root.querySelector(".se-pop");
     if (next) next.scrollTop = scrolled;
     if (at) {

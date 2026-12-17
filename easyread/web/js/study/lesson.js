@@ -6,11 +6,11 @@
   const S = () => PR.study, F = () => PR.studyFigures;
   const esc = (s) => PR.esc(s), t = (s, v) => PR.t(s, v);
   const CIRC = "①②③④⑤⑥⑦⑧⑨⑩";
-  const ICON = { back: '<path d="M15 5l-7 7 7 7"/>', next: '<path d="M9 5l7 7-7 7"/>' };
+  const ICON = { back: '<path d="M15 5l-7 7 7 7"/>', next: '<path d="M9 5l7 7-7 7"/>', down: '<path d="M6 9l6 6 6-6"/>' };
   const svg = (p) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + p + "</svg>";
   const $ = (sel) => document.querySelector("#stLesson " + sel);
   let cur = blank(""), seq = 0, lastMode = "";
-  function blank(id) { return { id, state: "idle", lesson: null, concept: null, scenes: [], idx: 0, rev: 0, max: 0, back: false, shown: "", figEl: null }; }
+  function blank(id) { return { id, state: "idle", lesson: null, concept: null, scenes: [], idx: 0, rev: 0, max: 0, back: false, shown: "", figEl: null, menu: false }; }
 
   /* ---------- 장면 목록 ---------- */
   function expand(lesson, concept, folded) {
@@ -34,28 +34,44 @@
   function neighbor(d) { const l = order(), i = l.findIndex((p) => p.id === cur.id); return l[i + d] || null; }
   const conceptCount = () => { const p = S().problem(cur.id), topic = (p && p.topic) || ""; return topic ? ((S().data && S().data.problems) || []).filter((x) => x.topic === topic).length : 0; };
 
-  /* ---------- 길 ---------- */
-  function routeHtml() {
+  /* ---------- 길: 지금 단계와 정답 한 줄, 장면마다 한 칸, 단계 목록 팝오버 ---------- */
+  function stepGroups() {
     const groups = [];
     cur.scenes.forEach((sc, i) => {
       let g = groups[groups.length - 1];
       if (!g || g.at !== sc.at) groups.push((g = { at: sc.at, dots: [], concept: false }));
       g.dots.push(i); g.concept = g.concept || !!sc.fromConcept;
     });
-    const stops = groups.map((g) => {
-      const on = g.dots.includes(cur.idx);
+    return groups;
+  }
+  function routeHtml() {
+    const groups = stepGroups(), now = cur.scenes[cur.idx];
+    const track = groups.map((g) => '<span class="st-track-g" style="--n:' + g.dots.length + '">' + g.dots.map((i) =>
+      '<button type="button" data-st-go="' + esc(cur.scenes[i].id) + '" class="' + (i < cur.idx ? "past" : "") + '"' + (i === cur.idx ? ' aria-current="step"' : "") +
+      ' aria-label="' + esc(cur.scenes[i].title) + '" title="' + esc(cur.scenes[i].title) + '"></button>').join("") + "</span>").join("");
+    const rows = groups.map((g) => {
       const fold = g.concept && cur.concept ? '<button type="button" class="st-txt" data-st-fold aria-expanded="' + !folded(cur.concept) + '">' +
         esc(folded(cur.concept) ? t("展开为 {n} 张", { n: (cur.concept.scenes || []).length }) : t("收起为 1 张")) + "</button>" : "";
-      const dots = g.dots.map((i) => '<button type="button" data-st-go="' + esc(cur.scenes[i].id) + '" class="' + (i < cur.idx ? "past" : "") + '"' + (i === cur.idx ? ' aria-current="step"' : "") +
-        ' aria-label="' + esc(cur.scenes[i].title) + '" title="' + esc(cur.scenes[i].title) + '"></button>').join("");
-      return '<div class="st-stop' + (on ? " on" : "") + '" style="--n:' + g.dots.length + '"><span><em>' + esc(stepName(g.at)) + "</em>" + fold + '</span><div class="st-dots">' + dots + "</div></div>";
+      return '<div class="st-steps-row"><button type="button" class="st-steps-go" data-st-jump="' + esc(cur.scenes[g.dots[0]].id) + '"' + (g.dots.includes(cur.idx) ? ' aria-current="step"' : "") +
+        "><b>" + esc(stepName(g.at)) + "</b><span>" + g.dots.length + "</span></button>" + fold + "</div>";
     }).join("");
-    return stops + '<span class="st-goal" aria-label="' + esc(t("正确答案")) + '">' + S().rich(goalText(cur.lesson.goal)) + "</span>";
+    const goal = goalText(cur.lesson.goal);
+    return '<div class="st-route-top"><button type="button" class="st-step-name" data-st-steps aria-haspopup="true" aria-expanded="' + cur.menu + '"><span>' + esc(stepName(now.at)) + "</span>" + svg(ICON.down) + "</button>" +
+      '<span class="st-route-n">' + (cur.idx + 1) + " / " + cur.scenes.length + "</span>" +
+      '<span class="st-route-end"><span class="st-goal-label">' + esc(t("正确答案")) + '</span><span class="st-goal">' + S().rich(goal) + "</span></span></div>" +
+      '<div class="st-track">' + track + "</div>" +
+      '<div class="st-steps st-glass"' + (cur.menu ? "" : " hidden") + ">" + rows + "</div>";
+  }
+  const paintRoute = () => { $(".st-route").innerHTML = routeHtml(); };
+  /* 닫으면 초점은 단계 이름 단추로. 바깥의 다른 조작을 누른 때에는 빼앗지 않는다 */
+  function closeMenu(focus) {
+    if (!cur.menu) return;
+    cur.menu = false; paintRoute();
+    if (focus) refocus(".st-step-name");
   }
 
   /* ---------- 장면 ---------- */
-  /* 첫 장면 위에는 늘 답. AI 가 따로 푼 답이 다르면 확인 띠 */
-  const answerHtml = (sc) => (sc.at === "intro" ? '<div class="st-answer"><span class="st-lead-label">' + esc(t("答案")) + '</span><span class="st-goal">' + S().rich(goalText(cur.lesson.goal)) + "</span></div>" : "");
+  /* 정답은 진행 머리에 늘 있다. AI 가 따로 푼 답이 다르면 첫 장면에 확인 띠 */
   function bandHtml(sc) {
     const ck = cur.lesson.check || {};
     if (sc.at !== "intro" || ck.same !== false) return "";
@@ -66,22 +82,24 @@
     const chips = terms.map((x, i) => '<button type="button" class="st-chip' + (x.key ? " st-c" + x.key : "") + '" data-st-term="' + i + '" aria-expanded="false">' +
       (x.sym && x.sym.length <= 4 && !/[\uac00-\ud7a3]/.test(x.sym) ? "<i>" + S().tex(x.sym, false) + "</i>" : "") + "<b>" + esc(x.name) + "</b></button>").join("");
     const concept = sc.fromConcept && cur.concept
-      ? '<p class="st-concept"><span class="st-link">' + esc(cur.concept.name) + "</span>" + (conceptCount() > 1 ? "<span>" + esc(t("用到这个概念的题 {n} 道", { n: conceptCount() })) + "</span>" : "") + "</p>" : "";
-    const lead = answerHtml(sc) + concept;
-    return (lead || chips ? '<div class="st-meta"><div class="st-lead">' + lead + "</div>" + (chips ? '<div class="st-terms">' + chips + "</div>" : "") + "</div>" : "") + bandHtml(sc) + (chips ? '<p class="st-term-note" hidden></p>' : "") +
-      '<h1 class="st-title" aria-live="polite">' + esc(sc.title) + '</h1><div class="st-fig"></div><div class="st-strip"><div class="st-eq">' + (sc.eq ? S().tex(sc.eq, true) : "") + "</div></div>";
+      ? '<p class="st-eyebrow"><span>' + esc(t("公共概念")) + " · " + esc(cur.concept.name) + "</span>" + (conceptCount() > 1 ? "<span>" + esc(t("用到这个概念的题 {n} 道", { n: conceptCount() })) + "</span>" : "") + "</p>" : "";
+    /* lines 그림이 이미 식 목록이라 식 띠를 또 그리지 않는다 */
+    const eq = sc.eq && !(sc.fig && sc.fig.kind === "lines") ? '<div class="st-strip"><div class="st-eq">' + S().tex(sc.eq, true) + "</div></div>" : "";
+    return bandHtml(sc) + concept + '<h1 class="st-title" aria-live="polite">' + esc(sc.title) + "</h1>" +
+      (chips ? '<div class="st-terms">' + chips + '</div><p class="st-term-note" hidden></p>' : "") +
+      '<div class="st-fig"></div>' + eq + '<div class="st-body">' + S().paras(sc.body) + "</div>";
   }
   /* 검은 단추 글: 마지막 장면에서는 다음 문제로, 남은 문제가 없으면 꺼내기로 */
   const mainText = (last, hasNext) => (last ? (hasNext ? t("下一题") : t("去回想")) : t("下一步"));
-  const askBtn = (id) => (PR.studyAsk ? PR.studyAsk.button(id) : "");
-  function sayHtml(sc) {
-    const last = cur.idx >= cur.scenes.length - 1 && cur.rev >= cur.max, nextP = neighbor(1);
-    const main = mainText(last, !!nextP);
-    return '<div class="st-words"><div class="st-body">' + S().paras(sc.body) + '</div></div>' +
-      '<div class="st-foot"><div class="st-ask">' + askBtn(cur.id) + "</div>" +
-      '<div class="st-go"><span class="st-pn"><button type="button" class="st-quiet" data-st-prob="-1"' + (neighbor(-1) ? "" : " disabled") + ">‹ " + esc(t("上一题")) + '</button><button type="button" class="st-quiet" data-st-prob="1"' + (nextP ? "" : " disabled") + ">" + esc(t("下一题")) + " ›</button></span>" +
-      '<button type="button" class="st-round st-glass" data-st-step="-1" aria-label="' + esc(t("上一步")) + '" title="' + esc(t("上一步")) + '"' +
-      (cur.idx === 0 && cur.rev === 0 ? " disabled" : "") + ">" + svg(ICON.back) + '</button><button type="button" class="st-btn" data-st-step="1">' + esc(main) + svg(ICON.next) + "</button></div></div>";
+  function sayHtml() {
+    const last = cur.idx >= cur.scenes.length - 1 && cur.rev >= cur.max, prevP = neighbor(-1), nextP = neighbor(1);
+    const list = order(), at = list.findIndex((p) => p.id === cur.id), p = S().problem(cur.id);
+    const where = p && at >= 0 ? t("第 {page} 页 {no} 题", { page: p.page, no: p.no }) + " · " + (at + 1) + " / " + list.length : "";
+    const prob = (d, ok, name, icon) => '<button type="button" class="st-icon" data-st-prob="' + d + '" aria-label="' + esc(name) + '" title="' + esc(name) + '"' + (ok ? "" : " disabled") + ">" + svg(icon) + "</button>";
+    return '<div class="st-foot"><div class="st-pn" role="group" aria-label="' + esc(t("题目切换")) + '">' + prob(-1, prevP, t("上一题"), ICON.back) +
+      '<span class="st-pn-at">' + esc(where) + "</span>" + prob(1, nextP, t("下一题"), ICON.next) + "</div>" +
+      '<div class="st-go"><button type="button" class="st-round st-glass" data-st-step="-1" aria-label="' + esc(t("上一步")) + '" title="' + esc(t("上一步")) + '"' +
+      (cur.idx === 0 && cur.rev === 0 ? " disabled" : "") + ">" + svg(ICON.back) + '</button><button type="button" class="st-btn" data-st-step="1">' + esc(mainText(last, !!nextP)) + svg(ICON.next) + "</button></div></div>";
   }
   function paintFig() {
     const sc = cur.scenes[cur.idx], box = $(".st-fig");
@@ -104,8 +122,9 @@
       cur.rev = cur.back ? 1e9 : 0; cur.shown = sc.id; $(".st-scene").innerHTML = sceneHtml(sc); paintFig();
       cur.rev = Math.min(cur.rev, cur.max); cur.back = false;
       if (cur.figEl) F().reveal(cur.figEl, cur.rev);
+      $(".st-scene").scrollTop = 0;
     }
-    $(".st-route").innerHTML = routeHtml(); $(".st-say").innerHTML = sayHtml(sc);
+    paintRoute(); $(".st-say").innerHTML = sayHtml();
     const sp = { problem: cur.id, keys: sc.spots || [], cover: false, terms: termsOf(sc), spots: cur.lesson.spots || [] };
     S().spots(sp);
     const seen = ((S().data.state || {}).seen || {})[cur.id] || 0;
@@ -142,7 +161,7 @@
   /* ---------- 이동 ---------- */
   function advance() {
     if (cur.state !== "ready") return;
-    if (cur.rev < cur.max) { cur.rev++; F().reveal(cur.figEl, cur.rev); return refreshSay(); }
+    if (cur.rev < cur.max) { cur.rev++; F().reveal(cur.figEl, cur.rev); refreshSay(); return showNew(); }
     if (cur.idx < cur.scenes.length - 1) return S().go({ scene: cur.scenes[cur.idx + 1].id });
     const n = neighbor(1);
     n ? S().go({ problem: n.id }) : S().go({ mode: "recall" });
@@ -152,13 +171,24 @@
     if (cur.rev > 0) { cur.rev--; F().reveal(cur.figEl, cur.rev); return refreshSay(); }
     if (cur.idx > 0) { cur.back = true; S().go({ scene: cur.scenes[cur.idx - 1].id }); }
   }
-  function refreshSay() { const on = document.activeElement && document.activeElement.dataset.stStep; $(".st-say").innerHTML = sayHtml(cur.scenes[cur.idx]); if (on) refocus('[data-st-step="' + on + '"]'); }
+  /* 한 단계 더 펼친 조각이 화면 밖이면 보이게 */
+  function showNew() {
+    const el = cur.figEl && cur.figEl.querySelector && cur.figEl.querySelector(".st-new");
+    const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
+  }
+  function refreshSay() { const on = document.activeElement && document.activeElement.dataset.stStep; $(".st-say").innerHTML = sayHtml(); if (on) refocus('[data-st-step="' + on + '"]'); }
   const refocus = (sel) => { const b = $(sel + ":not(:disabled)") || $(".st-go .st-btn"); if (b) b.focus(); };
 
   function onClick(e) {
     const b = e.target.closest("button"); if (!b || !b.closest("#stLesson") || S().now.mode !== "learn") return;
     const d = b.dataset;
-    if (d.stGo) { S().go({ scene: d.stGo }); return refocus('.st-route [aria-current]'); }
+    if (d.stGo) { S().go({ scene: d.stGo }); return refocus('.st-track [aria-current]'); }
+    if ("stSteps" in d) {
+      cur.menu = !cur.menu; paintRoute();
+      return refocus(cur.menu ? ".st-steps-go[aria-current]" : ".st-step-name");
+    }
+    if (d.stJump) { closeMenu(false); S().go({ scene: d.stJump }); return refocus(".st-step-name"); }
     if (d.stStep) return d.stStep === "1" ? advance() : retreat();
     if (d.stScene) {
       const id = cur.scenes.some((s) => s.id === d.stScene) ? d.stScene : d.stScene === "concept" ? (cur.scenes.find((s) => s.fromConcept) || {}).id : "";
@@ -170,12 +200,22 @@
       const x = termsOf(cur.scenes[cur.idx])[+d.stTerm], note = $(".st-term-note"), open = b.getAttribute("aria-expanded") !== "true";
       document.querySelectorAll("#stLesson .st-chip").forEach((c) => c.setAttribute("aria-expanded", "false"));
       b.setAttribute("aria-expanded", String(open)); note.hidden = !open; note.innerHTML = open ? "<b>" + esc(x.name) + "</b> " + S().rich(x.note || "") : "";
-    } else if ("saOpen" in d) { const sc = cur.scenes[cur.idx] || {}; PR.studyAsk.open({ problem: cur.id, scene: sc.id, sceneTitle: sc.title, from: b }); }
-    else if ("stMake" in d) { S().run("lesson", { problems: [cur.id] }).then(() => paintEmpty()).catch((err) => paintEmpty(err.message)); }
+    } else if ("stMake" in d) { S().run("lesson", { problems: [cur.id] }).then(() => paintEmpty()).catch((err) => paintEmpty(err.message)); }
     else if (d.stCancel) S().cancel(d.stCancel).then(paintEmpty);
   }
   function onKey(e) {
     if (S().now.mode !== "learn" || e.altKey || e.ctrlKey || e.metaKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || "")) return;
+    /* 단계 목록이 열려 있으면 ←/→ 가 장면을 넘기지 않는다 */
+    if (cur.menu) {
+      if (e.key === "Escape") { e.preventDefault(); closeMenu(true); }
+      else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+        e.preventDefault();
+        const rows = Array.from(document.querySelectorAll("#stLesson .st-steps-go")), i = rows.indexOf(document.activeElement);
+        const to = rows[(i + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length];
+        if (to) to.focus();
+      }
+      return;
+    }
     if (e.key === "ArrowRight") advance(); else if (e.key === "ArrowLeft") retreat();
   }
 
@@ -183,7 +223,7 @@
   function onNow(now) {
     const entering = lastMode !== "learn" && now.mode === "learn";
     lastMode = now.mode;
-    if (now.mode !== "learn") return;
+    if (now.mode !== "learn") { cur.menu = false; return; }
     if (entering) { cur.shown = ""; if (cur.state === "empty") paintEmpty(); }
     const list = order();
     if (!now.problem || !S().problem(now.problem)) {
@@ -216,7 +256,10 @@
   PR.studyLesson = api;
   PR.on("study-now", onNow); PR.on("study-data", onData); PR.on("study-jobs", onJobs); PR.on("study-pick", onPick);
   if (typeof document !== "undefined" && document.addEventListener) {
-    document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("[data-st-find]")) S().go({ mode: "find" }); else onClick(e); });
+    document.addEventListener("click", (e) => {
+      if (cur.menu && e.target.closest && !e.target.closest(".st-steps, .st-step-name")) closeMenu(!e.target.closest("button, a, input, textarea, select"));
+      if (e.target.closest && e.target.closest("[data-st-find]")) S().go({ mode: "find" }); else onClick(e);
+    });
     document.addEventListener("keydown", onKey);
   }
 })(window.PR);
