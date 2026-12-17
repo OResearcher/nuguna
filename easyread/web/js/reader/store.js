@@ -14,7 +14,9 @@
   let flushing = false, retryMs = 1500, retryT = null, flushT = null;
   let flushPromise = null;
   const client = PR.uid("c");
-  PR.pid = decodeURIComponent((location.pathname.match(/\/read\/([^/]+)/) || [])[1] || "");
+  PR.pid = decodeURIComponent((location.pathname.match(/\/(?:read|study)\/([^/]+)/) || [])[1] || "");
+  /* 같은 화면의 두 모드: 논문 읽기（/read/…）와 문제집（/study/…, body.ng-study） */
+  PR.mode = /^\/study\//.test(location.pathname) ? "study" : "paper";
   const base = () => "/api/p/" + PR.pid;
 
   PR.store = { get mode() { return mode; }, get pending() { return outbox.length; } };

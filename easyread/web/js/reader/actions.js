@@ -295,6 +295,8 @@
 
   /* opts：noBack 不记返回点；instant 不要动画；noFlash 不闪 */
   PR.jumpTo = function (domId, opts) {
+    // 문제집에는 논문 본문이 없다. 노트·인용이 가리키는 단락은 읽기 화면에서 연다
+    if (PR.mode === "study") { location.href = "/read/" + encodeURIComponent(PR.pid) + "#" + domId; return; }
     if (!document.getElementById(domId)) PR.finishPaperChunks?.();
     const el = (domId.startsWith("b-") && PR.webBlockHost?.(domId.slice(2))) || document.getElementById(domId);
     if (!el) return;

@@ -73,16 +73,16 @@ body.ng-reader { background: var(--ng-canvas); }
 .ng-original-badge { display: none; color: var(--ng-accent); }
 body.en-only:not(.web-inline) .ng-original-badge { display: inline; }
 body.en-only:not(.web-inline) .ng-mode-caption { display: none; }
-#bar .view-seg, #bar #webLayoutToggle {
+#bar .view-seg, #bar .st-modes, #bar .ng-mode-switch, #bar #webLayoutToggle {
   align-items: center; border-radius: 10px; padding: 2px;
   background: color-mix(in srgb, var(--ng-drawer) 68%, var(--ng-panel)); border: 1px solid var(--ng-glass-rim);
 }
-#bar .view-seg button, #bar #webLayoutToggle button {
+#bar .view-seg button, #bar .st-modes button, #bar .ng-mode-switch a, #bar #webLayoutToggle button {
   height: 31px; border-radius: 7px; padding-inline: 11px;
   color: var(--ng-muted); font: 630 .80rem/1 var(--ui);
 }
-#bar :is(.view-seg, #webLayoutToggle) button:not(.on):hover { background: var(--ng-accent-soft); color: var(--ng-text); }
-#bar .view-seg button.on, #bar #webLayoutToggle button.on {
+#bar :is(.view-seg, .st-modes, #webLayoutToggle) button:not(.on):hover, #bar .ng-mode-switch a:not([aria-current]):hover { background: var(--ng-accent-soft); color: var(--ng-text); }
+#bar .view-seg button.on, #bar .st-modes button.on, #bar .ng-mode-switch a[aria-current="page"], #bar #webLayoutToggle button.on {
   color: var(--ng-accent); background: var(--ng-panel); box-shadow: inset 0 1px var(--ng-glass-light), 0 1px 3px #1d26301a;
 }
 #bar .view-seg [data-view="both"] { padding-inline-end: 7px; border-radius: 7px 0 0 7px; }
@@ -237,7 +237,7 @@ body.en-only:not(.web-inline) .ng-mode-caption { display: none; }
   .ng-reading-band { gap: 4px; }
   .ng-workspace-modes { gap: 0; }
   .ng-mode-caption { display: none; }
-  #bar .view-seg button { height: 38px; padding-inline: 11px; }
+  #bar :is(.view-seg, .st-modes) button { height: 38px; padding-inline: 11px; }
   #bar .view-seg .order-caret { width: 28px; }
   #settings.menu .view-row-narrow { display: none !important; }
   :root:has(body.web-article:not(.mobile-read)) { --bar-h: 138px; }
@@ -262,11 +262,11 @@ body.en-only:not(.web-inline) .ng-mode-caption { display: none; }
   #bar .ng-reader-utilities .save-state { padding: 0 2px; }
   #bar .ng-reading-band { padding-inline: 6px; }
   #bar .ng-reader-utilities .demo-pill { padding-inline: 3px; font-size: 10px; }
-  #bar .view-seg button { font-size: 12px; padding-inline: 8px; }
+  #bar :is(.view-seg, .st-modes) button, #bar .ng-mode-switch a { font-size: 12px; padding-inline: 8px; }
   #bar .view-seg .order-caret { width: 26px; }
 }
 @media (max-width: 359px) {
-  #bar .view-seg button { padding-inline: 5px; }
+  #bar :is(.view-seg, .st-modes) button, #bar .ng-mode-switch a { padding-inline: 5px; }
   #bar .ng-reading-band { gap: 1px; padding-inline: 2px; }
   #bar .ng-doc-nav .citation-return { max-width: 42px; }
 }
@@ -277,7 +277,7 @@ body.en-only:not(.web-inline) .ng-mode-caption { display: none; }
   }
 }
 @media (forced-colors: active) {
-  #bar .view-seg button.on, #bar .btn[aria-expanded="true"], #drawer .drawer-tabs button.on,
+  #bar .view-seg button.on, #bar .st-modes button.on, #bar .ng-mode-switch a[aria-current="page"], #bar .btn[aria-expanded="true"], #drawer .drawer-tabs button.on,
   #readerDock .dock-tab-item.active { outline: 2px solid Highlight; outline-offset: -2px; }
   #bar .ng-reading-settings, #bar .ng-reading-band > .btn { border-color: ButtonText; }
   #paper::before { box-shadow: none; }

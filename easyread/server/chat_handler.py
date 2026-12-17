@@ -9,6 +9,7 @@ from ..app import config
 from ..app.i18n import tr
 from ..app.log import log
 from ..engines import engines, usage
+from ..study import generate as study_generate
 
 def handle(self, ws, body: dict):
     """流式回答：一行一个 JSON，{"t": 片段} … 最后 {"done": true, "id": …} 或 {"error": …}。"""
@@ -40,6 +41,9 @@ def handle(self, ws, body: dict):
     user["documents"] = documents.extract(body.get("documents"))
     if template:
         user["answer_style_name"] = template["name"]
+    study, study_prompt = study_generate.chat_context(ws, body.get("study"))  # 문제집에서 보던 문제
+    if study:
+        user.update(study=study, study_label=str(body.get("study_label") or "")[:200])
     past = (thread or {}).get("messages", [])
     convo = [{"role": x["role"], "content": x["content"]} for x in past] + [{"role": "user", "content": text}]
     scope = body.get("library_scope")
@@ -90,7 +94,7 @@ def handle(self, ws, body: dict):
             prompt_text = chat.prompt(ws, convo, user["anchor"], user["quote"], ecfg["engine"], refs,
                                       answer_style=style, context_scope=body.get("context_scope", "paper"), evidence=evidence,
                                       custom_prompt=template["prompt"] if template else "")
-            prompt_text += documents.context((past + [user])[-chat.HISTORY:])
+            prompt_text += documents.context((past + [user])[-chat.HISTORY:]) + study_prompt
             if scope is not None and not sources and not (refs or attachments or user["documents"]):
                 pieces.append(tr("没有找到相关段落"))
                 send({"t": pieces[-1]})

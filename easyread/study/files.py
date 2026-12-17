@@ -171,13 +171,6 @@ def answers(ws) -> dict[str, dict]:
     return (store.read_json(folder(ws) / "answers.json") or {}).get("answers") or {}
 
 
-def save_answer(ws, why_id: str, text: str, by: dict) -> None:
-    with store.dir_lock(folder(ws)):
-        data = store.read_json(folder(ws) / "answers.json") or {"schema": SCHEMA, "answers": {}}
-        data.setdefault("answers", {})[why_id] = {"text": text, "by": by, "at": store.now_iso()}
-        store.write_json_atomic(folder(ws) / "answers.json", data)
-
-
 # ---------- GET study ----------
 
 def overview(ws, jobs: list[dict]) -> dict:

@@ -176,10 +176,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._redirect("/")
         if path == "/web/tabs.html":
             return self._page(WEB / "tabs.html")
-        if path.startswith("/read/"):
+        if path.startswith(("/read/", "/study/")):  # 문제집도 논문 읽기와 같은 화면（reader.html）의 한 모드다
             return self._page(WEB / "reader.html")
-        if path.startswith("/study/"):
-            return self._page(WEB / "study.html")
         if path == "/open":  # 外部工具打开指定论文/段落；桌面版的 nuguna://open 也转到这里
             return self._redirect(open_link.target(lib, parse_qs(url.query)))
         if path == "/api/version":

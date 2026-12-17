@@ -1,0 +1,32 @@
+/* 문제집 모드에서 논문 모드의 PDF 창（#pageview）위에 얹는 것: 짚은 곳, 꺼내기 덮개, 문제 찾기의 쪽 번호와 고르기. 담당: W2.
+   책 쪽은 테마와 상관없이 흰 종이라서, 짚는 선은 어두운 먹색과 색 토큰을 쓴다. */
+.pv-marks { position: absolute; inset: 0; pointer-events: none; --pv-ink: 29, 29, 31; }
+.pv-m { position: absolute; z-index: 2; display: block; padding: 0; border: 0; border-radius: 5px; background: transparent; mix-blend-mode: multiply; transition: background-color .25s, box-shadow .25s; }
+button.pv-m { pointer-events: auto; cursor: pointer; }
+.pv-m.stem { background: rgba(var(--pv-ink), .05); box-shadow: 0 0 0 1px rgba(var(--pv-ink), .18); }
+.pv-m.stem.on { box-shadow: 0 0 0 2.5px rgba(var(--pv-ink), .7); }
+.pv-m.k-a { background: var(--st-a-mark); --m: var(--st-a-line); }
+.pv-m.k-b { background: var(--st-b-mark); --m: var(--st-b-line); }
+.pv-m.k-c { background: var(--st-c-mark); --m: var(--st-c-line); }
+.pv-m.k-t, .pv-m.ans { background: var(--st-t-mark); --m: var(--st-t-line); }
+.pv-m.k-x { background: rgba(var(--pv-ink), .08); --m: rgba(var(--pv-ink), .7); }
+.pv-m.on:not(.stem) { box-shadow: 0 0 0 2.5px var(--m); animation: pv-land .5s var(--st-ease); }
+button.pv-m:hover { box-shadow: 0 0 0 2px rgba(var(--pv-ink), .4); }
+button.pv-m.on:hover { box-shadow: 0 0 0 3.5px var(--m, rgba(var(--pv-ink), .7)); }
+.pv-m:focus-visible { outline: 2px solid var(--st-focus); outline-offset: 2px; }
+@keyframes pv-land { from { box-shadow: 0 0 0 14px transparent; } }
+.pv-cover { position: absolute; z-index: 2; border-radius: 4px; background: #fff; box-shadow: 0 0 0 1px rgba(29, 29, 31, .12); }  /* .pv-page 와 같은 종이색 */
+
+/* 문제 찾기: 쪽 위에 따라오는 쪽 번호와 고르기 알약（.pv-zoom 조작과 같은 크기·글자）. 아래 48px 는 비워서 다음 쪽이 올라오면 위로 빠진다 */
+.pv-tag { position: absolute; z-index: 4; inset: 0 0 48px; pointer-events: none; }
+.pv-tagrow { position: sticky; top: 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 8px; }
+.pv-tagrow > * { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 12px; border-radius: 14px; background: var(--st-glass); -webkit-backdrop-filter: blur(20px) saturate(1.8); backdrop-filter: blur(20px) saturate(1.8); box-shadow: var(--st-lift); color: var(--st-ink); font-size: 12px; white-space: nowrap; }
+.pv-tn { min-width: 0; overflow: hidden; font-variant-numeric: tabular-nums; }
+.pv-pick { position: relative; flex: none; border: 0; font-family: inherit; font-weight: 600; cursor: pointer; pointer-events: auto; transition-property: background-color, scale; transition-duration: .15s; }
+.pv-pick::after { content: ""; position: absolute; inset: -6px 0; }  /* 누르는 높이 40px */
+.pv-pick:hover { background: var(--st-glass-hover); }
+.pv-pick:active { scale: .96; }
+.pv-pick[aria-pressed="true"] { padding-left: 10px; background: var(--st-ink); color: var(--st-on-ink); }
+.pv-pick svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.pv-page:has(.pv-tagrow.picked) { box-shadow: 0 0 0 3px var(--st-ink), 0 2px 10px rgba(0, 0, 0, .08); }
+@media (prefers-reduced-motion: reduce) { .pv-m, .pv-pick { animation: none; transition: none; } }

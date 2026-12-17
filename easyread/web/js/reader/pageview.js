@@ -4,6 +4,9 @@
   const S = PR.state;
   const body = document.body;
   let pvPage = 1, pvBlock = null;
+  /* 문제집 모드: 단락 따라가기·눌러서 이동·짝 표시는 끄고, pages.js 가 PR.pageview 층으로 짚는다 */
+  const study = PR.mode === "study";
+  let onHand = null;
   const pages = () => (S.paper.meta || {}).pages || [];
   const regionsOf = (loc) => !loc ? [] : loc.regions?.length ? loc.regions :
     (loc.boxes?.length ? loc.boxes : [loc.box]).map(box => ({ page: loc.page, box }));
@@ -72,11 +75,13 @@
       hl.className = "pv-hl";
       node.replaceChildren(img, hl);
       PR.attachPdfText?.(node, img, i + 1);
-      node.addEventListener("click", (e) => { if (!PR.pdfTextSelectionIn?.(node)) pickPage(e, i + 1); });
-      node.addEventListener("mousemove", (e) => {
-        const r = node.getBoundingClientRect();
-        node.classList.toggle("pickable", !!blockAt((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, i + 1));
-      });
+      if (!study) {
+        node.addEventListener("click", (e) => { if (!PR.pdfTextSelectionIn?.(node)) pickPage(e, i + 1); });
+        node.addEventListener("mousemove", (e) => {
+          const r = node.getBoundingClientRect();
+          node.classList.toggle("pickable", !!blockAt((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, i + 1));
+        });
+      }
       return { node, img, hl };
     });
     scroller.replaceChildren(...pageNodes.map(p => p.node));
@@ -87,6 +92,7 @@
     const pdf = PR.$('[data-pv="pdf"]'), url = PR.pdfUrl(pvPage);
     pdf.style.display = url ? "" : "none";
     if (url) pdf.href = url;
+    if (study) PR.emit("study-book-page", pvPage);
   }
   function pageTop(node) {
     return node.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
@@ -144,7 +150,7 @@
     const entry = pageNodes.find(p => p.node.getBoundingClientRect().bottom > middle) || pageNodes[pageNodes.length - 1];
     pvPage = Number(entry.node.dataset.n);
     updatePageLabel(); loadNearby(pvPage);
-    if (panelInput) followPanel(entry, middle);
+    if (panelInput && !study) followPanel(entry, middle);
   }, { passive: true });
 
   function highlightBlock(page, blockId) {
@@ -198,7 +204,7 @@
   }
   PR.on("block-rendered", (id) => { if (id === paired) { paired = null; pair(id); } });  // 段落重画后补回标记
   PR.on("rendered", () => { const id = paired; paired = null; pair(id); });
-  PR.on("remote", (changed) => { if (PR.dockVisible("pages") && changed.includes("layout")) showPage(pvPage, pvBlock); });
+  PR.on("remote", (changed) => { if (!study && PR.dockVisible("pages") && changed.includes("layout")) showPage(pvPage, pvBlock); });
 
   /* 点原页上的某一段 → 正文跳到那段译文（排版特殊、看不出语序时，从原文找回去） */
   function blockAt(x, y, page = pvPage) {
@@ -262,6 +268,7 @@
 
   PR.syncPage = function (force, selected) {
     if (!PR.dockVisible("pages")) return;
+    if (study) return PR.studyFollow?.(force);
     if (!force && (!PR.$(".pv-follow input").checked || Date.now() < holdUntil)) return;
     const line = textMiddle();
     const current = pvBlock && document.getElementById("b-" + pvBlock)?.getBoundingClientRect();
@@ -307,6 +314,53 @@
     const entry = pageNodes[pvPage - 1];
     if (!entry) return;
     holdUntil = Date.now() + 2000;
+    if (study) return onHand?.();
     if (!continued) followPanel(entry, entry.node.getBoundingClientRect().top);
+  };
+
+  /* ---------- 쪽 위에 얹는 층（논문 모드는 부르지 않는다）. 상자는 쪽에 대한 비율 [x0,y0,x1,y1] ---------- */
+  function layer(page, cls) {
+    ensurePages();
+    const node = pageNodes[page - 1]?.node;
+    if (!node) return null;
+    let el = node.querySelector("." + cls);
+    if (!el) { el = document.createElement("div"); el.className = cls; node.append(el); }
+    return el;
+  }
+  const clear = (cls) => pageNodes.forEach(p => { const el = p.node.querySelector("." + cls); if (el) el.innerHTML = ""; });
+  PR.pageview = {
+    marks(page, html) { const el = layer(page, "pv-marks"); if (el) el.innerHTML = html; },
+    clearMarks: () => clear("pv-marks"),
+    tag(page, html) { const el = layer(page, "pv-tag"); if (el) el.innerHTML = html; },
+    clearTags: () => clear("pv-tag"),
+    /* 상자들이 보이는 가운데에 오게 한다. 상자가 없으면 쪽 머리, 너무 크면 위쪽부터 */
+    center(page, boxes, smooth) {
+      ensurePages();
+      if (!pageNodes.length) return;
+      const next = Math.min(pageNodes.length, Math.max(1, page || 1));
+      const behavior = smooth && Math.abs(next - pvPage) <= 1 ? "smooth" : "instant";
+      pvPage = next;
+      panelInput = false;
+      programmaticUntil = Date.now() + 1500;
+      loadNearby(pvPage); updatePageLabel();
+      const { node } = pageNodes[pvPage - 1];
+      let top = pageTop(node) - 18, left = 0;
+      if (boxes.length) {
+        const y0 = Math.min(...boxes.map(b => b[1])), y1 = Math.max(...boxes.map(b => b[3]));
+        const x = (Math.min(...boxes.map(b => b[0])) + Math.max(...boxes.map(b => b[2]))) / 2;
+        const h = node.offsetHeight, view = scroller.clientHeight;
+        top = (y1 - y0) * h > view - 24 ? pageTop(node) + y0 * h - 12 : pageTop(node) + (y0 + y1) / 2 * h - view / 2;
+        left = node.getBoundingClientRect().left - scroller.getBoundingClientRect().left + scroller.scrollLeft + x * node.offsetWidth - scroller.clientWidth / 2;
+      }
+      scroller.scrollTo({ top: Math.max(0, top), left: Math.max(0, left), behavior });
+    },
+    /* 손으로 넘긴 때: 휠（Ctrl 확대 빼고）·끌기·스크롤 막대·방향키·이전/다음 단추 */
+    onScrollByUser(fn) {
+      onHand = fn;
+      scroller.addEventListener("wheel", (e) => { if (!e.ctrlKey && !e.metaKey) fn(); }, { passive: true });
+      scroller.addEventListener("touchmove", () => fn(), { passive: true });
+      scroller.addEventListener("pointerdown", (e) => { if (e.target === scroller) fn(); }, { passive: true });
+      scroller.addEventListener("keydown", (e) => { if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(e.key) && !e.target.closest("button")) fn(); });
+    },
   };
 })(window.PR);

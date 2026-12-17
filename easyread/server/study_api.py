@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 from ..app.i18n import tr
-from ..study import files
+from ..study import files, whys
 from ..study.jobs import MAX_KEYS
 
 
 def get(app, ws, rest: list[str]) -> dict | None:
     if not rest:
+        whys.move(ws)  # 옛 "왜?" 기록은 채팅 대화로
         return files.overview(ws, app.study.list(ws.id))
     if rest == ["jobs"]:
         return {"jobs": app.study.list(ws.id)}
@@ -45,8 +46,6 @@ def post(app, ws, rest: list[str], body: dict) -> dict | None:
         ids = _list(body, "problems", "lesson")
         return _submit(app, ws, "lesson", [i for i in ids if again or files.load_lesson(ws, i) is None], body,
                        ahead=body.get("ahead") is True)
-    if action == "why":
-        return _submit(app, ws, "why", [body.get("id")], body)
     if action == "cancel":
         return {"jobs": app.study.cancel(ws.id, str(body.get("job") or ""))}
     return None

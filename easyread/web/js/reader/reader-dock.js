@@ -27,7 +27,8 @@
   PR.side = null;
   PR.dockVisible = key => shown.has(key);
   const owner = key => groups.findIndex(g => g.tabs.includes(key));
-  const allowed = key => (key !== "pages" || (PR.feature("pages") && PR.state.paper?.meta?.source_type !== "web")) &&
+  const STUDY_TABS = ["pages", "chat", "notes"];  // 문제집: 그림 모음·마인드맵·그림 고정은 없다
+  const allowed = key => (PR.mode !== "study" || STUDY_TABS.includes(key)) && (key !== "pages" || (PR.feature("pages") && PR.state.paper?.meta?.source_type !== "web")) &&
     (key !== "chat" || (PR.feature("chat") && PR.chatView?.()));
   function syncChatButton(open = shown) {
     const button = PR.$('#bar [data-act="chat"]');
@@ -90,6 +91,7 @@
     if (next.has("notes") && !previous.has("notes")) PR.renderNotesPanel();
     if (next.has("pages") && !previous.has("pages") && !(PR.$(".pv-scroll .pv-page img")?.getAttribute("src"))) PR.syncPage(true);
     for (const key of next) if (isResource(key)) PR.renderDockResource(key, view(key));
+    PR.emit("reader-dock", { shown: [...next] });  // 보이는 탭이 바뀔 때마다（문제집 모드의 pages.js 가 듣는다）
   }
   function place(key, index, before) {
     if (!allowed(key)) return;

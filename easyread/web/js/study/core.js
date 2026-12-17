@@ -1,5 +1,5 @@
 /* 문제집 모드의 공통부: 자료 받기, 기록 보내기, 화면 이동, 글과 수식 그리기.
-   화면 파일(lesson, skim, recall, finder, book, engine)은 서로 부르지 않고 PR.study와 이벤트로만 만난다.
+   화면 파일(lesson, skim, recall, finder, pages, engine)은 서로 부르지 않고 PR.study와 이벤트로만 만난다.
    이벤트: study-data（자료가 바뀜） study-now（모드·문제·장면·쪽이 바뀜） study-spots（책에서 짚을 곳）
            study-pick（책에서 짚은 곳을 누름） study-jobs（작업 목록이 바뀜） */
 (function (PR) {
@@ -109,10 +109,6 @@
       if (st.marks && st.marks[op.problem]) st.marks[op.problem] = st.marks[op.problem].filter((m) => m.at !== at);
     } else if (op.op === "seen") {
       st.seen = st.seen || {}; st.seen[op.problem] = Math.max(st.seen[op.problem] || 0, op.n);
-    } else if (op.op === "why") {
-      (st.whys = st.whys || {})[op.id] = { problem: op.problem, scene: op.scene, title: op.title, text: op.text, at };
-    } else if (op.op === "why_del") {
-      if (st.whys && st.whys[op.id]) st.whys[op.id] = Object.assign({}, st.whys[op.id], { deleted: true, at });
     } else if (op.op === "fix") {
       st.fixes = st.fixes || {}; st.fixes[op.problem] = Object.assign({}, st.fixes[op.problem], op.set, { at });
     }
@@ -217,10 +213,11 @@
       const at = (d.state && d.state.at) || {};
       S.go({ mode: MODES.includes(at.mode) ? at.mode : "find", problem: at.problem || "", scene: at.scene || "", page: at.page || ((d.problems || [])[0] || {}).page || 1 });
     }).catch((e) => {
-      document.body.innerHTML = '<p class="st-fatal">' + PR.esc(e.message) + "</p>";
+      const stage = document.getElementById("studyStage");
+      if (stage) stage.innerHTML = '<p class="st-fatal" role="alert">' + PR.esc(e.message) + "</p>";
     });
   };
-  /* kind: scan | lesson | why. body는 계약서 4절. 모델과 추론 강도는 이 문서의 역할별 설정을 쓴다 */
+  /* kind: scan | lesson. body는 계약서 4절. 모델과 추론 강도는 이 문서의 역할별 설정을 쓴다 */
   S.run = async function (kind, body) {
     const r = await S.api(kind, Object.assign(S.roleSetting(kind === "scan" ? "scan" : "lesson"), body));
     const seen = new Set(r.jobs.map((j) => j.id));
@@ -238,19 +235,9 @@
     if (b) S.go({ mode: b.dataset.stMode });
   });
   PR.on("study-now", (now) => {
-    document.querySelectorAll("#stModes [data-st-mode]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.stMode === now.mode)));
-    const find = now.mode === "find";
-    document.getElementById("stFind").hidden = !find;
-    document.getElementById("stLesson").hidden = find;
+    const find = now.mode === "find", f = document.getElementById("stFind"), l = document.getElementById("stLesson");
+    if (f) f.hidden = !find;
+    if (l) l.hidden = find;
   });
-  /* 위 막대의 책 제목과 그 아래 한 줄: 문제 모드는 문제 수, 다른 모드는 지금 문제의 자리 */
-  function head() {
-    const d = S.data, t = document.getElementById("stTitle"), sub = document.getElementById("stSub");
-    if (!d) return;
-    const list = d.problems || [], i = S.now.mode === "find" ? -1 : list.findIndex((p) => p.id === S.now.problem);
-    if (t) t.textContent = d.title || "";
-    if (sub) sub.textContent = i < 0 ? PR.t("{n} 道题", { n: list.length }) : PR.t("第 {page} 页 {no} 题 · {i} / {n}", { page: list[i].page, no: list[i].no, i: i + 1, n: list.length });
-  }
-  PR.on("study-data", head);
-  PR.on("study-now", head);
+  /* 위 막대（모드 버튼의 눌림, 제목 옆 한 줄）는 mode.js 가 맡는다 */
 })(window.PR);
