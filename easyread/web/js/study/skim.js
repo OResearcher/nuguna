@@ -8,7 +8,7 @@
   const svg = (p) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + p + "</svg>";
   const $ = (sel) => document.querySelector("#stLesson " + sel);
   const list = () => PR.studySchedule.order((S().data && S().data.problems) || [], S().setting("order", "concept"));
-  const answerText = (a) => (a.no > 0 ? (CIRC[a.no - 1] || a.no) + "\u00a0" : "") + (a.text || "");
+  const answerText = (a) => (a.no > 0 && !/^[\u2460-\u2473]/.test(a.text || "") ? (CIRC[a.no - 1] || a.no) + "\u00a0" : "") + (a.text || "");
 
   /* 문제 그림이 없으면（쪽 그림이 아직 없을 때）글로 보여 준다 */
   function problemHtml(p) {

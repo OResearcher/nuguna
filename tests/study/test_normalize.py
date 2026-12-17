@@ -151,14 +151,14 @@ class LessonTest(unittest.TestCase):
 
     def test_goal_from_book_with_choice_text(self):
         lesson, _ = self.run_lesson()
-        self.assertEqual(lesson["goal"], {"no": 2, "text": "②  $4 \\times 10^{-3}$"})
+        self.assertEqual(lesson["goal"], {"no": 2, "text": "$4 \\times 10^{-3}$"})  # 번호는 화면이 붙인다
         self.assertEqual(lesson["check"], {"same": True, "mine": "$0.2 \\div 50 = 0.004$초", "note": ""})
 
     def test_goal_from_model_when_no_book_answer(self):
         problem = {**PROBLEM, "answer": {"no": 0, "text": "", "box": None, "from": ""}}
         lesson, _ = self.run_lesson(problem=problem)
         self.assertEqual(lesson["goal"]["no"], 2)
-        self.assertTrue(lesson["goal"]["text"].startswith("②  "))
+        self.assertFalse(lesson["goal"]["text"].startswith("②"))
         raw = {**load("model-lesson.json"), "mine": {"no": 0, "text": "42"}}
         self.assertEqual(self.run_lesson(raw=raw, problem=problem)[0]["goal"], {"no": 0, "text": "42"})
 

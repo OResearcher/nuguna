@@ -127,10 +127,11 @@ test("clip: 문제 상자만 잘라 내고 상자가 둘이면 위아래로 잇�
   const F = load({ pages: [{ n: 1, w: 1000, h: 1400, img: "pages/p1.webp" }] });
   const one = F.clip({ page: 1, boxes: [[0.1, 0.1, 0.6, 0.3]] });
   assert.ok(one.includes("/p/doc%201/pages/p1.webp?w=1400"));
-  assert.ok(one.includes("aspect-ratio:1.7857"), one);
-  assert.ok(one.includes("width:200.000%") && one.includes("left:-20.000%") && one.includes("top:-50.000%"));
+  // 상자를 좌우 0.012, 위 0.01, 아래 0.004 넓혀 자른다: [0.088, 0.09, 0.612, 0.304]
+  assert.ok(one.includes("aspect-ratio:1.7490"), one);
+  assert.ok(one.includes("width:190.840%") && one.includes("left:-16.794%") && one.includes("top:-42.056%"));
   const two = F.clip({ page: 1, boxes: [[0.1, 0.1, 0.6, 0.3], [0.1, 0.5, 0.6, 0.7]] });
   assert.equal((two.match(/class="st-cut"/g) || []).length, 2);
-  assert.ok(two.includes("--r:0.8929"), two);
+  assert.ok(two.includes("--r:0.8745"), two);
   assert.equal(F.clip({ page: 9, boxes: [[0, 0, 1, 1]] }), "");
 });

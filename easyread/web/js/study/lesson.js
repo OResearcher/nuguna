@@ -24,7 +24,7 @@
     return out;
   }
   const folded = (concept) => !!(concept && ((S().setting("fold", {}) || {})[concept.id]));
-  const goalText = (g) => (g ? (g.no > 0 ? (CIRC[g.no - 1] || g.no) + "\u00a0" : "") + (g.text || "") : "");
+  const goalText = (g) => (g ? (g.no > 0 && !/^[\u2460-\u2473]/.test(g.text || "") ? (CIRC[g.no - 1] || g.no) + "\u00a0" : "") + (g.text || "") : "");
   const termsOf = (sc) => {
     const seen = new Set(), all = (cur.lesson.terms || []).concat(sc && sc.fromConcept && cur.concept ? cur.concept.terms || [] : []);
     return all.filter((x) => !seen.has(x.name) && seen.add(x.name));
@@ -32,7 +32,7 @@
   const stepName = (at) => (at === "intro" ? t("答案和路线") : at === "end" ? t("总结") : at + " " + ((((cur.lesson.steps || [])[at - 1]) || {}).name || ""));
   function order() { return PR.studySchedule.order((S().data && S().data.problems) || [], S().setting("order", "concept")); }
   function neighbor(d) { const l = order(), i = l.findIndex((p) => p.id === cur.id); return l[i + d] || null; }
-  const conceptCount = () => { const p = S().problem(cur.id), c = cur.concept; return ((S().data && S().data.problems) || []).filter((x) => x.topic && x.topic === ((c && c.name) || (p && p.topic))).length; };
+  const conceptCount = () => { const p = S().problem(cur.id), topic = (p && p.topic) || ""; return topic ? ((S().data && S().data.problems) || []).filter((x) => x.topic === topic).length : 0; };
 
   /* ---------- 길 ---------- */
   function routeHtml() {
@@ -64,9 +64,9 @@
   function sceneHtml(sc) {
     const terms = termsOf(sc);
     const chips = terms.map((x, i) => '<button type="button" class="st-chip' + (x.key ? " st-c" + x.key : "") + '" data-st-term="' + i + '" aria-expanded="false">' +
-      (x.sym ? "<i>" + S().tex(x.sym, false) + "</i>" : "") + "<b>" + esc(x.name) + "</b></button>").join("");
+      (x.sym && x.sym.length <= 4 && !/[\uac00-\ud7a3]/.test(x.sym) ? "<i>" + S().tex(x.sym, false) + "</i>" : "") + "<b>" + esc(x.name) + "</b></button>").join("");
     const concept = sc.fromConcept && cur.concept
-      ? '<p class="st-concept"><span class="st-link">' + esc(cur.concept.name) + "</span><span>" + esc(t("用到这个概念的题 {n} 道", { n: conceptCount() })) + "</span></p>" : "";
+      ? '<p class="st-concept"><span class="st-link">' + esc(cur.concept.name) + "</span>" + (conceptCount() > 1 ? "<span>" + esc(t("用到这个概念的题 {n} 道", { n: conceptCount() })) + "</span>" : "") + "</p>" : "";
     const lead = answerHtml(sc) + concept;
     return (lead || chips ? '<div class="st-meta"><div class="st-lead">' + lead + "</div>" + (chips ? '<div class="st-terms">' + chips + "</div>" : "") + "</div>" : "") + bandHtml(sc) + (chips ? '<p class="st-term-note" hidden></p>' : "") +
       '<h1 class="st-title" aria-live="polite">' + esc(sc.title) + '</h1><div class="st-fig"></div><div class="st-strip"><div class="st-eq">' + (sc.eq ? S().tex(sc.eq, true) : "") + "</div></div>";

@@ -146,7 +146,10 @@
     if (!pg || !pg.img) return "";
     const src = "/p/" + encodeURIComponent(S().pid) + "/" + pg.img + "?w=1400";
     let inv = 0;
-    const cuts = (p.boxes || []).map((b) => {
+    /* 책 글자가 가장자리에 붙지 않게 조금 넓힌다. 아래는 바로 밑의 풀이 표시가 보이지 않게 조금만 */
+    const PAD = [0.012, 0.01, 0.012, 0.004];
+    const cuts = (p.boxes || []).map((raw) => {
+      const b = [Math.max(0, raw[0] - PAD[0]), Math.max(0, raw[1] - PAD[1]), Math.min(1, raw[2] + PAD[2]), Math.min(1, raw[3] + PAD[3])];
       const bw = Math.max(b[2] - b[0], 1e-3), bh = Math.max(b[3] - b[1], 1e-3), r = (pg.w * bw) / (pg.h * bh);
       inv += 1 / r;
       return '<div class="st-cut" style="aspect-ratio:' + r.toFixed(4) + '"><img alt="" src="' + esc(src) + '" style="width:' + (100 / bw).toFixed(3) + "%;height:" + (100 / bh).toFixed(3) + "%;left:" + (-(b[0] / bw) * 100).toFixed(3) + "%;top:" + (-(b[1] / bh) * 100).toFixed(3) + '%"></div>';

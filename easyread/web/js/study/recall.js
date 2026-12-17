@@ -21,7 +21,7 @@
   }
   const steps = () => (rc.lesson && rc.lesson.steps) || [];
   const allShown = () => rc.shown.size >= steps().length;
-  const goalText = (g) => (g ? (g.no > 0 ? (CIRC[g.no - 1] || g.no) + "\u00a0" : "") + (g.text || "") : "");
+  const goalText = (g) => (g ? (g.no > 0 && !/^[\u2460-\u2473]/.test(g.text || "") ? (CIRC[g.no - 1] || g.no) + "\u00a0" : "") + (g.text || "") : "");
 
   function routeHtml() {
     const n = Math.min(rc.pos, rc.ids.length);

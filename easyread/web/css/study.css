@@ -110,7 +110,7 @@ body:not(.st-book-on) .st-app { grid-template-columns: minmax(0, 1fr) 0; }
 .st-lines .katex { font-size: 1.7rem; } .st-lines p .katex { font-size: 1.1em; } .st-lines p { color: var(--st-ink2); line-height: 1.5; } .st-lines p b:not([class]) { color: var(--st-ink); }
 .st-picks { align-self: center; width: 100%; max-width: 900px; font-size: 1.04rem; border-collapse: collapse; }
 .st-picks td, .st-picks th { padding: clamp(7px, 1.6vh, 15px) 18px; text-align: left; border-top: 1px solid var(--st-hair); font-weight: 400; }
-.st-picks tr:first-child > * { border-top: 0; } .st-picks th .katex { font-size: 1.22em; } .st-picks td:last-child { color: var(--st-ink2); }
+.st-picks tr:first-child > * { border-top: 0; } .st-picks th .katex { font-size: 1.22em; } .st-picks th { white-space: nowrap; } .st-picks td:last-child { color: var(--st-ink2); }
 .st-picks .right > * { background: var(--st-right); border-color: transparent; } .st-picks .right + tr > * { border-color: transparent; } .st-picks .right td { color: var(--st-ink); } .st-picks .right td:nth-child(2) { color: var(--st-t); font-weight: 700; }
 .st-picks .right th { border-radius: 14px 0 0 14px; } .st-picks .right td:last-child { border-radius: 0 14px 14px 0; }
 

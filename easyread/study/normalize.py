@@ -262,12 +262,8 @@ def _concept(raw, pid: str, known: dict) -> tuple[str, dict | None]:
     return cid, {"id": cid, "name": name, "one": _s(new.get("one")), "from": pid, "terms": terms, "short": short, "scenes": scenes}
 
 
-def _circled(no: int) -> str:
-    return chr(0x2460 + no - 1) if 1 <= no <= 20 else f"{no}."
-
-
 def _goal(problem: dict, mine) -> dict:
-    """책·사용자 답이 있으면 그것, 없으면 모델의 mine. 보기 번호면 "②  " + 보기 글."""
+    """책·사용자 답이 있으면 그것, 없으면 모델의 mine. 보기 번호면 그 보기 글. 번호(②)는 화면이 붙인다."""
     a = problem.get("answer") or {}
     if a.get("from") in ("book", "user") and (_int(a.get("no")) > 0 or _s(a.get("text"))):
         no, text = max(0, _int(a.get("no"))), _s(a.get("text"))
@@ -277,7 +273,7 @@ def _goal(problem: dict, mine) -> dict:
         no, text = 0, ""
     ch = problem.get("choices") or []
     if 0 < no <= len(ch):
-        text = f"{_circled(no)}  {ch[no - 1]}"
+        text = _s(ch[no - 1])
     return {"no": no, "text": text}
 
 
