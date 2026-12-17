@@ -152,6 +152,7 @@ def lesson(problem: dict, concepts: list[dict], see: str, lang: str) -> str:
 5. concept: 이 문제에 꼭 필요한 개념 하나. 다른 숫자의 문제에서도 그대로 쓸 수 있게, 이 문제의 값이나 "이 문제"라는 말 없이 씁니다. 예로 숫자가 필요하면 쉬운 숫자를 정하고 "보기로 정한 값"이라고 밝힙니다.
    scenes는 5장: 생활 속 장면 → 처음에 일어나는 일 → 끝에 일어나는 일 → 그 사이 → 식이나 뜻이 만들어지는 자리. 앞 장의 그림이 다음 장으로 이어지게 합니다. short는 그 5장을 1장으로 줄인 것입니다.
    memory 문제처럼 만들 개념이 없으면 null입니다.
+   {made}
 6. scenes: 이 문제의 장면. 순서대로
    - open (at "intro"): 이 문제가 무슨 상황인지와 정답을 쉬운 말로.
    - road (at "intro"): 걸음을 미리 봅니다. fig는 {{"kind":"road"}}.
