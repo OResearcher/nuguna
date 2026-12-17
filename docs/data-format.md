@@ -145,6 +145,25 @@ PDF 的 `paper.json` 在同一次写入中保存正文、`translation.done_pages
 
 一篇论文可以有多个对话。`note` 不为空时，这次是在回答页边那条笔记里的问题，回答同时写进 discussion.json（`reply_to` 那条笔记，`live: true`）。“放到页边”把一条回答写成 discussion.json 里的 `qa` 条目。提问时会把读者的全部标记（按颜色分组）一起交给模型。
 
+## study/（题集模式）
+
+题集模式的数据放在论文目录的 `study/` 下。每个文件只有一方写，所以不会互相覆盖；所有写入都在 `study/` 目录锁内读、改、原子写。示例 JSON 见 `tests/study/fixtures/`。
+
+| 文件 | 谁写 | 内容 |
+|---|---|---|
+| `state.json` | 页面（ops） | 设置、上次位置、O/△/X 记录、看过次数、“为什么？”提问、用户的修改。`rev` 每次有改动加一；各项带 `at`，较新的赢（示例：`state.json`） |
+| `pages/page-012.json` | 模型任务 | 这一页找出的题：`schema`、`page`、`at`、`by`、`problems`（示例：`page-012.json`） |
+| `lessons/p012-01.json` | 模型任务 | 单题讲解：`goal`、`check`、`terms`、`spots`、`steps`、`concept`、`scenes`（示例：`lesson.json`） |
+| `concepts.json` | 模型任务 | 公共概念 `{schema, concepts: {<id>: {…}}}`，已有的概念不会被覆盖（示例：`concept.json`） |
+| `answers.json` | 模型任务 | “为什么？”的回答 `{schema, answers: {<提问 id>: {text, by, at}}}`（示例：`answers.json`） |
+| `work/*.jpg` | 服务 | 给模型看的页图，可重新生成 |
+
+坐标一律是相对页宽、页高的 0~1 比例，`[x0, y0, x1, y1]`，保留四位小数。
+
+题（`problems[]`）：`id` 是 `p` + 三位页码 + `-` + 页内两位顺序；`no` 是书上的题号（字符串）；`boxes` 是题干和选项的框（分栏时有多个，不含答案和解析）；`kind` 为 `think`、`calc`、`memory`；`answer` 为 `{no, text, box, from}`，`from` 是 `book`（书上有）、`user`（用户填的）、`ai`（生成讲解时 AI 解出）、`""`（不知道，此时 `no` 为 0、`text` 为空）；`topic` 是所需概念的短名，用来把相同概念的题放在一起。
+
+`state.json` 的 ops：`settings`（只许 `model`、`effort`、`order`、`follow`、`fold`，每个键各自比较时间，记在 `settings_at`）、`at`（上次位置）、`mark`（`o`、`tri`、`x`，同一 `at` 视为替换，按时间排序）、`mark_del`、`seen`（取较大的次数）、`why`、`why_del`（记 `deleted: true`）、`fix`（只许 `no`、`text`、`choices`、`answer`、`kind`、`topic`、`boxes`、`hidden`）。用户通过 `fix.answer` 填的答案在列表里显示为 `from: "user"`。
+
 ## 数据目录里的其他文件
 
 全库问答的段落索引仅保存在服务进程内。下一次查询按当前有效文献列表和 `paper.json`、`reader.json` 的版本重用或重建段落，移入回收站的文献会移出索引。每次问答的段数和模型报告的输入、输出 token 记在服务日志里。
