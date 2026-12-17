@@ -63,6 +63,7 @@ test("미리 받기: 다음 3문제 중 설명도 작업도 없는 것만 한 �
   assert.equal(runs.length, 1);
   assert.deepEqual([...runs[0][1].problems], ["p001-04"]);
   assert.equal(runs[0][0], "lesson");
+  assert.equal(runs[0][1].ahead, true);
   /* 같은 문제를 다시 열어도 다시 요청하지 않는다 */
   assert.equal(await F.prefetch(PR.study.now), null);
   assert.equal(runs.length, 1);
@@ -89,4 +90,26 @@ test("미리 받기: 요청이 실패하면 다시 요청할 수 있다", async 
   await F.prefetch(PR.study.now);
   await F.prefetch(PR.study.now);
   assert.equal(runs.length, 2);
+});
+
+const plain = (v) => JSON.parse(JSON.stringify(v));
+
+test("찾아 둔 쪽: 그대로 쓰기·다시 찾기·취소, 섞어 고른 경우", () => {
+  const { F } = load(), scanned = { 12: { count: 4 } };
+  assert.deepEqual(plain(F.planScan([12, 13], scanned, true)), { pages: [13], again: false, reuse: [12] });
+  assert.deepEqual(plain(F.planScan([12, 13], scanned, "alt")), { pages: [12, 13], again: true, reuse: [] });
+  assert.deepEqual(plain(F.planScan([12, 13], scanned, false)), { pages: [], again: false, reuse: [] });
+  assert.deepEqual(plain(F.planScan([12], scanned, true)), { pages: [], again: false, reuse: [12] });
+  assert.deepEqual(plain(F.planScan([13, 14], scanned, true)), { pages: [13, 14], again: false, reuse: [] });
+});
+
+test("미리 보기 줄: 지금 쪽 ±12쪽, 범위 밖으로 나가야 옮긴다", () => {
+  const { F } = load();
+  assert.deepEqual(plain(F.stripWindow(0, 538)), { from: 0, to: 13 });
+  assert.deepEqual(plain(F.stripWindow(100, 538)), { from: 88, to: 113 });
+  assert.deepEqual(plain(F.stripWindow(537, 538)), { from: 525, to: 538 });
+  const win = F.stripWindow(100, 538);
+  assert.equal(F.stripWindow(112, 538, win), win);
+  assert.deepEqual(plain(F.stripWindow(113, 538, win)), { from: 101, to: 126 });
+  assert.deepEqual(plain(F.stripWindow(0, 8, { from: 0, to: 0 })), { from: 0, to: 8 });
 });
