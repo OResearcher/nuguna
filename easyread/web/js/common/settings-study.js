@@ -2,11 +2,11 @@
    值在 s.chat.study = {scan: {model, effort}, lesson: {model, effort}}；model 空着跟随“问 AI”默认，effort 空着用模型默认。 */
 (function (PR) {
   "use strict";
-  const ROLES = [["scan", "找题用的模型"], ["lesson", "讲解用的模型"]];
+  const ROLES = ["scan", "lesson"];
 
   /* 补齐两个角色；名单里没有的模型 id 当作跟随默认 */
   function normalize(study, models) {
-    return Object.fromEntries(ROLES.map(([role]) => {
+    return Object.fromEntries(ROLES.map((role) => {
       const v = (study && study[role]) || {};
       const model = (models || []).some((m) => m.id === v.model) ? v.model : "";
       return [role, { model, effort: v.effort || "" }];
@@ -32,8 +32,8 @@
     const name = (m) => m.label || m.name;
     const dflt = models.find((m) => m.id === s.chat.default);
     const follow = PR.t("跟随“问 AI”默认（{model}）", { model: dflt ? name(dflt) : "" });
-    const rows = ROLES.map(([role, key]) => {
-      const cur = study[role], title = PR.t(key);
+    const rows = ROLES.map((role) => {
+      const cur = study[role], title = role === "scan" ? PR.t("找题用的模型") : PR.t("讲解用的模型");
       const modelOptions = [["", follow]].concat(models.map((m) => [m.id, name(m) + (m.ready === false ? " · " + PR.t("不可用") : "")]));
       let levels = levelsFor(cur.model, models, s.chat.default, s.models);
       // 存着的档位不在名单里（名单还没读到）时也照实显示
