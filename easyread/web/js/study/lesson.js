@@ -71,14 +71,17 @@
     return (lead || chips ? '<div class="st-meta"><div class="st-lead">' + lead + "</div>" + (chips ? '<div class="st-terms">' + chips + "</div>" : "") + "</div>" : "") + bandHtml(sc) + (chips ? '<p class="st-term-note" hidden></p>' : "") +
       '<h1 class="st-title" aria-live="polite">' + esc(sc.title) + '</h1><div class="st-fig"></div><div class="st-strip"><div class="st-eq">' + (sc.eq ? S().tex(sc.eq, true) : "") + "</div></div>";
   }
+  /* 검은 단추 글: 마지막 장면에서는 다음 문제로, 남은 문제가 없으면 꺼내기로 */
+  const mainText = (last, hasNext) => (last ? (hasNext ? t("下一题") : t("去回想")) : t("下一步"));
   function sayHtml(sc) {
     const last = cur.idx >= cur.scenes.length - 1 && cur.rev >= cur.max, nextP = neighbor(1);
-    const main = last ? (nextP ? t("下一题") : t("去回想")) : t("下一步");
-    return '<div class="st-words"><div class="st-body">' + S().paras(sc.body) + '</div><div class="st-ask"><button type="button" class="st-quiet" data-st-why>' + esc(t("这里想问为什么")) + "</button>" +
-      '<span class="st-askrow" hidden><input type="text" aria-label="' + esc(t("写下想问的")) + '" placeholder="' + esc(t("写下卡在哪里，也可以留空")) + '"><button type="button" class="st-quiet" data-st-send>' + esc(t("提问")) + "</button></span>" +
-      '<span class="st-pn"><button type="button" class="st-quiet" data-st-prob="-1"' + (neighbor(-1) ? "" : " disabled") + ">" + esc(t("上一题")) + '</button><button type="button" class="st-quiet" data-st-prob="1"' + (nextP ? "" : " disabled") + ">" + esc(t("下一题")) + "</button></span></div>" +
-      '<div class="st-whys"></div></div><div class="st-go"><button type="button" class="st-round st-glass" data-st-step="-1" aria-label="' + esc(t("上一步")) + '" title="' + esc(t("上一步")) + '"' +
-      (cur.idx === 0 && cur.rev === 0 ? " disabled" : "") + ">" + svg(ICON.back) + '</button><button type="button" class="st-btn" data-st-step="1">' + esc(main) + svg(ICON.next) + "</button></div>";
+    const main = mainText(last, !!nextP);
+    return '<div class="st-words"><div class="st-body">' + S().paras(sc.body) + '</div><div class="st-whys"></div></div>' +
+      '<div class="st-foot"><div class="st-ask"><button type="button" class="st-quiet" data-st-why>' + esc(t("这里想问为什么")) + "</button>" +
+      '<span class="st-askrow" hidden><input type="text" aria-label="' + esc(t("写下想问的")) + '" placeholder="' + esc(t("写下卡在哪里，也可以留空")) + '"><button type="button" class="st-quiet" data-st-send>' + esc(t("提问")) + "</button></span></div>" +
+      '<div class="st-go"><span class="st-pn"><button type="button" class="st-quiet" data-st-prob="-1"' + (neighbor(-1) ? "" : " disabled") + ">‹ " + esc(t("上一题")) + '</button><button type="button" class="st-quiet" data-st-prob="1"' + (nextP ? "" : " disabled") + ">" + esc(t("下一题")) + " ›</button></span>" +
+      '<button type="button" class="st-round st-glass" data-st-step="-1" aria-label="' + esc(t("上一步")) + '" title="' + esc(t("上一步")) + '"' +
+      (cur.idx === 0 && cur.rev === 0 ? " disabled" : "") + ">" + svg(ICON.back) + '</button><button type="button" class="st-btn" data-st-step="1">' + esc(main) + svg(ICON.next) + "</button></div></div>";
   }
   function whysHtml() {
     const sc = cur.scenes[cur.idx], st = (S().data && S().data.state) || {}, ans = (S().data && S().data.answers) || {};
@@ -241,7 +244,7 @@
     if (sc) S().go({ scene: sc.id });
   }
 
-  const api = { expand, state: () => cur, advance, retreat, load };
+  const api = { expand, mainText, state: () => cur, advance, retreat, load };
   PR.studyLesson = api;
   PR.on("study-now", onNow); PR.on("study-data", onData); PR.on("study-jobs", onJobs); PR.on("study-pick", onPick);
   if (typeof document !== "undefined" && document.addEventListener) {
