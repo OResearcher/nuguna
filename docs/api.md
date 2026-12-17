@@ -31,7 +31,7 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 | GET | `/api/library` | 文献库列表 `items`（每篇的 `id`、标题、作者、DOI、进度、笔记数等）和写操作要用的 `token` |
 | GET | `/api/p/<id>/answer-templates` | 返回三种内置回答方式的实际提示词，标准回答中的语言按当前论文解析 |
 | POST | `/api/chat/templates` | 传 `action`（默认 `create`，也可 `update`、`delete`）与自建模板 `id`；新建、编辑另传 `name` 和 `prompt`。编辑、删除可附上操作前的模板 `previous` 来检查并发更改。返回更新后的 `answer_prompts` |
-| POST | `/api/p/<id>/chat` | 阅读器流式问答。`answer_style` 可指定内置模式或自定义模板 ID。省略时继承当前对话，新对话取 `config.answer_prompts.default`。可选 `library_scope` 为 `{}`（全库）、`{"category":"…"}` 或 `{"papers":[…]}`。检索后返回 `sources` 和 `missing` 事件，并保存到该条回答。省略或传 null 使用当前论文 |
+| POST | `/api/p/<id>/chat` | 阅读器流式问答。`answer_style` 可指定内置模式或自定义模板 ID。省略时继承当前对话，新对话取 `config.answer_prompts.default`。可选 `library_scope` 为 `{}`（全库）、`{"category":"…"}` 或 `{"papers":[…]}`。检索后返回 `sources` 和 `missing` 事件，并保存到该条回答。省略或传 null 使用当前论文。题集模式可传 `study`：`{"problem": "p012-01", "scene": "…"}`，服务端把这道题和这一步加进上下文 |
 | POST | `/api/library/ask` | 传 `query`；自动检索可附 `category`，手动选文献则传 `papers` ID 数组。返回回答、来源、用量和未提供正文的所选论文 |
 | POST | `/api/p/{id}/suggest-categories` | 用默认问答模型生成分类候选；若已有待审建议，返回该建议 |
 | POST | `/api/p/{id}/review-categories` | 传建议 `id` 和确认的 `categories` 数组，空数组表示跳过 |
@@ -45,14 +45,13 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 | GET | `/api/p/{id}/study` | 题集模式的全部数据：`id`、`title`、`token`、`pages`（`n`、`w`、`h`、`img`）、`problems`（已套用 `fixes`、不含隐藏题，每题带 `lesson` 是否已有讲解）、`scanned`（已找题的页，`count`、`at`、`by`）、`concepts`（`id`、`name`、`one`）、`state`、`answers`、`jobs`、`target` |
 | GET | `/api/p/{id}/study/lesson/{题 id}` | `{"lesson": …\|null, "concept": …\|null}`：这道题的讲解和它用的公共概念 |
 | GET | `/api/p/{id}/study/jobs` | `{"jobs": […]}`：本篇最近 30 个任务，只在内存里，重启后清空 |
-| POST | `/api/p/{id}/study/state` | `{"ops": […], "client": "…"}`，返回 `{"rev", "state"}`。ops 幂等，`at`（ISO 时间）较新的赢，相同则后到的赢：`settings`、`at`、`mark`、`mark_del`、`seen`、`why`、`why_del`、`fix`。未知操作或非法值返回 400，且整批都不保存 |
+| POST | `/api/p/{id}/study/state` | `{"ops": […], "client": "…"}`，返回 `{"rev", "state"}`。ops 幂等，`at`（ISO 时间）较新的赢，相同则后到的赢：`settings`、`at`、`mark`、`mark_del`、`seen`、`why`、`why_del`（旧版“为什么？”，只为兼容旧页面保留）、`fix`。未知操作或非法值返回 400，且整批都不保存 |
 | POST | `/api/p/{id}/study/scan` | `{"pages": [12, 13], "model": "", "effort": "", "again": false}`，一次最多 5 页，已找过的页只有 `again` 为真才重做。返回 `{"jobs": […]}`，每页一个任务 |
 | POST | `/api/p/{id}/study/lesson` | `{"problems": ["p012-01"], "model", "effort", "again"}`，一次最多 5 题。`ahead` 为 `true` 表示预先生成，排在其他任务之后；同一题仍在排队时不带 `ahead` 再提交，会提前执行。返回 `{"jobs": […]}` |
-| POST | `/api/p/{id}/study/why` | `{"id": "<提问 id>", "model", "effort"}`；提问要先用 `state` 存好。返回 `{"jobs": […]}` |
 | POST | `/api/p/{id}/study/cancel` | `{"job": "j3"}`，返回 `{"jobs": […]}` |
 | GET | `/open?sha256=<完整 SHA-256>&block=<段落 id>` | 按指纹打开论文；也可用 `id=<论文 id>`。找到就跳到阅读页，找不到回文献库 |
 
-题集模式的任务是 `{"id", "kind": "scan"|"lesson"|"why", "key", "state": "queued"|"running"|"done"|"error"|"cancelled", "error", "model", "at", "done_at"}`。同一 `kind` 和 `key` 在排队或运行时不会重复建立，直接返回原任务。`model` 取“问 AI”模型名单（`GET /api/chat/models`）里的 `id`，为空用设置里这一用途的模型（`chat.study`，见该接口的 `study`），再没有就用默认模型；任务的 `role` 是 `scan`（找题）或 `lesson`（讲解和 why）。`effort` 为空表示默认，不被该模型接受的值返回 400。
+题集模式的任务是 `{"id", "kind": "scan"|"lesson", "key", "state": "queued"|"running"|"done"|"error"|"cancelled", "error", "model", "at", "done_at"}`。同一 `kind` 和 `key` 在排队或运行时不会重复建立，直接返回原任务。`model` 取“问 AI”模型名单（`GET /api/chat/models`）里的 `id`，为空用设置里这一用途的模型（`chat.study`，见该接口的 `study`），再没有就用默认模型；任务的 `role` 是 `scan`（找题）或 `lesson`（讲解）。题集模式的问 AI 用 `POST /api/p/<id>/chat`（带 `study`）。`effort` 为空表示默认，不被该模型接受的值返回 400。
 
 `/api/p/{id}/state` 是阅读页自己用的：会把论文标记成"打开过"、触发补图，外部工具读数据请用上面的 `part/*`。
 

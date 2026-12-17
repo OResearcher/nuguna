@@ -155,14 +155,14 @@ PDF 的 `paper.json` 在同一次写入中保存正文、`translation.done_pages
 | `pages/page-012.json` | 模型任务 | 这一页找出的题：`schema`、`page`、`at`、`by`、`problems`（示例：`page-012.json`） |
 | `lessons/p012-01.json` | 模型任务 | 单题讲解：`goal`、`check`、`terms`、`spots`、`steps`、`concept`、`scenes`（示例：`lesson.json`） |
 | `concepts.json` | 模型任务 | 公共概念 `{schema, concepts: {<id>: {…}}}`，已有的概念不会被覆盖（示例：`concept.json`） |
-| `answers.json` | 模型任务 | “为什么？”的回答 `{schema, answers: {<提问 id>: {text, by, at}}}`（示例：`answers.json`） |
+| `answers.json` | 旧版模型任务、迁移 | 旧版“为什么？”的回答 `{schema, answers: {<提问 id>: {text, by, at}}, moved}`。打开题集时这些问答会搬进论文聊天（一道题一段对话），原记录不删，搬过的提问 id 记在 `moved`，不会重复搬（示例：`answers.json`） |
 | `work/*.jpg` | 服务 | 给模型看的页图，可重新生成 |
 
 坐标一律是相对页宽、页高的 0~1 比例，`[x0, y0, x1, y1]`，保留四位小数。
 
 题（`problems[]`）：`id` 是 `p` + 三位页码 + `-` + 页内两位顺序；`no` 是书上的题号（字符串）；`boxes` 是题干和选项的框（分栏时有多个，不含答案和解析）；`kind` 为 `think`、`calc`、`memory`；`answer` 为 `{no, text, box, from}`，`from` 是 `book`（书上有）、`user`（用户填的）、`ai`（生成讲解时 AI 解出）、`""`（不知道，此时 `no` 为 0、`text` 为空）；`topic` 是所需概念的短名，用来把相同概念的题放在一起。
 
-`state.json` 的 ops：`settings`（只许 `model`、`effort`、`scan_model`、`scan_effort`、`lesson_model`、`lesson_effort`（题集按用途选的模型，缺省沿用 `model`/`effort`）、`order`、`follow`、`fold`，每个键各自比较时间，记在 `settings_at`）、`at`（上次位置）、`mark`（`o`、`tri`、`x`，同一 `at` 视为替换，按时间排序）、`mark_del`、`seen`（取较大的次数）、`why`、`why_del`（记 `deleted: true`）、`fix`（只许 `no`、`text`、`choices`、`answer`、`kind`、`topic`、`boxes`、`hidden`）。用户通过 `fix.answer` 填的答案在列表里显示为 `from: "user"`。
+`state.json` 的 ops：`settings`（只许 `model`、`effort`、`scan_model`、`scan_effort`、`lesson_model`、`lesson_effort`（题集按用途选的模型，缺省沿用 `model`/`effort`）、`order`、`follow`、`fold`，每个键各自比较时间，记在 `settings_at`）、`at`（上次位置）、`mark`（`o`、`tri`、`x`，同一 `at` 视为替换，按时间排序）、`mark_del`、`seen`（取较大的次数）、`why`、`why_del`（记 `deleted: true`；旧版“为什么？”，现在的页面不再发，只为兼容保留）、`fix`（只许 `no`、`text`、`choices`、`answer`、`kind`、`topic`、`boxes`、`hidden`）。用户通过 `fix.answer` 填的答案在列表里显示为 `from: "user"`。
 
 ## 数据目录里的其他文件
 
