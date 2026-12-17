@@ -92,18 +92,38 @@ test("개념 자리: 펼치면 7-1+5 = 11장면, 접으면 7장면", async () =>
   assert.equal(L.state().scenes.length, 11);
 });
 
-test("첫 장면 위에 늘 답, check.same 이 false 면 확인 띠", async () => {
+test("진행 머리에 늘 정답, check.same 이 false 면 첫 장면에 확인 띠", async () => {
   const same = boot();
   same.S.go({ problem: "p012-01" }); await tick();
   assert.equal(same.L.state().scenes[same.L.state().idx].at, "intro");
-  assert.ok(same.scene().includes("st-answer") && same.scene().includes("4 \\times 10^{-3}"));
+  assert.ok(!same.scene().includes("st-answer"), "답 줄은 장면에 없다");
   assert.ok(!same.scene().includes("st-band"));
-  assert.ok(same.route().includes('class="st-goal"'), "길 끝에는 늘 정답");
+  assert.ok(same.route().includes('class="st-goal"') && same.route().includes("4 \\times 10^{-3}"), "진행 머리에 늘 정답");
 
   const diff = boot({ check: { same: false, mine: "$0.5$초", note: "책과 다르게 나와요" } });
   diff.S.go({ problem: "p012-01" }); await tick();
   const html = diff.scene();
   assert.ok(html.includes("st-band") && html.includes("需要确认") && html.includes("$0.5$초") && html.includes("책과 다르게 나와요"));
+});
+
+test("접기 단추는 단계 목록 팝오버의 개념 묶음 줄에 있다", async () => {
+  const { S, route } = boot();
+  S.go({ problem: "p012-01" }); await tick();
+  const [head, menu] = route().split('class="st-steps st-glass"');
+  assert.ok(menu.startsWith(" hidden"), "처음에는 닫혀 있다");
+  assert.ok(!head.includes("data-st-fold"), "길 위에는 없다");
+  const rows = menu.split('class="st-steps-row"').slice(1);
+  assert.equal(rows.filter((r) => r.includes("data-st-fold")).length, 1);
+});
+
+test("lines 장면에는 식 띠가 없고, 설명 글은 장면 스크롤 안에 있다", async () => {
+  const { S, scene, say } = boot();
+  S.go({ problem: "p012-01" }); await tick();
+  S.go({ scene: "read" });
+  assert.ok(scene().includes("st-strip"), "그림이 svg 면 식 띠");
+  assert.ok(scene().includes('class="st-body"') && !say().includes("st-body") && say().includes("st-foot"));
+  S.go({ scene: "put" });
+  assert.ok(!scene().includes("st-strip"));
 });
 
 test("장면을 옮기면 study-spots 가 책에서 짚을 곳을 보낸다", async () => {
