@@ -67,7 +67,7 @@
     rc.lesson = d && d.lesson;
     $(".st-route").innerHTML = routeHtml();
     $(".st-scene").innerHTML = '<h1 class="st-title">' + esc(t("拿出纸和笔")) + '</h1><div class="st-skim st-recall">' + (F().clip(p) || '<div class="st-clip st-textonly">' + S().rich(p.text || "") + "</div>") + '<div class="st-road-box"></div></div>';
-    $(".st-say").innerHTML = '<div class="st-words"><div class="st-body"><p>' + esc(t("先在纸上写，或者说出来，再按“看答案”。先按的话就不算回想了。")) + "</p></div>" + undoHtml() + '</div><div class="st-foot"><div class="st-go"></div></div>';
+    $(".st-say").innerHTML = '<div class="st-words"><div class="st-body"><p>' + esc(t("先在纸上写，或者说出来，再按“看答案”。先按的话就不算回想了。")) + "</p></div>" + undoHtml() + '</div><div class="st-foot">' + (PR.studyAsk ? '<div class="st-ask">' + PR.studyAsk.button(id) + "</div>" : "") + '<div class="st-go"></div></div>';
     paintSteps();
     S().spots({ problem: id, keys: ["stem"], cover: true, terms: [], spots: [] });
   }
@@ -103,7 +103,7 @@
     const b = e.target.closest && e.target.closest("#stLesson button");
     if (!b || S().now.mode !== "recall") return;
     const d = b.dataset;
-    if (d.stAns != null) reveal(+d.stAns); else if (d.stGrade) grade(d.stGrade); else if ("stUndo" in d) undo();
+    if (d.stAns != null) reveal(+d.stAns); else if (d.stGrade) grade(d.stGrade); else if ("stUndo" in d) undo(); else if (d.saOpen) PR.studyAsk.open({ problem: d.saOpen, from: b });
   });
   document.addEventListener("keydown", (e) => {
     if (S().now.mode !== "recall" || e.altKey || e.ctrlKey || e.metaKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || "")) return;
