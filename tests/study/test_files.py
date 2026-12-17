@@ -205,9 +205,7 @@ class LessonTest(Base):
         self.assertEqual(files.concepts(self.ws)["c-new"]["name"], "새 개념")
         self.assertTrue(files.problem(self.ws, "p012-03")["lesson"])
 
-    def test_save_answer_and_overview(self):
-        files.save_answer(self.ws, "w2", "답이에요", {"model": "M", "engine": "claude", "effort": ""})
-        self.assertEqual(files.answers(self.ws)["w2"]["text"], "답이에요")
+    def test_overview(self):
         self.assertIn("w1", files.answers(self.ws))
         ov = files.overview(self.ws, [{"id": "j1"}])
         self.assertEqual(set(ov), {"id", "title", "pages", "problems", "scanned", "concepts", "state", "answers", "jobs", "target"})

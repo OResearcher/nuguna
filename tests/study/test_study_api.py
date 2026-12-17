@@ -131,9 +131,9 @@ class StudyApiTest(unittest.TestCase):
                 self.assertEqual(self.json(url, {"problems": ["p012-02"], **extra})[0], 200)
         self.assertEqual([c.kwargs["ahead"] for c in submit.call_args_list], [True, False, False])
 
-    def test_lesson_why_cancel_validation(self):
+    def test_lesson_cancel_validation(self):
         self.assertEqual(self.json(f"/api/p/{PID}/study/lesson", {"problems": ["p012-99"]})[0], 400)
-        self.assertEqual(self.json(f"/api/p/{PID}/study/why", {"id": "nope"})[0], 400)
+        self.assertEqual(self.json(f"/api/p/{PID}/study/why", {"id": "w1"})[0], 404)
         self.assertEqual(self.json(f"/api/p/{PID}/study/scan", {"pages": [13], "effort": "bogus"})[0], 400)
         status, data = self.json(f"/api/p/{PID}/study/cancel", {"job": "j999"})
         self.assertEqual(status, 200)

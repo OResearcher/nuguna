@@ -1,4 +1,4 @@
-"""문제집 모드의 작업 줄: 문제 찾기(scan)·해설 만들기(lesson)·"왜?" 답(why). 문서마다 최근 30개를 메모리에만 둔다.
+"""문제집 모드의 작업 줄: 문제 찾기(scan)·해설 만들기(lesson). 문서마다 최근 30개를 메모리에만 둔다.
 기존 server/jobs.py의 작은 작업 줄(_small_loop, cancels)과 같은 방식이고, 모델을 부르는 일은 generate.py가 한다."""
 from __future__ import annotations
 
@@ -13,12 +13,12 @@ from ..engines import engines
 from ..library.store import now_iso
 from . import files
 
-KINDS = ("scan", "lesson", "why")
-MAX_KEYS = {"scan": 5, "lesson": 5, "why": 1}
+KINDS = ("scan", "lesson")
+MAX_KEYS = {"scan": 5, "lesson": 5}
 KEEP = 30
-ROLE = {"scan": "scan", "lesson": "lesson", "why": "lesson"}  # 작업 종류 → 문제집 AI 역할
+ROLE = {"scan": "scan", "lesson": "lesson"}  # 작업 종류 → 문제집 AI 역할
 # 작을수록 먼저 꺼낸다. 미리 만드는 해설(ahead)은 지금 보는 것들 뒤에 선다
-PRIO = {"why": 0, "lesson": 1, "scan": 2}
+PRIO = {"lesson": 1, "scan": 2}
 PRIO_AHEAD = 3
 ACTIVE = ("queued", "running")
 
@@ -68,13 +68,8 @@ class StudyJobs:
             pages = len(((ws.load("paper") or {}).get("meta") or {}).get("pages") or [])
             if not key.isdigit() or not 1 <= int(key) <= pages:
                 raise ValueError(tr("页码不对：{page}", page=key[:20]))
-        elif kind == "lesson":
-            if not files.problem(ws, key):
-                raise ValueError(tr("没有这道题：{id}", id=key[:40]))
-        else:
-            why = (files.load_state(ws).get("whys") or {}).get(key)
-            if not why or why.get("deleted"):
-                raise ValueError(tr("没有这条提问：{id}", id=key[:40]))
+        elif not files.problem(ws, key):
+            raise ValueError(tr("没有这道题：{id}", id=key[:40]))
 
     def submit(self, ws, kind: str, keys: list, model: str = "", effort: str = "", ahead: bool = False) -> list[dict]:
         if kind not in KINDS:
@@ -157,10 +152,8 @@ class StudyJobs:
                 from . import generate  # 실행할 때 불러 온다(모델 쪽 코드는 W2)
                 if job["kind"] == "scan":
                     generate.scan_page(ws, int(job["key"]), ecfg, by, cancel)
-                elif job["kind"] == "lesson":
-                    generate.make_lesson(ws, job["key"], ecfg, by, cancel)
                 else:
-                    generate.answer_why(ws, job["key"], ecfg, by, cancel)
+                    generate.make_lesson(ws, job["key"], ecfg, by, cancel)
                 state, error = "done", ""
             except engines.Cancelled:
                 state, error = "cancelled", ""

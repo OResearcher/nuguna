@@ -1,4 +1,12 @@
 {
+  "当前题目": "Current problem",
+  "这题先不带上": "Send without this problem",
+  "看着题目提问": "Ask about this problem",
+  "现在看的题目和步骤会一起发给 AI。不懂哪一步、为什么，直接问。": "The problem and step you’re viewing are sent along. Ask about any step or reason that isn’t clear.",
+  "这一步为什么是这样？": "Why does this step work this way?",
+  "能再举一个更简单的例子吗？": "Can you give a simpler example?",
+  "为什么答案是这个？": "Why is this the answer?",
+  "第 {page} 页 {no} 题的提问": "Questions on page {page}, no. {no}",
   "写出来了": "Wrote it out",
   "理由卡住了": "Stuck on why",
   "想不起来": "Couldn’t recall",

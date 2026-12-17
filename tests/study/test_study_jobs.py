@@ -94,9 +94,9 @@ class JobsTest(unittest.TestCase):
         cfg = {"chat": {"study": {"scan": {"model": "", "effort": "low"}, "lesson": {"model": "sonnet", "effort": "high"}}}}
         with patch("easyread.study.jobs.config.load", lambda: cfg), \
                 patch.object(generate, "scan_page", lambda *a, **k: None), \
-                patch.object(generate, "answer_why", lambda *a, **k: None):
+                patch.object(generate, "make_lesson", lambda *a, **k: None):
             (a,) = self.submit()
-            (b,) = self.submit("why", ["w1"])
+            (b,) = self.submit("lesson", ["p012-02"])
             wait_for(self.jobs, self.ws.id, a["id"])
             wait_for(self.jobs, self.ws.id, b["id"])
         self.assertEqual((a["role"], a["model"]), ("scan", "Claude Sonnet · low"))
@@ -120,15 +120,12 @@ class JobsTest(unittest.TestCase):
         self.assertEqual(got, ["high", "high"])
         self.assertEqual(b["model"], "Claude Sonnet")
 
-    def test_lesson_and_why_dispatch(self):
+    def test_lesson_dispatch(self):
         got = []
-        with patch.object(generate, "make_lesson", lambda ws, pid, *a, **k: got.append(("lesson", pid))), \
-                patch.object(generate, "answer_why", lambda ws, wid, *a, **k: got.append(("why", wid))):
+        with patch.object(generate, "make_lesson", lambda ws, pid, *a, **k: got.append(("lesson", pid))):
             (a,) = self.submit("lesson", ["p012-02"])
-            (b,) = self.submit("why", ["w1"])
             wait_for(self.jobs, self.ws.id, a["id"])
-            wait_for(self.jobs, self.ws.id, b["id"])
-        self.assertCountEqual(got, [("lesson", "p012-02"), ("why", "w1")])
+        self.assertEqual(got, [("lesson", "p012-02")])
 
     def test_error_is_recorded(self):
         def boom(*a, **k):
@@ -197,15 +194,12 @@ class JobsTest(unittest.TestCase):
 
     def test_queue_order_follows_priority_then_arrival(self):
         self.idle_jobs()
-        files.post_state(self.ws, [{"op": "why", "id": "w-prio", "problem": "p012-01", "scene": "", "title": "t",
-                                    "text": "왜?", "at": "2026-01-01T00:00:00+00:00"}], "test")
         self.jobs.submit(self.ws, "lesson", ["p012-02"], ahead=True)
         self.submit(keys=("12", "13"))
         self.submit(kind="lesson", keys=("p012-01",))
-        self.submit(kind="why", keys=("w-prio",))
-        got = [self.jobs.queue.get_nowait()[3] for _ in range(5)]
+        got = [self.jobs.queue.get_nowait()[3] for _ in range(4)]
         self.assertEqual([(j["kind"], j["key"]) for j in got],
-                         [("why", "w-prio"), ("lesson", "p012-01"), ("scan", "12"), ("scan", "13"), ("lesson", "p012-02")])
+                         [("lesson", "p012-01"), ("scan", "12"), ("scan", "13"), ("lesson", "p012-02")])
 
     def test_ahead_lesson_is_raised_when_opened_and_runs_once(self):
         self.idle_jobs()
@@ -237,23 +231,13 @@ class JobsTest(unittest.TestCase):
             ("scan", [], "", ""),
             ("lesson", ["p012-99"], "", ""),
             ("lesson", ["../x"], "", ""),
-            ("why", ["nope"], "", ""),
-            ("why", ["w1", "w2"], "", ""),
+            ("why", ["w1"], "", ""),
             ("other", ["1"], "", ""),
         ]
         for kind, keys, model, effort in cases:
             with self.assertRaises(ValueError, msg=str((kind, keys, model, effort))):
                 self.submit(kind, keys, model, effort)
         self.assertEqual(self.jobs.list(self.ws.id), [])
-
-    def test_deleted_why_is_rejected(self):
-        files.post_state(self.ws, [{"op": "why_del", "id": "w1", "at": "2026-12-30T00:00:00.000+09:00"}], "")
-        try:
-            with self.assertRaises(ValueError):
-                self.submit("why", ["w1"])
-        finally:
-            files.post_state(self.ws, [{"op": "why", "id": "w1", "problem": "p012-01", "scene": "concept/make", "title": "t", "text": "왜 E가 지워져도 되나요?",
-                                        "at": "2026-12-31T00:00:00.000+09:00"}], "")
 
     def test_keeps_only_30_recent(self):
         with patch.object(generate, "scan_page", lambda *a, **k: None):
