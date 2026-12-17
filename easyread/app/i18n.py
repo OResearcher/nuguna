@@ -93,7 +93,7 @@ def system_lang() -> str:
             return _tag_lang(first)
         except (OSError, subprocess.SubprocessError):
             pass
-    return "zh"  # 判断不出来时保持原来的中文
+    return "ko"  # 判断不出来时用韩文：Nuguna 以韩文为主（EasyRead 原来是中文）
 
 
 def choice() -> str:
