@@ -56,13 +56,37 @@
     watchJobs();
     return d;
   };
-  /* 설명은 한 번 받으면 기억한다. again이면 새로 받는다. → {lesson, concept} */
-  S.lesson = async function (id, again) {
-    if (!again && S.lessons[id]) return S.lessons[id];
-    const d = await S.api("lesson/" + encodeURIComponent(id));
-    if (d.lesson) S.lessons[id] = d;
-    return d;
+  /* 설명은 한 번 받으면 기억한다. again이면 새로 받는다. 같은 것을 받는 중이면 그 요청을 같이 쓴다. → {lesson, concept} */
+  const inflight = new Map();
+  S.lesson = function (id, again) {
+    if (!again && S.lessons[id]) return Promise.resolve(S.lessons[id]);
+    if (inflight.has(id)) return inflight.get(id);
+    const p = S.api("lesson/" + encodeURIComponent(id)).then((d) => {
+      if (inflight.get(id) === p && d.lesson) S.lessons[id] = d; // 그사이 새로 만들어졌으면 옛 답은 기억하지 않는다
+      return d;
+    }).finally(() => { if (inflight.get(id) === p) inflight.delete(id); });
+    inflight.set(id, p);
+    return p;
   };
+
+  /* 다음 문제의 이미 만든 설명을 쉬는 시간에 미리 받는다. list는 공부하는 차례대로 */
+  S.nextIds = (list, currentId, k) => {
+    const i = list.findIndex((p) => p.id === currentId);
+    return i < 0 ? [] : list.slice(i + 1, i + 1 + k).filter((p) => p.lesson).map((p) => p.id);
+  };
+  const idle = (fn) => (window.requestIdleCallback ? window.requestIdleCallback(fn) : setTimeout(fn, 300));
+  let aheadOf = "";
+  PR.on("study-now", (now) => {
+    if (!["skim", "learn", "recall"].includes(now.mode) || !now.problem || now.problem === aheadOf) return;
+    aheadOf = now.problem;
+    idle(() => {
+      if (!S.data || !PR.studySchedule) return; // schedule.js는 이 파일 뒤에 실린다
+      const list = PR.studySchedule.order(S.data.problems || [], S.setting("order", "concept"));
+      S.nextIds(list, S.now.problem, 2).forEach((id) => {
+        if (!S.lessons[id] && !inflight.has(id)) S.lesson(id).catch(() => {});
+      });
+    });
+  });
 
   /* ---------- 기록（ops）: 화면에 바로 반영하고, 모아서 보낸다. 실패하면 브라우저에 남겨 두고 다시 보낸다 ---------- */
   const KEY = "easyread-study-ops:" + pid;
@@ -146,22 +170,40 @@
 
   /* ---------- 작업 ---------- */
   const busy = (jobs) => (jobs || []).some((j) => j.state === "queued" || j.state === "running");
-  let watching = false;
+  S.jobsSig = (jobs) => (jobs || []).map((j) => j.id + ":" + j.state).join(",");
+  S.pollDelay = (elapsedMs) => (elapsedMs < 20000 ? 1500 : elapsedMs < 60000 ? 3000 : 5000);
+  /* ms만큼 쉰다. 탭이 숨어 있으면 타이머 없이 기다리다가, 다시 보이면 바로 끝낸다 */
+  const pause = (ms) => new Promise((resolve) => {
+    let timer = null, hid = false;
+    const done = () => { document.removeEventListener("visibilitychange", see); resolve(); };
+    function see() {
+      if (document.hidden) { hid = true; clearTimeout(timer); } else if (hid) done();
+    }
+    document.addEventListener("visibilitychange", see);
+    if (document.hidden) hid = true; else timer = setTimeout(done, ms);
+  });
+  let watching = false, busySince = 0;
   async function watchJobs() {
-    if (watching || !busy(S.data && S.data.jobs)) return;
+    if (watching) return;
+    if (!busy(S.data && S.data.jobs)) { busySince = 0; return; }
     watching = true;
+    busySince = busySince || Date.now();
+    let finished = false;
     try {
-      while (busy(S.data.jobs)) {
-        await new Promise((r) => setTimeout(r, 1500));
+      while (!finished && busy(S.data.jobs)) {
+        await pause(S.pollDelay(Date.now() - busySince));
         const before = new Map(S.data.jobs.map((j) => [j.id, j.state]));
         const { jobs } = await S.api("jobs").catch(() => ({ jobs: S.data.jobs }));
+        const changed = S.jobsSig(jobs) !== S.jobsSig(S.data.jobs);
         S.data.jobs = jobs;
-        PR.emit("study-jobs", jobs);
+        if (changed) PR.emit("study-jobs", jobs);
         const done = jobs.filter((j) => before.get(j.id) !== j.state && j.state === "done");
-        done.forEach((j) => { if (j.kind === "lesson") delete S.lessons[j.key]; });
-        if (done.length) { watching = false; await S.load(); return; }
+        done.forEach((j) => { if (j.kind === "lesson") { delete S.lessons[j.key]; inflight.delete(j.key); } });
+        finished = done.length > 0;
       }
     } finally { watching = false; }
+    if (finished) await S.load(); // load가 남은 작업의 감시를 이어 받는다
+    else busySince = 0;
   }
   /* 화면을 연다: 자료를 받고 지난번 보던 곳으로 */
   S.start = async function () {

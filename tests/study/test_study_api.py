@@ -124,6 +124,13 @@ class StudyApiTest(unittest.TestCase):
             self.assertEqual([j["key"] for j in data["jobs"]], ["12", "13"])
             self.assertTrue(data["jobs"][0]["model"].endswith(" · low"))
 
+    def test_lesson_passes_ahead(self):
+        url = f"/api/p/{PID}/study/lesson"
+        with patch.object(self.app.study, "submit", return_value=[]) as submit:
+            for extra in ({"ahead": True}, {}, {"ahead": "true"}):
+                self.assertEqual(self.json(url, {"problems": ["p012-02"], **extra})[0], 200)
+        self.assertEqual([c.kwargs["ahead"] for c in submit.call_args_list], [True, False, False])
+
     def test_lesson_why_cancel_validation(self):
         self.assertEqual(self.json(f"/api/p/{PID}/study/lesson", {"problems": ["p012-99"]})[0], 400)
         self.assertEqual(self.json(f"/api/p/{PID}/study/why", {"id": "nope"})[0], 400)

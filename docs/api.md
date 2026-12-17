@@ -47,7 +47,7 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 | GET | `/api/p/{id}/study/jobs` | `{"jobs": […]}`：本篇最近 30 个任务，只在内存里，重启后清空 |
 | POST | `/api/p/{id}/study/state` | `{"ops": […], "client": "…"}`，返回 `{"rev", "state"}`。ops 幂等，`at`（ISO 时间）较新的赢，相同则后到的赢：`settings`、`at`、`mark`、`mark_del`、`seen`、`why`、`why_del`、`fix`。未知操作或非法值返回 400，且整批都不保存 |
 | POST | `/api/p/{id}/study/scan` | `{"pages": [12, 13], "model": "", "effort": "", "again": false}`，一次最多 5 页，已找过的页只有 `again` 为真才重做。返回 `{"jobs": […]}`，每页一个任务 |
-| POST | `/api/p/{id}/study/lesson` | `{"problems": ["p012-01"], "model", "effort", "again"}`，一次最多 5 题。返回 `{"jobs": […]}` |
+| POST | `/api/p/{id}/study/lesson` | `{"problems": ["p012-01"], "model", "effort", "again"}`，一次最多 5 题。`ahead` 为 `true` 表示预先生成，排在其他任务之后；同一题仍在排队时不带 `ahead` 再提交，会提前执行。返回 `{"jobs": […]}` |
 | POST | `/api/p/{id}/study/why` | `{"id": "<提问 id>", "model", "effort"}`；提问要先用 `state` 存好。返回 `{"jobs": […]}` |
 | POST | `/api/p/{id}/study/cancel` | `{"job": "j3"}`，返回 `{"jobs": […]}` |
 | GET | `/open?sha256=<完整 SHA-256>&block=<段落 id>` | 按指纹打开论文；也可用 `id=<论文 id>`。找到就跳到阅读页，找不到回文献库 |

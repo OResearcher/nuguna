@@ -144,6 +144,42 @@ class JobsTest(unittest.TestCase):
             wait_for(self.jobs, self.ws.id, d["id"])
         self.assertNotEqual(a["id"], d["id"])
 
+    def idle_jobs(self):
+        """일꾼 없이 만든다. 큐에 쌓은 뒤 직접 꺼내거나 일꾼 하나를 띄운다(순서가 정해진다)."""
+        with patch.object(StudyJobs, "_loop", lambda self: None):
+            self.jobs = StudyJobs(FakeLib(self.ws))
+
+    def test_queue_order_follows_priority_then_arrival(self):
+        self.idle_jobs()
+        files.post_state(self.ws, [{"op": "why", "id": "w-prio", "problem": "p012-01", "scene": "", "title": "t",
+                                    "text": "왜?", "at": "2026-01-01T00:00:00+00:00"}], "test")
+        self.jobs.submit(self.ws, "lesson", ["p012-02"], ahead=True)
+        self.submit(keys=("12", "13"))
+        self.submit(kind="lesson", keys=("p012-01",))
+        self.submit(kind="why", keys=("w-prio",))
+        got = [self.jobs.queue.get_nowait()[3] for _ in range(5)]
+        self.assertEqual([(j["kind"], j["key"]) for j in got],
+                         [("why", "w-prio"), ("lesson", "p012-01"), ("scan", "12"), ("scan", "13"), ("lesson", "p012-02")])
+
+    def test_ahead_lesson_is_raised_when_opened_and_runs_once(self):
+        self.idle_jobs()
+        ran = []
+        (scan,) = self.submit(keys=("12",))
+        (early,) = self.jobs.submit(self.ws, "lesson", ["p012-02"], ahead=True)
+        (again,) = self.jobs.submit(self.ws, "lesson", ["p012-02"], ahead=True)
+        self.assertEqual((again["id"], again["prio"], self.jobs.queue.qsize()), (early["id"], 3, 2))
+        (opened,) = self.submit(kind="lesson", keys=("p012-02",))
+        self.assertEqual((opened["id"], opened["prio"], self.jobs.queue.qsize()), (early["id"], 1, 3))
+        with patch.object(generate, "scan_page", lambda *a, **k: ran.append("scan")), \
+                patch.object(generate, "make_lesson", lambda *a, **k: ran.append("lesson")):
+            threading.Thread(target=self.jobs._loop, daemon=True).start()
+            wait_for(self.jobs, self.ws.id, scan["id"])
+            end = time.time() + 5
+            while self.jobs.queue.qsize() and time.time() < end:  # 남은 옛 항목까지 꺼낸다
+                time.sleep(0.01)
+            time.sleep(0.1)
+        self.assertEqual(ran, ["lesson", "scan"])
+
     def test_invalid_input_raises_value_error(self):
         cases = [
             ("scan", ["12"], "nope", ""),
