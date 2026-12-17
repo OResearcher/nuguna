@@ -8,7 +8,7 @@ from unittest.mock import patch
 from easyread.engines.engines import Cancelled
 from easyread.library.store import Workspace
 from easyread.study import files, generate
-from easyread.study.jobs import StudyJobs
+from easyread.study.jobs import StudyJobs, pick
 from tests.study import sample
 
 MODEL = {"id": "sonnet", "engine": "claude", "model": "sonnet"}
@@ -30,6 +30,22 @@ def wait_for(jobs, pid, job_id, states=("done", "error", "cancelled"), timeout=1
             return job
         time.sleep(0.01)
     raise AssertionError(f"작업 {job_id}이 {states} 중 하나가 되지 않았다: {job}")
+
+
+class PickTest(unittest.TestCase):
+    CFG = {"chat": {"models": [{"id": "opus"}, {"id": "sonnet"}, {"id": "gpt"}], "default": "opus",
+                    "study": {"scan": {"model": "gpt", "effort": "low"}, "lesson": {"model": "", "effort": "high"}}}}
+
+    def test_table(self):
+        self.assertEqual(pick(self.CFG, "scan", "sonnet", ""), ("sonnet", "", "doc"))
+        self.assertEqual(pick(self.CFG, "scan", "sonnet", "max"), ("sonnet", "max", "doc"))
+        self.assertEqual(pick(self.CFG, "scan"), ("gpt", "low", "settings"))
+        self.assertEqual(pick(self.CFG, "scan", "", "max"), ("gpt", "max", "settings"))
+        self.assertEqual(pick(self.CFG, "lesson"), ("opus", "high", "default"))
+
+    def test_removed_settings_model_falls_back_to_default(self):
+        cfg = {"chat": {**self.CFG["chat"], "models": [{"id": "opus"}]}}
+        self.assertEqual(pick(cfg, "scan"), ("opus", "low", "default"))
 
 
 class JobsTest(unittest.TestCase):
@@ -73,6 +89,36 @@ class JobsTest(unittest.TestCase):
             (job,) = self.submit(model="sonnet")
             wait_for(self.jobs, self.ws.id, job["id"])
         self.assertEqual(job["model"], "Claude Sonnet")
+
+    def test_role_and_settings_effort_are_recorded(self):
+        cfg = {"chat": {"study": {"scan": {"model": "", "effort": "low"}, "lesson": {"model": "sonnet", "effort": "high"}}}}
+        with patch("easyread.study.jobs.config.load", lambda: cfg), \
+                patch.object(generate, "scan_page", lambda *a, **k: None), \
+                patch.object(generate, "answer_why", lambda *a, **k: None):
+            (a,) = self.submit()
+            (b,) = self.submit("why", ["w1"])
+            wait_for(self.jobs, self.ws.id, a["id"])
+            wait_for(self.jobs, self.ws.id, b["id"])
+        self.assertEqual((a["role"], a["model"]), ("scan", "Claude Sonnet · low"))
+        self.assertEqual((b["role"], b["model"]), ("lesson", "Claude Sonnet · high"))
+        with self.assertRaises(ValueError):
+            self.submit(model="nope")
+
+    def test_card_effort_is_kept_and_unsupported_settings_effort_is_dropped(self):
+        got = []
+        cfg = {"chat": {"study": {"scan": {"model": "", "effort": "persistent"}}}}
+        card = lambda c, mid: ({"engine": "claude", "claude": {"model": "sonnet", "reasoning_effort": "high"}}, MODEL)
+        with patch("easyread.study.jobs.chat_models.engine_cfg", card), \
+                patch.object(generate, "scan_page", lambda ws, n, ecfg, by, cancel, meter=None: got.append(ecfg["claude"]["reasoning_effort"])):
+            (a,) = self.submit(keys=("1",))
+            wait_for(self.jobs, self.ws.id, a["id"])
+            with patch("easyread.study.jobs.config.load", lambda: cfg):
+                (b,) = self.submit(keys=("2",))
+                wait_for(self.jobs, self.ws.id, b["id"])
+                with self.assertRaises(ValueError):
+                    self.submit(keys=("3",), effort="persistent")
+        self.assertEqual(got, ["high", "high"])
+        self.assertEqual(b["model"], "Claude Sonnet")
 
     def test_lesson_and_why_dispatch(self):
         got = []

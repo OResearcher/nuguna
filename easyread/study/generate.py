@@ -11,6 +11,7 @@ from ..translate import langs
 from . import files, normalize, pictures, prompts
 
 WHY_LIMIT = 4000
+WHY_HISTORY = 6  # 이어서 물을 때 함께 넘기는 앞선 질문·답 수
 
 
 def _now() -> str:
@@ -91,13 +92,26 @@ def _why_scene(ws, problem_id: str, scene_id: str) -> dict:
     return next((s for s in scenes if s.get("id") == want), {})
 
 
+def _history(ws, state: dict, why_id: str, why: dict) -> list[dict]:
+    """같은 문제의 앞선 질문·답(지운 것, 답 없는 것 빼고) 최근 WHY_HISTORY개, 오래된 것부터."""
+    answers = files.answers(ws)
+    at = why.get("at") or ""
+    rows = [(w.get("at") or "", i, w) for i, w in (state.get("whys") or {}).items()
+            if i != why_id and not w.get("deleted") and w.get("problem") == why.get("problem")
+            and (w.get("at") or "") < at and (answers.get(i) or {}).get("text")]
+    return [{"q": w.get("text") or "", "a": answers[i]["text"], "scene": (w.get("title") or "") if w.get("scene") else ""}
+            for _, i, w in sorted(rows, key=lambda r: r[:2])[-WHY_HISTORY:]]
+
+
 def answer_why(ws, why_id: str, ecfg: dict, by: dict, cancel, meter=None) -> None:
-    why = (files.load_state(ws).get("whys") or {}).get(why_id)
+    state = files.load_state(ws)
+    why = (state.get("whys") or {}).get(why_id)
     if not why or why.get("deleted"):
         raise ValueError(f"no such why: {why_id}")
     problem = files.problem(ws, why.get("problem") or "") or {}
     scene = _why_scene(ws, why.get("problem") or "", str(why.get("scene") or ""))
-    prompt = prompts.why(problem, scene, why.get("title") or "", why.get("text") or "", _lang(ws))
+    title = (why.get("title") or "") if why.get("scene") else ""
+    prompt = prompts.why(problem, scene, title, why.get("text") or "", _lang(ws), _history(ws, state, why_id, why))
     text = engines.run(ecfg, prompt, ws.root, [], cancel, meter).strip()[:WHY_LIMIT].strip()
     if not text:
         raise engines.EngineError(tr("模型没有给出回答"))

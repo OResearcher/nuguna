@@ -16,10 +16,21 @@ from . import files
 KINDS = ("scan", "lesson", "why")
 MAX_KEYS = {"scan": 5, "lesson": 5, "why": 1}
 KEEP = 30
+ROLE = {"scan": "scan", "lesson": "lesson", "why": "lesson"}  # 작업 종류 → 문제집 AI 역할
 # 작을수록 먼저 꺼낸다. 미리 만드는 해설(ahead)은 지금 보는 것들 뒤에 선다
 PRIO = {"why": 0, "lesson": 1, "scan": 2}
 PRIO_AHEAD = 3
 ACTIVE = ("queued", "running")
+
+
+def pick(cfg: dict, role: str, model: str = "", effort: str = "") -> tuple[str, str, str]:
+    """어떤 AI를 쓰나: (model id, effort, from). from은 doc | settings | default. 화면(E.pick)과 같은 규칙.
+    문서에 model이 있으면 문서 값 그대로, 없으면 설정의 역할 값, 그것도 없으면 "AI에게 질문" 기본값."""
+    if model:
+        return model, effort, "doc"
+    row = chat_models.study_of(cfg)[role]  # 목록에서 사라진 설정 id는 여기서 ""가 된다
+    mid = row["model"] or chat_models.find(cfg, None).get("id") or ""
+    return mid, effort or row["effort"], "settings" if row["model"] else "default"
 
 
 class StudyJobs:
@@ -35,14 +46,20 @@ class StudyJobs:
             threading.Thread(target=self._loop, daemon=True).start()
 
     # ---------- 접수 ----------
-    def _engine(self, model: str, effort: str) -> tuple[dict, dict]:
+    def _engine(self, role: str, model: str, effort: str) -> tuple[dict, dict]:
         cfg = config.load()
-        if not model:
-            model = chat_models.find(cfg, None).get("id") or ""
-        elif not any(m.get("id") == model for m in chat_models.models(cfg)):
+        if model and not any(m.get("id") == model for m in chat_models.models(cfg)):
             raise ValueError(tr("没有这个模型"))
+        asked = effort
+        model, effort, _ = pick(cfg, role, model, effort)
         ecfg, m = chat_models.engine_cfg(cfg, model)
-        chat_options.apply(ecfg, {"reasoning_effort": effort})
+        if effort:  # ""는 모델 기본값: 카드에 정해 둔 추론 레벨을 지우지 않는다
+            try:
+                chat_options.apply(ecfg, {"reasoning_effort": effort})
+            except ValueError:
+                if asked:
+                    raise
+                effort = ""  # 설정에 남은 단계를 이 모델이 안 받으면 오류 대신 모델 기본값
         ecfg = engines.for_translation(ecfg)
         return ecfg, {"model": chat_models.label(m), "engine": ecfg["engine"], "effort": effort}
 
@@ -68,8 +85,9 @@ class StudyJobs:
         model, effort = str(model or ""), str(effort or "")
         for key in keys:
             self._check(ws, kind, key)
-        ecfg, by = self._engine(model, effort)
-        label = by["model"] + (" · " + effort if effort else "")
+        role = ROLE[kind]
+        ecfg, by = self._engine(role, model, effort)
+        label = by["model"] + (" · " + by["effort"] if by["effort"] else "")
         prio = PRIO_AHEAD if ahead and kind == "lesson" else PRIO[kind]
         out = []
         with self.lock:
@@ -84,7 +102,7 @@ class StudyJobs:
                     out.append(dict(same))
                     continue
                 self.seq += 1
-                job = {"id": f"j{self.seq}", "kind": kind, "key": key, "state": "queued", "error": "", "model": label,
+                job = {"id": f"j{self.seq}", "kind": kind, "role": role, "key": key, "state": "queued", "error": "", "model": label,
                        "at": now_iso(), "done_at": "", "prio": prio}
                 rows.append(job)
                 cancel = self.cancels[job["id"]] = threading.Event()

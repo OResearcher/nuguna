@@ -40,6 +40,10 @@ class OpsTest(Base):
         self.assertEqual(files.apply_ops(s, [{"op": "settings", "set": {"model": "a"}, "at": T2}]), [])
         self.assertEqual(s["rev"], rev)
 
+    def test_role_settings_keys_are_accepted(self):
+        keys = {"scan_model": "a", "scan_effort": "low", "lesson_model": "", "lesson_effort": "high"}
+        self.assertEqual(len(files.apply_ops(files.empty_state(), [{"op": "settings", "set": keys, "at": T1}])), 4)
+
     def test_settings_fold_and_effort(self):
         s = self.state()
         files.apply_ops(s, [{"op": "settings", "set": {"fold": {"c-1": True}, "effort": "low"}, "at": T1}])

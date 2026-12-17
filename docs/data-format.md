@@ -162,7 +162,7 @@ PDF 的 `paper.json` 在同一次写入中保存正文、`translation.done_pages
 
 题（`problems[]`）：`id` 是 `p` + 三位页码 + `-` + 页内两位顺序；`no` 是书上的题号（字符串）；`boxes` 是题干和选项的框（分栏时有多个，不含答案和解析）；`kind` 为 `think`、`calc`、`memory`；`answer` 为 `{no, text, box, from}`，`from` 是 `book`（书上有）、`user`（用户填的）、`ai`（生成讲解时 AI 解出）、`""`（不知道，此时 `no` 为 0、`text` 为空）；`topic` 是所需概念的短名，用来把相同概念的题放在一起。
 
-`state.json` 的 ops：`settings`（只许 `model`、`effort`、`order`、`follow`、`fold`，每个键各自比较时间，记在 `settings_at`）、`at`（上次位置）、`mark`（`o`、`tri`、`x`，同一 `at` 视为替换，按时间排序）、`mark_del`、`seen`（取较大的次数）、`why`、`why_del`（记 `deleted: true`）、`fix`（只许 `no`、`text`、`choices`、`answer`、`kind`、`topic`、`boxes`、`hidden`）。用户通过 `fix.answer` 填的答案在列表里显示为 `from: "user"`。
+`state.json` 的 ops：`settings`（只许 `model`、`effort`、`scan_model`、`scan_effort`、`lesson_model`、`lesson_effort`（题集按用途选的模型，缺省沿用 `model`/`effort`）、`order`、`follow`、`fold`，每个键各自比较时间，记在 `settings_at`）、`at`（上次位置）、`mark`（`o`、`tri`、`x`，同一 `at` 视为替换，按时间排序）、`mark_del`、`seen`（取较大的次数）、`why`、`why_del`（记 `deleted: true`）、`fix`（只许 `no`、`text`、`choices`、`answer`、`kind`、`topic`、`boxes`、`hidden`）。用户通过 `fix.answer` 填的答案在列表里显示为 `from: "user"`。
 
 ## 数据目录里的其他文件
 
@@ -170,7 +170,7 @@ PDF 的 `paper.json` 在同一次写入中保存正文、`translation.done_pages
 
 | 文件 | 内容 |
 |---|---|
-| `config.json` | 设置：翻译引擎、各家 API Key（`openai.keys`，按服务商分开存）、问 AI 的模型名单和默认模型（`chat.models`、`chat.default`） |
+| `config.json` | 设置：翻译引擎、各家 API Key（`openai.keys`，按服务商分开存）、问 AI 的模型名单和默认模型（`chat.models`、`chat.default`）、题集模式的 AI 设置（`chat.study`：`scan` 找题、`lesson` 讲解各自的 `model`/`effort`，空串表示跟随默认） |
 | `prefs.json` | 界面偏好：阅读页字号、版心、主题、划线笔（`reader`），功能开关和快捷键总开关（`ui`），改过的键位（`keys`） |
 | `easyread.log` | 服务日志，设置底部“查看运行日志”能看到 |
 
