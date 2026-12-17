@@ -71,3 +71,24 @@ test("실패하거나 설명이 없으면 다시 묻는다", async () => {
   S.lesson("p1");
   assert.equal(calls.length, 3);
 });
+
+test("역할별 값: 새 키가 없으면 옛 model/effort, 빈 글은 설정 따름", () => {
+  const { S } = load();
+  const role = (settings, name) => { S.data = { state: { settings } }; return { ...S.roleSetting(name) }; };
+  assert.deepEqual(role({}, "scan"), { model: "", effort: "" });
+  assert.deepEqual(role({ model: "gpt", effort: "low" }, "scan"), { model: "gpt", effort: "low" });
+  assert.deepEqual(role({ model: "gpt", effort: "low", lesson_model: "", lesson_effort: "" }, "lesson"), { model: "", effort: "" });
+  assert.deepEqual(role({ model: "gpt", effort: "low", lesson_effort: "high" }, "lesson"), { model: "gpt", effort: "high" });
+});
+
+test("작업을 보낼 때 역할의 값을 싣고, body 의 값이 이긴다", async () => {
+  const { S, calls } = load();
+  S.data = { state: { settings: { scan_model: "a", scan_effort: "low", lesson_model: "b", lesson_effort: "" } }, jobs: [] };
+  const sent = [];
+  S.api = (kind, body) => { sent.push([kind, body.model, body.effort]); return Promise.resolve({ jobs: [] }); };
+  await S.run("scan", { pages: [1] });
+  await S.run("lesson", { problems: ["p1"] });
+  await S.run("why", { id: "w1", model: "c" });
+  assert.deepEqual(sent, [["scan", "a", "low"], ["lesson", "b", ""], ["why", "c", ""]]);
+  assert.equal(calls.length, 0);
+});
