@@ -5,7 +5,7 @@
 :where(#stEngine, #stFind) button { background: none; border: 0; padding: 0; cursor: pointer; }
 :where(#stEngine, #stFind) :where(button, input, summary, [tabindex]):focus-visible { outline: 2px solid var(--st-focus); outline-offset: 2px; }
 :where(#stEngine, #stFind) svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-:where(#stEngine, #stFind, #stBook) :disabled { opacity: .35; cursor: default; }
+:where(#stEngine, #stFind) :disabled { opacity: .35; cursor: default; }
 
 /* ---------- 모델과 추론 강도 ---------- */
 #stEngine { position: relative; min-width: 0; }
