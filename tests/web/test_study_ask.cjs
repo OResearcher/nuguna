@@ -62,3 +62,19 @@ test("답 없는 질문의 상태: 작업 중, 오류, 아무것도 없음", () 
   assert.deepEqual({ ...A.status(job("error", "실패"), "w1") }, { wait: false, error: "실패" });
   assert.deepEqual({ ...A.status([], "w1") }, { wait: false, error: "" });
 });
+
+test("추천 질문은 장면이 있고 없고에 따라 다르다", () => {
+  const A = load();
+  const scene = Array.from(A.blank(true, true).tips), whole = Array.from(A.blank(true, false).tips);
+  assert.equal(scene.length, 3);
+  assert.equal(whole.length, 3);
+  assert.ok(scene.includes("这个式子是从哪里来的？"));
+  assert.ok(whole.includes("请从头讲一下这道题"));
+  assert.ok(scene.every((x) => !whole.includes(x)));
+});
+
+test("문제를 아직 안 골랐으면 안내만", () => {
+  const b = load().blank(false, false);
+  assert.equal(b.title, "选一道题就能提问");
+  assert.equal(b.tips.length, 0);
+});
