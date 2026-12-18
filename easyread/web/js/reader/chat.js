@@ -151,7 +151,7 @@
   function msgHtml(m) {
     if (m.role === "user") {
       return '<div class="cm user"><div class="bubble">' + PR.md(m.content, { cite: false, xref: false }) + "</div>" + (m.library_scope ? '<small class="hint">' + PR.esc(PR.chatSources.scopeName(m.library_scope)) + '</small>' : '') + imagesHtml(m.images || [], false) + fileDraft.html(m.documents || [], false) +
-        ((m.refs && m.refs.length ? m.refs : m.anchor ? [m] : []).filter((r) => PR.blockById[r.anchor])
+        ((m.refs && m.refs.length ? m.refs : m.anchor ? [m] : []).filter((r) => r.anchor !== "head" && PR.surfaces.of(r.anchor).cite(r.anchor) && PR.surfaces.canGo(r.anchor))
           .map((r) => '<button class="cm-ctx" data-c="go" data-anchor="' + PR.esc(r.anchor) + '">' + PR.icon("link", "sm") + "<span>" + PR.esc(references.label(r)) + "</span></button>").join("")) +
         (m.study ? '<button class="cm-ctx" data-c="study" data-problem="' + PR.esc(m.study.problem) + '" data-scene="' + PR.esc(m.study.scene || "") + '">' + PR.icon("link", "sm") + "<span>" + PR.esc(m.study_label || m.study.problem) + "</span></button>" : "") + "</div>";
     }
@@ -358,7 +358,7 @@
     if (c === "stop" && st.streaming) return st.streaming.ctrl.abort();
     if (c === "suggest") return send(b.textContent);
     if (c === "unref") { st.refs.splice(+b.dataset.i, 1); return render(); }
-    if (c === "go") return PR.jumpTo("b-" + b.dataset.anchor);
+    if (c === "go") return PR.surfaces.go(b.dataset.anchor);
     if (c === "study") return PR.emit("chat-study-open", { problem: b.dataset.problem, scene: b.dataset.scene });
     if (c === "unstudy") { st.studyOff = PR.chatContext?.()?.study.problem; PR.chatRefresh(); return focusInput(); }
     if ((c === "rename" || c === "del") && st.streaming) return PR.toast(PR.t("请先停止当前回答，再修改对话"));

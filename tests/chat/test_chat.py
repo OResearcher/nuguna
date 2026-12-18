@@ -78,6 +78,10 @@ class ChatStreamTest(unittest.TestCase):
             self.assertNotIn("红色重点", plain)           # 没问到标记，就不带
             self.assertIn("2 处标记", plain)
             self.assertIn("[c] 读者选中：「丙」", plain)   # 引用的第二段也在
+            study = chat._context(ws, "study/p/q1/s1", "작은 m", [{"anchor": "study/p/q1/s1", "quote": "작은 m"}, {"anchor": "study/p/q2/s1", "quote": "큰 M"}])
+            self.assertIn("读者选中的原话：「작은 m」", study)
+            self.assertIn("[study/p/q2/s1] 读者选中：「큰 M」", study)
+            self.assertNotIn("所在段落", study)          # 习题集锚点没有论文块
             red = chat.prompt(ws, [{"role": "user", "content": "我标红的那些有什么联系"}], None, "", "openai")
             self.assertIn("红色重点", red)
             self.assertNotIn("黄色句子", red)              # 只带问到的颜色

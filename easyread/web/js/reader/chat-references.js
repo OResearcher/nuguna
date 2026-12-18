@@ -1,10 +1,10 @@
-/* Draft reference chips distinguish answer quotes from paper anchors. */
+/* Draft reference chips distinguish answer quotes from text-surface anchors (paper blocks, study scenes). */
 (function (PR) {
   "use strict";
   PR.createChatReferences = function (st, panel, render, focusInput, addFiles) {
   function addRef(anchor, quote) {
     quote = (quote || "").trim();
-    if (!PR.blockById[anchor] && !(anchor === "head" && quote)) return false;
+    if (!PR.surfaces.of(anchor).cite(anchor) || (anchor === "head" && !quote)) return false;
     if (st.refs.some((r) => r.anchor === anchor && r.quote === quote)) return false;
     st.refs = st.refs.filter((r) => !(r.anchor === anchor && !r.quote && quote)).concat({ anchor, quote });  // 同段先引整段、再选一句：换成那句
     return true;
@@ -18,6 +18,8 @@
   }
   function ctxLabel(c) {
     if (c?.kind === "answer") return PR.t("引用 AI 回答：") + quoteLabel(c.quote);
+    const surface = c && PR.surfaces.of(c.anchor);
+    if (surface?.id && surface.id !== "paper") return [PR.surfaces.where(c.anchor).section, c.quote ? quoteLabel(c.quote) : ""].filter(Boolean).join(" · ");
     if (!c || !PR.blockById[c.anchor]) return c?.anchor === "head" ? (c.quote || "").slice(0, 45) : "";
     const b = PR.blockById[c.anchor];
     if (b.type === "math" && !c.quote) return (PR.sectionOf ? PR.sectionOf(c.anchor) + " · " : "") + (b.tag ? PR.t("公式 ({tag})", { tag: b.tag }) : PR.t("一个公式"));
