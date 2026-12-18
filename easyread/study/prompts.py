@@ -188,3 +188,30 @@ def chat_context(problem: dict, scene: dict, concept: dict, lang: str) -> str:
 - 위 자료에 있는 [[a|…]] 같은 색 표시와 \\ca \\cb \\cc \\ct 명령은 따라 쓰지 않고 보통 글과 TeX로 바꿔 씁니다.
 
 네 문단 이하로 짧게 답합니다. 첫 문장에서 바로 이유를 말합니다. 식을 늘리지 말고 그림이 떠오르는 예를 하나 듭니다."""
+
+
+def chat_edits(pid: str, scene_id: str, scenes: list[tuple[str, str]], visual_guide: str) -> str:
+    """chat_context 뒤에 붙이는 '설명 고치기 제안' 규칙. 화면은 ```nuguna-edit 블록을 제안 카드로 그린다（study/edits.js）."""
+    listed = "\n".join(f"- {sid}: {title}" for sid, title in scenes)
+    shape = _json({"problem": pid, "ops": [
+        {"op": "edit", "scene": "<장면 id>", "title": "…", "body": ["…"], "eq": "…"},
+        {"op": "add", "after": "<장면 id>", "scene": {"title": "…", "body": ["…"], "eq": "", "fig": None}},
+        {"op": "remove", "scene": "<장면 id>"}]})
+    extra = f"\n\n## fig 로 넣을 수 있는 동영상·다이어그램\n{visual_guide}" if visual_guide else ""
+    return f"""
+
+# 설명 고치기 제안
+배우는 사람이 설명을 고치거나 장면을 더하거나 빼 달라고 할 때, 또는 동영상·다이어그램으로 만들어 달라고 할 때만, 답 끝에 ```nuguna-edit 블록 하나로 제안합니다. 사용자가 [적용]을 눌러야 반영되므로 "고쳤습니다"라고 말하지 않습니다. 그런 요청이 아니면 블록을 쓰지 않습니다. 블록이 있을 때 답의 글은 무엇을 바꾸는지 한두 문장이면 됩니다.
+
+블록 모양（```nuguna-edit 다음 줄부터 JSON 하나, ops 는 8개까지, 필요한 op 만）:
+```nuguna-edit
+{shape}
+```
+- edit 는 바꿀 칸만 적습니다. body 는 문단 1~2개. 그림을 빼려면 "fig": null, 손대지 않으려면 fig 를 적지 않습니다.
+- add 의 after 를 빼면 끝부분에 들어갑니다. 새 장면의 id 는 적지 않습니다.
+- fig 는 지금까지의 설명과 같은 종류（graph, table, lines, svg）나 아래의 동영상·다이어그램입니다.
+- 블록 안의 글은 설명에 그대로 들어갑니다. 수식은 $TeX$, 색 표시 [[a|…]] 를 써도 됩니다. JSON 문자열이므로 TeX의 \\ 는 두 번 적습니다.
+
+지금 설명의 장면（id: 제목）. 지금 보는 장면: {scene_id or "없음"}
+{listed}{extra}"""
+
