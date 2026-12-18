@@ -161,7 +161,7 @@
     });
     /* 스페이스와 막대의 ←/→ 는 여기서 쓰고 바깥（lesson.js 의 장면 넘기기）으로 넘기지 않는다 */
     card.addEventListener("keydown", (e) => {
-      if (e.key === " ") flip();
+      if (e.key === " ") { if (e.target.closest && e.target.closest("button")) return e.stopPropagation(); flip(); }  // 단추 위에서는 그 단추가 눌린다
       else if (e.target === range && (e.key === "ArrowLeft" || e.key === "ArrowRight")) seek((video.currentTime || 0) + (e.key === "ArrowLeft" ? -SEEK : SEEK));
       else return;
       e.preventDefault(); e.stopPropagation();
