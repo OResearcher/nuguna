@@ -103,6 +103,14 @@ JSON 里 TeX 的反斜杠要写两个（`\\frac`）。`\f` `\b` `\t` `\n` `\r` �
 
 编辑的键：普通块是块 id，表/图题注是 `id#caption`，列表项是 `id#序号`。页面只通过 `/api/p/ID/ops` 发操作（`edit`、`note`、`note_del`、`paper_note`、`progress`），每个操作幂等、带时间戳，同一对象以较新的为准；服务端加锁、原子写、记日志。离线版导出的修改用 `easyread merge ID --from 导出.json` 并回。
 
+**习题集模式的笔记**也存在 `notes` 里，区别只在 `anchor`（`key` 与它相同）和多出的 `place`：
+
+- 题目场景：`study/p/<encodeURIComponent(题 id)>/<encodeURIComponent(场景 id)>`
+- 共用概念场景：`study/c/<encodeURIComponent(概念 id)>/<encodeURIComponent(场景 id，不含 concept/ 前缀)>`
+- `place`：`{ "problem", "scene", "page", "no", "label" }`，`label` 如 `"12 页 1 题 · 场景标题"`，让不在习题集模式时也能显示出处。论文笔记没有 `place`。
+
+文档笔记（`paper_note.body`）里的出处链接是 `[第 3 页](#b-<块 id>)`。锚点含 `[A-Za-z0-9_-]` 以外的字符时（习题集锚点）写成 `#b-x--…`：除字母、数字和 `-` 外的每个字符记作 `_` 加两位十六进制。
+
 ## item.json（只读）
 
 `ai_indexed` 默认 true，控制该篇是否参与文献库自动检索。`category_review` 保存建议的请求标识、处理状态及待确认的分类名称与理由。确认后选定的分类追加到原有 `tags`，跳过只结束该建议。

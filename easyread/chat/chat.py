@@ -74,6 +74,9 @@ def _context(ws: Workspace, anchor: str | None, quote: str, refs: list[dict] | N
         for r in extra[:12]:
             b = by_id.get(r.get("anchor")) or {}
             q = (r.get("quote") or "").strip()
+            if str(r.get("anchor")).startswith("study/"):  # 习题集锚点没有论文块，题目与场景另由 study 附上
+                parts.append(f"[{r.get('anchor')}] 读者选中：「{q[:800]}」")  # i18n-ok
+                continue
             parts.append(f"[{r.get('anchor')}] " + (f"读者选中：「{q[:800]}」\n  所在段落：" if q else "") + _source_text(b)[:1200])  # i18n-ok
         lines.append("读者引用了这几处（问题可能是在问它们之间的关系）：\n" + "\n".join(parts))  # i18n-ok
     gl = _glossary_items(paper)

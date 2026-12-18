@@ -220,14 +220,16 @@
       const paragraphs = [];
       for (const part of parts) {
         const block = PR.blockById[part.anchor];
-        if (!block) {
+        const elsewhere = !block && PR.surfaces.of(part.anchor).id === "study";  // 习题集锚点不在论文块里
+        if (!block && !elsewhere) {
           if (part.anchor === "head" && part.quote?.trim()) paragraphs.push({type:"paragraph", content:[{type:"text", text:part.quote}]});
           continue;
         }
-        const title = PR.t("第 {page} 页", { page: block.page || 1 });
+        const where = elsewhere ? PR.surfaces.where(part.anchor) : null;
+        const title = where ? where.section || PR.t("第 {page} 页", { page: where.page || 1 }) : PR.t("第 {page} 页", { page: block.page || 1 });
         paragraphs.push({ type: "paragraph", content: [
-          ...(block.type === "math" && block.tex ? [{ type: "inlineMath", attrs: { latex: block.tex } }, { type: "text", text: " " }] : [...(part.quoteContent || [{ type: "text", text: part.quote }]), { type: "text", text: " " }]),
-          { type: "text", text: title, marks: [{ type: "link", attrs: { href: "#b-" + part.anchor } }] },
+          ...(block?.type === "math" && block.tex ? [{ type: "inlineMath", attrs: { latex: block.tex } }, { type: "text", text: " " }] : [...(part.quoteContent || [{ type: "text", text: part.quote }]), { type: "text", text: " " }]),
+          { type: "text", text: title, marks: [{ type: "link", attrs: { href: PR.noteSource.href(part.anchor) } }] },
         ] });
       }
       if (!paragraphs.length) return;
@@ -244,7 +246,7 @@
       expanded = false; setLayout(); setMode("rich");
       const ranges = [];
       rich.state.doc.descendants((node, pos) => {
-        if (!node.isText || !node.marks.some(mark => mark.type.name === "link" && mark.attrs.href === "#b-" + anchor)) return;
+        if (!node.isText || !node.marks.some(mark => mark.type.name === "link" && mark.attrs.href === PR.noteSource.href(anchor))) return;
         const last = ranges[ranges.length - 1];
         if (last && last.to === pos) last.to += node.nodeSize;
         else ranges.push({ from: pos, to: pos + node.nodeSize });
@@ -289,13 +291,13 @@
     }
     const source = e.target.closest('a[href^="#b-"]');
     if (source) {
-      const id = source.getAttribute("href").slice(3);
-      if (!PR.blockById[id]) return;
+      const id = PR.noteSource.anchor(source.getAttribute("href"));
+      if (!PR.blockById[id] && PR.surfaces.of(id).id !== "study") return;
       e.preventDefault(); e.stopPropagation();
       expanded = false; setLayout();
-      PR.$$("#paper .pn-source-highlight").forEach(el => el.classList.remove("pn-source-highlight"));
-      for (const anchor of (source.dataset.noteSources || id).split(" ")) document.getElementById("b-" + anchor)?.classList.add("pn-source-highlight");
-      PR.jumpTo("b-" + id, { instant: true });
+      PR.$$(".pn-source-highlight").forEach(el => el.classList.remove("pn-source-highlight"));
+      for (const ref of (source.dataset.noteSources || source.getAttribute("href").slice(3)).split(" ")) PR.surfaces.host(PR.noteSource.anchor("#b-" + ref))?.classList.add("pn-source-highlight");
+      PR.surfaces.go(id, { instant: true });
       return;
     }
     if (e.target.closest("[data-note-expand]")) { expanded = !expanded; setLayout(); return; }
