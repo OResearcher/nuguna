@@ -1,0 +1,155 @@
+# tags: circuit, formula
+# 묻는 것: 스위치를 켠 뒤 왜 하필 63% 이고 5τ 면 끝났다고 하나
+from manim import *
+from nuguna_manim import *
+
+
+class Lesson(Film):
+    def construct(self):
+        t = ValueTracker(0)  # τ 를 단위로 한 시간
+        flow = lambda: 1.8 * (1 - np.exp(-t.get_value()))
+        p1, p2, p3, p4 = [-4.4, -2.3, 0], [-4.4, 2.3, 0], [4.4, 2.3, 0], [4.4, -2.3, 0]
+        source = Source(p1, p2, label="V")
+        switch = Switch(p2, [-1.8, 2.3, 0])
+        resistor = Resistor([-1.8, 2.3, 0], p3, label="R")
+        coil = Coil(p3, p4, label="L", color=A, side=RIGHT)
+        bottom = Wire(p4, p1)
+        circuit = VGroup(source, switch, resistor, coil, bottom)
+
+        # 1. 스위치
+        self.beat("스위치", "스위치를 켜도 전류는 바로 흐르지 않아요. 코일이 버티거든요.")
+        self.play(FadeIn(circuit), run_time=1.2)
+        self.wait(0.8)
+        self.play(switch.close_it())
+        dots = Current(Wire(p1, p2, p3, p4, p1), color=GOLD, count=22, speed=flow, full=1.8)
+        self.add(dots)
+        self.play(t.animate.set_value(3), run_time=6, rate_func=linear)
+        self.wait(1)
+
+        # 2. 남은 거리
+        self.beat("남은 거리", "전류를 물통처럼 채워 볼게요. 맨 위가 마지막에 닿는 끝값이에요.")
+        self.play(t.animate.set_value(0), run_time=0.8)
+        self.remove(dots)
+        self.play(circuit.animate.scale(0.6).move_to([-3.6, 0, 0]), run_time=1.2)
+        base, H = np.array([1.0, -2.6, 0]), 5.0
+        tank = Rectangle(width=1.1, height=H, color=MUTED, stroke_width=3).move_to(base + UP * H / 2)
+        top_name = T("끝값 100%", font_size=28).next_to(tank, UP, buff=0.2)
+
+        def fill_to(level, color=A):
+            h = max(level * H, 0.01)
+            return Rectangle(width=1.1, height=h, stroke_width=0).set_fill(color, 0.85).move_to(base + UP * h / 2)
+
+        level = ValueTracker(0)
+        water = always_redraw(lambda: fill_to(level.get_value()))
+        self.play(Create(tank), FadeIn(top_name))
+        self.add(water)
+        # 곡선의 축: x 는 τ 단위, y 는 채워진 비율（높이가 물통과 같다）
+        X0, W = 2.6, 0.72
+        pt = lambda x, y: np.array([X0 + x * W, base[1] + y * H, 0])
+        axis = VGroup(Line(pt(0, 0), pt(5.3, 0), color=MUTED), Line(pt(0, 0), pt(0, 1.02), color=MUTED),
+                      DashedLine(pt(0, 1), pt(5.3, 1), color=GRID, stroke_width=3))
+        self.play(FadeIn(axis))
+        start = DashedLine(pt(0, 0), pt(1, 1), color=GOLD, stroke_width=5)
+        tau_tick = VGroup(Line(pt(1, 0) + DOWN * 0.12, pt(1, 0) + UP * 0.12, color=GOLD),
+                          T("τ", font_size=44).set_color(GOLD).next_to(pt(1, 0), DOWN, buff=0.2))
+        self.wait(1)
+        self.say("처음 빠르기 그대로 채우면 딱 τ 만에 꼭대기에 닿아요.")
+        self.play(Create(start), level.animate.set_value(1), run_time=2, rate_func=linear)
+        self.play(FadeIn(tau_tick))
+        self.wait(1.2)
+
+        # 3. 남은 만큼만
+        self.beat("남은 만큼", "그런데 빠르기는 남은 거리만큼이에요. τ 를 10 토막 내서 매번 남은 것의 1/10 만 채워요.")
+        self.play(FadeOut(start), level.animate.set_value(0), run_time=1)
+        steps = VGroup()
+        for i in range(10):
+            a, b = 1 - 0.9 ** i, 1 - 0.9 ** (i + 1)
+            piece = Line(pt(i / 10, a), pt((i + 1) / 10, b), color=A, stroke_width=6)
+            steps.add(piece)
+            self.play(level.animate.set_value(b), Create(piece), run_time=0.4 if i > 1 else 0.9)
+            if i < 2:
+                self.wait(0.4)
+        self.wait(0.6)
+        rest = DoubleArrow(base + LEFT * 0.85 + UP * level.get_value() * H, base + LEFT * 0.85 + UP * H,
+                           buff=0, color=G, stroke_width=5, max_tip_length_to_length_ratio=0.12)
+        ten = Formula(r"0.9^{10} = 0.35", scale=1.1).set_color(G).next_to(rest, LEFT, buff=0.2)
+        self.say("남은 것은 0.9 를 열 번 곱한 0.35 예요.")
+        self.play(GrowFromCenter(rest), FadeOut(circuit))
+        self.play(FadeIn(ten))
+        self.wait(1.2)
+        self.say("더 잘게, 100 토막으로 나누면 남는 것은 0.37 에 멈춰 서요.")
+        curve = lambda a, b: ParametricFunction(lambda x: pt(x, 1 - np.exp(-x)), t_range=[a, b, 0.02],
+                                                color=A, stroke_width=6)
+        first = curve(0, 1)
+        hundred = Formula(r"0.99^{100} = 0.37", scale=1.1).set_color(G).next_to(base + LEFT * 0.85 + UP * 0.82 * H, LEFT, buff=0.3)
+        self.play(Transform(steps, first), level.animate.set_value(1 - np.exp(-1)), FadeOut(ten),
+                  FadeIn(hundred), rest.animate.put_start_and_end_on(
+                      base + LEFT * 0.85 + UP * (1 - np.exp(-1)) * H, base + LEFT * 0.85 + UP * H), run_time=1.5)
+        mark = T("63%", font_size=44).set_color(A).next_to(base + LEFT * 0.7 + UP * 0.63 * H / 2, LEFT, buff=0.2)
+        self.play(FadeIn(mark))
+        self.say("그러니까 τ 만에 채워지는 63% 는 정해 놓은 게 아니라 계산으로 나와요.")
+        self.wait(2)
+
+        # 4. 다음 τ 도 같은 비율
+        self.beat("또 63%", "다음 τ 에도 남은 것의 63% 를 채워요. 그래서 남은 것은 매번 0.37 배예요.")
+        self.play(FadeOut(rest), FadeOut(hundred), FadeOut(mark))
+        names = {1: "63%", 2: "86%", 3: "95%", 4: "98%", 5: "99%"}
+
+        def stamp(n):
+            y = 1 - np.exp(-n)
+            dot = Dot(pt(n, y), radius=0.09, color=GOLD)
+            guide = DashedLine([base[0] + 0.55, pt(n, y)[1], 0], pt(n, y), color=GRID, stroke_width=2)
+            tick = T(f"{n}τ" if n > 1 else "τ", font_size=30).set_color(GOLD).next_to(pt(n, 0), DOWN, buff=0.2)
+            return dot, guide, tick
+
+        # 98 · 99 는 위에 몰려서 값 이름표를 왼쪽 큰 글자 하나로 바꿔 보여 준다
+        big = T("63%", font_size=64).set_color(GOLD).move_to([-2.8, -0.3, 0])
+        d, g, _ = stamp(1)
+        self.play(FadeIn(d), Create(g), FadeIn(big))
+        self.wait(0.8)
+        for n in range(2, 6):
+            d, g, tick = stamp(n)
+            seg = curve(n - 1, n)
+            new = T(names[n], font_size=64).set_color(GOLD).move_to(big)
+            self.play(Create(seg), level.animate.set_value(1 - np.exp(-n)), FadeIn(tick), run_time=1.2,
+                      rate_func=linear)
+            self.play(FadeIn(d), Create(g), FadeOut(big), FadeIn(new), run_time=0.5)
+            big = new
+            self.wait(0.8)
+        self.say("5τ 면 99%. 남은 것이 1% 도 안 되니 다 끝났다고 해요.")
+        self.wait(3)
+
+        # 5. 부품과 τ
+        self.beat("τ = L/R", "τ 는 부품이 정해요. 코일 L 이 크면 더 오래 버텨서 길어져요.")
+        water.clear_updaters()
+        self.play(*[FadeOut(m) for m in self.mobjects if isinstance(m, VMobject)], run_time=0.8)
+        L, R = ValueTracker(1), ValueTracker(1)
+        X5, W5, Y5, H5 = -0.6, 1.3, -2.4, 4.6
+        pt5 = lambda x, y: np.array([X5 + x * W5, Y5 + y * H5, 0])
+        axes = VGroup(Line(pt5(0, 0), pt5(5, 0), color=MUTED), Line(pt5(0, 0), pt5(0, 1.05), color=MUTED),
+                      DashedLine(pt5(0, 1), pt5(5, 1), color=GRID, stroke_width=3))
+        tau = lambda: L.get_value() / R.get_value()
+        line = always_redraw(lambda: ParametricFunction(lambda x: pt5(x, 1 - np.exp(-x / tau())),
+                                                        t_range=[0, 5, 0.05], color=A, stroke_width=6))
+        marker = always_redraw(lambda: VGroup(
+            DashedLine(pt5(tau(), 0), pt5(tau(), 0.63), color=GOLD, stroke_width=4),
+            T("τ", font_size=44).set_color(GOLD).next_to(pt5(tau(), 0), DOWN, buff=0.15)))
+        big_r = Resistor([-6, 1.2, 0], [-2.6, 1.2, 0], label="R")
+        big_l = Coil([-6, -1.2, 0], [-2.6, -1.2, 0], label="L", color=A)
+        self.play(FadeIn(axes), FadeIn(big_r), FadeIn(big_l))
+        self.play(Create(line))
+        self.play(FadeIn(marker))
+        self.wait(0.8)
+        self.play(L.animate.set_value(2.2), big_l.animate.scale(1.25), run_time=2)
+        self.wait(1.2)
+        self.say("저항 R 이 크면 금방 끝값에 닿아서 짧아져요.")
+        self.play(R.animate.set_value(3), big_r.animate.scale(1.25), run_time=2.5)
+        self.wait(1.2)
+        self.say("크면 길어지는 L 은 위에, 크면 짧아지는 R 은 아래에.")
+        self.wait(1)
+        for m in (line, marker):
+            m.clear_updaters()
+        formula = Formula(r"\tau = \frac{L}{R}", scale=2).set_color(GOLD).move_to([-4.2, -0.1, 0])
+        self.play(FadeOut(big_r.body), FadeOut(big_r.leads), FadeOut(big_l.body), FadeOut(big_l.leads),
+                  ReplacementTransform(VGroup(big_l.label, big_r.label), formula), run_time=1.5)
+        self.wait(2.5)

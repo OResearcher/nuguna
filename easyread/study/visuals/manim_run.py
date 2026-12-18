@@ -43,7 +43,17 @@ def render(code_file: Path, out_dir: Path, key: str) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     name = f"{key}.mp4"
     shutil.move(str(movie), out_dir / name)
-    return {"file": name, "dur": total, "sections": _chapters(scene.beats, total), "cues": scene.cues, "warns": scene.warns}
+    sections = _chapters(scene.beats, total)
+    result = {"file": name, "dur": total, "sections": sections, "cues": scene.cues, "warns": scene.warns}
+    try:  # 살펴볼 그림과 대표 그림은 없어도 영상은 성공이다
+        from .sheet import make
+
+        sheet, poster = f"{key}-sheet.png", f"{key}-poster.jpg"
+        make(out_dir / name, sections or [{"at": 0, "dur": total}], out_dir / sheet, out_dir / poster)
+        result.update(sheet=sheet, poster=poster)
+    except Exception as err:  # noqa: BLE001
+        print(f"sheet: {err}", file=sys.stderr)
+    return result
 
 
 def main(argv: list[str]) -> int:
