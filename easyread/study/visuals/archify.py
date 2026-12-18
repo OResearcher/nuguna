@@ -97,9 +97,30 @@ def candidate(fig: dict) -> dict:
     meta["output"] = "diagram.html"
     if fig["type"] in ("timeline", "waterfall"):
         meta.setdefault("evidence", "illustrative")
+        ir.setdefault("layout", {"width": 600 if fig["type"] == "timeline" else 440})  # 기본 폭（약 1000）은 화면에서 글자가 작다
     meta.setdefault("legend", {"mode": "hidden"})  # 기본 범례 말（Agent 로직 등）은 학습 화면에 안 맞는다
     ir["meta"] = meta
     return ir
+
+
+def compact_columns(ir: dict) -> dict | None:
+    """workflow 의 빈 열을 없애고, 레인이 겹치지 않는 이웃 열은 합친다. 캔버스가 좁아야 화면에서 글자가 크다.
+    바꿀 것이 없으면 None. 열 번호에 기대는 칸（phases·groups）이 있으면 그대로 둔다."""
+    nodes = ir.get("nodes")
+    if ir.get("diagram_type") != "workflow" or ir.get("phases") or ir.get("groups") or not isinstance(nodes, list):
+        return None
+    if not all(isinstance(n, dict) and isinstance(n.get("col"), (int, float)) for n in nodes):
+        return None
+    new, taken, column = {}, set(), 0
+    for col in sorted({n["col"] for n in nodes}):
+        lanes = {str(n.get("lane")) for n in nodes if n["col"] == col}
+        if taken & lanes:
+            column, taken = column + 1, set()
+        taken |= lanes
+        new[col] = column
+    if all(col == to for col, to in new.items()):
+        return None
+    return {**ir, "nodes": [{**n, "col": new[n["col"]]} for n in nodes]}
 
 
 def node_command() -> tuple[str, dict]:
@@ -145,6 +166,7 @@ html[data-embed="true"][data-theme="light"] body,html[data-embed="true"][data-th
 svg text,svg tspan{font-family:"Segoe UI",system-ui,-apple-system,"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR","PingFang SC","Microsoft YaHei UI",sans-serif!important;letter-spacing:0!important}
 .ng-dim{opacity:.18}
 [data-node-id],[data-edge-from]{transition:opacity .25s}
+html[data-embed="true"] .diagram-container{overflow-x:auto}
 </style>
 <script>
 (function(){
@@ -160,6 +182,35 @@ svg text,svg tspan{font-family:"Segoe UI",system-ui,-apple-system,"Malgun Gothic
     document.querySelectorAll(".diagram-container svg [data-edge-from]").forEach(function(el){
       el.classList.toggle("ng-dim",!all&&!(on[el.getAttribute("data-edge-from")]&&on[el.getAttribute("data-edge-to")]));});
   }
+  // 노드 글자가 화면에서 13px 이상이 되게: 상자에 남는 만큼 키우고, 빈 여백을 잘라 내고, 그래도 넓으면 옆으로 민다.
+  function fit(){
+    var svg=document.querySelector(".diagram-container > svg[viewBox]");
+    if(!svg)return;
+    var min=Infinity;
+    svg.querySelectorAll("[data-node-id]").forEach(function(g){
+      var box=g.querySelector("rect"), t=g.querySelector("text");
+      if(!box||!t)return;
+      var size=parseFloat(getComputedStyle(t).fontSize), len=t.getComputedTextLength();
+      if(len){
+        var grown=Math.min(14,size*(box.getBBox().width-20)/len);
+        if(grown>size){t.style.fontSize=grown+"px";size=grown;}
+      }
+      min=Math.min(min,size);
+    });
+    if(min===Infinity)min=11;
+    var full=svg.viewBox.baseVal, x0=Infinity, y0=Infinity, x1=-Infinity, y1=-Infinity;
+    [].forEach.call(svg.children,function(el){
+      if(!el.getBBox||/^(defs|style|title|desc)$/.test(el.tagName))return;
+      var b=el.getBBox();
+      if((!b.width&&!b.height)||(b.width>=full.width&&b.height>=full.height))return;
+      x0=Math.min(x0,b.x);y0=Math.min(y0,b.y);x1=Math.max(x1,b.x+b.width);y1=Math.max(y1,b.y+b.height);
+    });
+    if(!(x1>x0))return;
+    var w=x1-x0+16;
+    svg.setAttribute("viewBox",[x0-8,y0-8,w,y1-y0+16].join(" "));
+    [["width","100%"],["height","auto"],["min-width",Math.ceil(w*13/min)+"px"],["max-width",Math.ceil(w*16/min)+"px"],
+     ["margin","0 auto"],["display","block"]].forEach(function(p){svg.style.setProperty(p[0],p[1],"important");});
+  }
   function report(force){
     var box=document.querySelector(".container")||document.body;
     var h=Math.ceil(box.getBoundingClientRect().height);
@@ -174,6 +225,7 @@ svg text,svg tspan{font-family:"Segoe UI",system-ui,-apple-system,"Malgun Gothic
   });
   window.addEventListener("load",function(){
     theme(false);
+    fit();
     report(true);
     if(window.ResizeObserver)new ResizeObserver(function(){report(false);}).observe(document.querySelector(".container")||document.body);
   });
@@ -203,8 +255,18 @@ def _build(fig: dict, out_dir: Path, cancel: threading.Event | None) -> str:
     ir = candidate(fig)
     with tempfile.TemporaryDirectory(prefix="nuguna-archify-") as tmp:
         source, out = Path(tmp) / "in.json", Path(tmp) / "out.html"
-        source.write_text(json.dumps(ir, ensure_ascii=False), encoding="utf-8")
-        _run(command(node, fig["type"], source, out), env, tmp, cancel)
+
+        def run(data: dict) -> None:
+            source.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            _run(command(node, fig["type"], source, out), env, tmp, cancel)
+
+        compact = compact_columns(ir)
+        try:
+            run(compact or ir)
+        except ValueError:
+            if not compact:
+                raise
+            run(ir)  # 좁힌 배치를 archify 가 거절하면 쓴 대로
         html = out.read_text(encoding="utf-8")
     name = key(fig) + ".html"
     Path(out_dir).mkdir(parents=True, exist_ok=True)

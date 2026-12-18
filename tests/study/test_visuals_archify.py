@@ -56,6 +56,20 @@ class CommandTest(unittest.TestCase):
         self.assertNotIn("brand", ir["nodes"][0])
 
 
+class CompactTest(unittest.TestCase):
+    def ir(self, *cells, **extra):
+        return {"diagram_type": "workflow", "nodes": [{"id": str(i), "lane": lane, "col": col}
+                                                      for i, (lane, col) in enumerate(cells)], **extra}
+
+    def test_drops_gaps_and_shares_columns_across_lanes(self):
+        out = archify.compact_columns(self.ir(("a", 0), ("a", 2), ("b", 3), ("b", 5)))
+        self.assertEqual([n["col"] for n in out["nodes"]], [0, 1, 1, 2])
+
+    def test_leaves_compact_or_column_bound_layouts(self):
+        self.assertIsNone(archify.compact_columns(self.ir(("a", 0), ("a", 1))))
+        self.assertIsNone(archify.compact_columns(self.ir(("a", 0), ("a", 3), phases=[{}])))
+
+
 class BridgeTest(unittest.TestCase):
     def test_inserted_before_last_body_with_views(self):
         ir = {"meta": {"views": [{"id": "s", "label": "</script>", "focus": ["r"]}]}}
