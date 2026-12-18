@@ -125,6 +125,30 @@ class KitTest(unittest.TestCase):
         self.assertAlmostEqual(plot.p(0, 0)[0], -3, places=3)
         self.assertAlmostEqual(plot.texts[0].height, tall, places=3)
 
+    def test_letters_never_bend_into_other_letters(self):
+        m, k = self.m, self.k
+        tag, six = k.T("쌓인 넓이 6"), k.Formula("6")
+        for make in (k.ReplacementTransform, k.TransformFromCopy, k.Transform):
+            self.assertIsInstance(make(tag.copy(), six.copy()), m.FadeTransform)
+            self.assertNotIsInstance(make(m.Square(), m.Circle()), m.FadeTransform)  # 도형은 그대로 변형한다
+            self.assertNotIsInstance(make(six.copy(), six.copy().scale(2).shift([3, 0, 0])), m.FadeTransform)
+        self.assertIsInstance(k.ReplacementTransform(k.Formula("a", "=", "1"), k.Formula("a", "=", "2")), k.Morph)
+        fly = k.Morph({1: tag}, k.Formula("=", "6"))
+        self.assertTrue(any(isinstance(a, m.FadeTransform) for a in fly.animations))
+
+    def test_letter_transform_keeps_what_manim_keeps(self):
+        k, a, b, c = self.k, self.k.T("짐작 1"), self.k.T("실제 25"), self.k.T("끝")
+        left = []
+
+        def play(scene):
+            scene.add(a)
+            scene.play(k.Transform(a, b))
+            left.append((a in scene.mobjects, b in scene.mobjects, round(a.width - b.width, 3)))
+            scene.play(k.ReplacementTransform(a, c))
+            left.append((a in scene.mobjects, c in scene.mobjects))
+        self.play(play)
+        self.assertEqual(left, [(True, False, 0), (False, True)])
+
     def test_plot_into_swaps_letters_instead_of_morphing(self):
         a, b = self.k.Plot(width=8, height=4), self.k.Plot(x=(-8, 4, 1), width=10, height=4)
         seen = []

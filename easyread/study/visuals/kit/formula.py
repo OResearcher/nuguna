@@ -1,6 +1,9 @@
 """글자와 수식. LaTeX 설치 없이 ziamath 가 그린다.
 
 Formula 는 조각마다 따로 그려 기준선에 맞춰 놓는다: 조각을 꺼내 색을 주고, 이름표를 날려 보내고, 다음 식으로 옮긴다.
+
+글자는 윤곽을 변형하지 않는다. "쌓인 넓이 6" 의 선을 "6" 의 선으로 변형하면 가는 동안 뭉개져 읽을 수 없다.
+그래서 manim 의 Transform 셋을 같은 이름으로 다시 낸다: 모양이 다른 글자면 날아가며 겹쳐 바뀌고, 나머지는 manim 그대로다.
 """
 from __future__ import annotations
 
@@ -13,7 +16,7 @@ import ziamath
 
 from .theme import BG, INK
 
-__all__ = ["Formula", "Morph", "T", "Tag"]
+__all__ = ["Formula", "Morph", "ReplacementTransform", "T", "Tag", "Transform", "TransformFromCopy"]
 
 ziamath.config.svg2 = False  # <symbol>/<use> 없이 path 로（manim 의 SVG 읽기가 그대로 받는다）
 _ids = count(1)
@@ -28,6 +31,8 @@ def _glyphs(latex: str) -> tuple[manim.VGroup, float]:
     path.write_text(svg.replace("</svg>", '<path d="M 0 0 L 1 0 L 1 -1 L 0 -1 Z"/></svg>'), encoding="utf-8")
     mob = manim.SVGMobject(str(path), height=None, width=None).scale(_UNIT, about_point=manim.ORIGIN)
     *glyphs, mark = mob.submobjects
+    for glyph in glyphs:
+        glyph.letter = True
     return manim.VGroup(*glyphs), mark.get_bottom()[1]
 
 
@@ -58,6 +63,56 @@ class Formula(manim.VGroup):
         return self.submobjects[self.parts.index(key) if isinstance(key, str) else key]
 
 
+def _lettered(mob) -> bool:
+    """글자로만 된 물체인가（Text, 식의 조각, 그것들의 묶음）."""
+    if isinstance(mob, manim.Text) or getattr(mob, "letter", False):
+        return True
+    return bool(mob.submobjects) and not mob.has_points() and all(_lettered(m) for m in mob.submobjects)
+
+
+def _same_shape(a, b) -> bool:
+    """자리와 크기만 다른 같은 글자인가. 그러면 그대로 옮겨도 뭉개지지 않는다."""
+    xs, ys = a.family_members_with_points(), b.family_members_with_points()
+    if len(xs) != len(ys) or any(x.points.shape != y.points.shape for x, y in zip(xs, ys)):
+        return False
+
+    def norm(group, whole):
+        size = max(whole.width, whole.height) or 1
+        return [(m.points - whole.get_center()) / size for m in group]
+    return all(np.allclose(p, q, atol=0.02) for p, q in zip(norm(xs, a), norm(ys, b)))
+
+
+def _smears(a, b) -> bool:
+    return (_lettered(a) or _lettered(b)) and not _same_shape(a, b)
+
+
+class _Become(manim.FadeTransform):
+    """Transform 처럼 끝나고도 a 가 장면에 남는다（b 의 모양으로）."""
+
+    def __init__(self, a, b, **kw):
+        self.kept, self.shape = a, b
+        super().__init__(a, b, stretch=False, **kw)
+
+    def clean_up_from_scene(self, scene) -> None:
+        super().clean_up_from_scene(scene)
+        scene.remove(self.shape)
+        scene.add(self.kept.become(self.shape))
+
+
+def ReplacementTransform(a, b, **kw):
+    if isinstance(a, Formula) and isinstance(b, Formula):
+        return Morph(a, b, **kw)
+    return manim.FadeTransform(a, b, stretch=False, **kw) if _smears(a, b) else manim.ReplacementTransform(a, b, **kw)
+
+
+def TransformFromCopy(a, b, **kw):
+    return manim.FadeTransform(a.copy().clear_updaters(), b, stretch=False, **kw) if _smears(a, b) else manim.TransformFromCopy(a, b, **kw)
+
+
+def Transform(a, b, **kw):
+    return _Become(a, b, **kw) if _smears(a, b) else manim.Transform(a, b, **kw)
+
+
 class Morph(manim.AnimationGroup):
     """Morph(a, b): 같은 조각은 새 자리로 옮겨 가고, 나머지는 사라지고 나타난다.
     Morph({조각: 물체, …}, b) 나 Morph(a, b, fly={조각: 물체}): 그림의 이름표가 날아가서 식의 조각이 된다
@@ -70,14 +125,14 @@ class Morph(manim.AnimationGroup):
         anims, taken = [], set()
         for key, mob in (fly or {}).items():
             taken.add(id(b[key]))
-            anims.append(manim.ReplacementTransform(mob.copy().clear_updaters(), b[key]))
+            anims.append(TransformFromCopy(mob, b[key]))
         if a is not None:
             left = list(zip(a.parts, a.submobjects))
             for part, piece in zip(b.parts, b.submobjects):
                 hit = None if id(piece) in taken else next((i for i, (p, _) in enumerate(left) if p == part), None)
                 if hit is not None:
                     taken.add(id(piece))
-                    anims.append(manim.ReplacementTransform(left.pop(hit)[1], piece))
+                    anims.append(ReplacementTransform(left.pop(hit)[1], piece))
             anims += [manim.FadeOut(m, rate_func=manim.rush_from) for _, m in left]
         anims += [manim.FadeIn(m, rate_func=manim.rush_into) for m in b.submobjects if id(m) not in taken]
         super().__init__(*anims, run_time=run_time, **kw)
