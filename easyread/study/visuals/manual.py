@@ -48,9 +48,17 @@ def index() -> str:
     return "\n".join(x.rstrip(", ") for x in out)
 
 
-def _page(name: str) -> str:
-    import manim
+def _manim():
+    """설명을 읽어 올 Manim. 설명서는 거들 뿐이라, 없으면 None 이고 사용법 요약만으로 간다."""
+    try:
+        import manim
+    except ImportError:
+        return None
+    return manim
 
+
+def _page(name: str) -> str:
+    manim = _manim()
     thing = getattr(manim, name, None)
     doc = inspect.getdoc(thing) if thing is not None else ""
     if not doc:
@@ -102,8 +110,9 @@ def gallery(wanted, n: int = 2) -> list[str]:
 
 def about_error(error: str, code: str) -> str:
     """오류가 난 줄과 오류 글에 나오는 Manim 이름의 설명."""
-    import manim
-
+    manim = _manim()
+    if not manim:
+        return ""
     at = [int(x) for x in re.findall(r'lesson\.py", line (\d+)', error)]
     lines = code.splitlines()
     text = " ".join([lines[n - 1] for n in at[-2:] if 0 < n <= len(lines)] + [error[-400:]])

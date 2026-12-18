@@ -223,7 +223,8 @@ def _join(files: list[Path], out: Path) -> None:
     listing.write_text("".join(f"file 'file:{p.as_posix()}'\n" for p in files), encoding="utf-8")
     with av.open(str(listing), options={"safe": "0"}, format="concat") as src, av.open(str(out), "w") as dst:
         video = src.streams.video[0]
-        stream = dst.add_stream_from_template(video)
+        # PyAV 14 부터 이름이 바뀌었다. 파이썬 3.10 에는 예전 것이 깔린다
+        stream = dst.add_stream_from_template(video) if hasattr(dst, "add_stream_from_template") else dst.add_stream(template=video)
         for packet in src.demux(video):
             if packet.dts is None:
                 continue
@@ -251,20 +252,20 @@ def render(code_file: Path, out_dir: Path, key: str) -> dict:
     code, note = split_note(code_file.read_text(encoding="utf-8"))
     durs = [float(d) for d in note.get("beats") or []]
     n = min(WORKERS, max(1, (os.cpu_count() or 2) // 2), len(durs))
-    parts = None
+    parts, work = None, Path.cwd()
     if n > 1:
         try:
             parts = _together(code_file, _shares(durs, n))
+            _join([home / r["file"] for home, r in parts], work / "joined.mp4")
         except Exception as err:  # noqa: BLE001  나눠 그리지 못하면 혼자 그린다
             print(f"parts: {err}", file=sys.stderr)
-    work = Path.cwd()
+            parts = None
     parts = parts or [(work / "whole", part(code_file, work / "whole", "part"))]
     out_dir.mkdir(parents=True, exist_ok=True)
     movie = out_dir / f"{key}.mp4"
     if len(parts) == 1:
         shutil.move(str(parts[0][0] / parts[0][1]["file"]), movie)
     else:
-        _join([home / r["file"] for home, r in parts], work / "joined.mp4")
         shutil.move(str(work / "joined.mp4"), movie)
     beats, cues, at = [], [], 0.0
     for _, r in parts:

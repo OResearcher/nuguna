@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from importlib.util import find_spec
 from pathlib import Path
+from unittest.mock import patch
 
 from easyread.study.visuals import manim_run, manual
 
@@ -56,6 +57,28 @@ class NoteTest(unittest.TestCase):
     def test_shares_balance_the_longest(self):
         self.assertEqual(manim_run._shares([10, 10, 10, 30], 2), [(1, 3), (4, 4)])
         self.assertEqual(manim_run._shares([5, 5], 4), [(1, 1), (2, 2)])
+
+    def test_draws_alone_when_parts_cannot_be_joined(self):
+        def part(code_file, out, name, first=0, last=0):
+            out.mkdir()
+            (out / "part.mp4").write_bytes(b"alone")
+            return {"file": "part.mp4", "dur": 4.0, "beats": [{"name": "하나", "at": 0.0}], "cues": []}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            self.addCleanup(os.chdir, os.getcwd())
+            os.chdir(tmp)
+            Path("lesson.py").write_text(manim_run.with_note(CROWDED, {"beats": [2.0, 2.0]}), encoding="utf-8")
+            with patch.object(manim_run, "_together", lambda *a: [(Path(tmp), {"file": "a"})] * 2), patch.object(manim_run, "part", part), \
+                    patch.object(manim_run, "_join", side_effect=AttributeError("old PyAV")), patch.object(manim_run.os, "cpu_count", lambda: 8), \
+                    patch("easyread.study.visuals.sheet.poster", lambda *a: None):
+                done = manim_run.render(Path("lesson.py"), Path(tmp) / "out", "film")
+            self.assertEqual(((Path(tmp) / "out" / "film.mp4").read_bytes(), done["dur"]), (b"alone", 4.0))
+            os.chdir(ROOT)
+
+    def test_manual_is_optional(self):
+        with patch.dict(sys.modules, {"manim": None}):  # Manim 이 없는 곳
+            self.assertEqual(manual.pages(["Brace"]), "")
+            self.assertIsInstance(manual.about_error("NameError: Brace", "x = Brace(1)\n"), str)
 
 
 @unittest.skipUnless(find_spec("manim"), "manim 이 없다")
