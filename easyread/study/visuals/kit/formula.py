@@ -7,6 +7,7 @@ Formula 는 조각마다 따로 그려 기준선에 맞춰 놓는다: 조각을 
 """
 from __future__ import annotations
 
+import re
 from itertools import count
 from pathlib import Path
 
@@ -45,6 +46,7 @@ class Formula(manim.VGroup):
         x = 0.0
         for i, part in enumerate(self.parts):
             mob, base = _glyphs(part)
+            mob.tex = part
             wide = part in _WIDE and i > 0
             if i:
                 x += 0.17 if wide or self.parts[i - 1] in _WIDE and i > 1 else 0.06
@@ -86,6 +88,20 @@ def _smears(a, b) -> bool:
     return (_lettered(a) or _lettered(b)) and not _same_shape(a, b)
 
 
+def _source(label, piece):
+    """이름표에서 식의 조각과 같은 글자만（"넓이 6 그대로" 의 6）. 없으면 이름표 전체."""
+    want = re.sub(r"\s", "", getattr(piece, "tex", "") or getattr(piece, "text", ""))
+    texts = [m for m in label.get_family() if isinstance(m, manim.Text)]
+    if not want or len(texts) != 1:
+        return label
+    whole = re.sub(r"\s", "", texts[0].text)
+    # 1.5 의 1 처럼 더 긴 수의 일부는 아니다
+    hit = re.search(rf"(?<![\d.]){re.escape(want)}(?![\d.])" if want[0].isdigit() else re.escape(want), whole)
+    if not hit or len(texts[0].submobjects) != len(whole):
+        return label
+    return manim.VGroup(*(m.copy() for m in texts[0].submobjects[hit.start():hit.end()]))
+
+
 class _Become(manim.FadeTransform):
     """Transform 처럼 끝나고도 a 가 장면에 남는다（b 의 모양으로）."""
 
@@ -106,7 +122,9 @@ def ReplacementTransform(a, b, **kw):
 
 
 def TransformFromCopy(a, b, **kw):
-    return manim.FadeTransform(a.copy().clear_updaters(), b, stretch=False, **kw) if _smears(a, b) else manim.TransformFromCopy(a, b, **kw)
+    if not _smears(a, b):
+        return manim.TransformFromCopy(a, b, **kw)
+    return manim.FadeTransform(_source(a, b).copy().clear_updaters(), b, stretch=False, **kw)
 
 
 def Transform(a, b, **kw):

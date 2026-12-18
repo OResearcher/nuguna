@@ -136,6 +136,14 @@ class KitTest(unittest.TestCase):
         fly = k.Morph({1: tag}, k.Formula("=", "6"))
         self.assertTrue(any(isinstance(a, m.FadeTransform) for a in fly.animations))
 
+    def test_only_the_number_leaves_the_label(self):
+        def flies(label, part):
+            return len(self.k.TransformFromCopy(self.k.T(label), self.k.Formula(part)[0]).mobject[0].submobjects)
+        self.assertEqual(flies("넓이 6 그대로", "6"), 1)
+        self.assertEqual(flies("쌓인 몫 1.5", "1.5"), 3)
+        self.assertEqual(flies("쌓인 몫 1.5", "1"), 6)  # 1.5 의 1 은 아니다: 이름표 전체
+        self.assertEqual(flies("적분 시간", "T_i"), 4)
+
     def test_letter_transform_keeps_what_manim_keeps(self):
         k, a, b, c = self.k, self.k.T("짐작 1"), self.k.T("실제 25"), self.k.T("끝")
         left = []
