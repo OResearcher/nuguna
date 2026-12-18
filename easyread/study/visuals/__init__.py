@@ -24,6 +24,11 @@ import json
 from dataclasses import dataclass
 from typing import Callable
 
+from ...app.i18n import tr
+from ...engines import engines
+from ...library.store import now_iso
+from .. import files
+
 DEFAULTS = {"manim": True, "archify": True}
 
 
@@ -39,6 +44,8 @@ class Kind:
     # 만든다: (ws, fig, out_dir, ctx) → Render 의 나머지 칸 {"file", "sections"?}. 실패는 예외（메시지가 error 가 된다）.
     # ctx = {"cancel": threading.Event, "fix": Callable[[str, str], str] | None（오류와 원본을 주면 AI 가 고친 원본）}
     render: Callable[..., dict]
+    # (오류, 원본) → AI 에게 고쳐 달라고 할 프롬프트. 없으면 일반 문구
+    fix_prompt: Callable[[str, str], str] | None = None
 
 
 _KINDS: dict[str, Kind] = {}
@@ -92,6 +99,137 @@ def needs_render(fig: dict | None) -> bool:
     if r.get("key") != k.key(fig):
         return True
     return r.get("state") not in ("done", "queued", "running", "error")
+
+
+# ---------- 장면의 그림 찾기·고쳐 쓰기 ----------
+# scene_id 는 설명의 장면 id, 공통 개념 장면은 "concept/<개념 장면 id>"（short 도 여기 든다）.
+
+def _concept_scenes(concept: dict) -> list:
+    return [*(concept.get("scenes") or []), concept.get("short") or {}]
+
+
+def _scenes(ws, pid: str) -> list[tuple[str, dict]]:
+    lesson = files.load_lesson(ws, pid) or {}
+    concept = files.concepts(ws).get(lesson.get("concept") or "") or {}
+    return ([(str(s.get("id")), s) for s in lesson.get("scenes") or []]
+            + [(f"concept/{s.get('id')}", s) for s in _concept_scenes(concept) if s])
+
+
+def _visual(scene: dict) -> dict | None:
+    fig = scene.get("fig")
+    return fig if isinstance(fig, dict) and get(str(fig.get("kind") or "")) else None
+
+
+def scene_ids(ws, pid: str) -> list[str]:
+    """이 엔진의 그림이 있는 장면 id（겹치지 않게）."""
+    return list(dict.fromkeys(sid for sid, s in _scenes(ws, pid) if _visual(s)))
+
+
+def update(ws, pid: str, scene_id: str, fn: Callable[[dict], bool]) -> bool:
+    """그 장면의 그림들을 잠금 안에서 fn(fig) 로 고친다. fn 은 고쳤으면 True. 하나라도 고쳤으면 True."""
+    changed = False
+    want = scene_id.removeprefix("concept/")
+
+    def apply(owner: dict, scenes: list):
+        nonlocal changed
+        hits = [fn(f) for s in scenes if s.get("id") == want and (f := _visual(s))]
+        changed = any(hits)
+        return owner if changed else None
+
+    if scene_id.startswith("concept/"):
+        cid = (files.load_lesson(ws, pid) or {}).get("concept") or ""
+        files.update_concept(ws, cid, lambda c: apply(c, _concept_scenes(c)))
+    else:
+        files.update_lesson(ws, pid, lambda d: apply(d, d.get("scenes") or []))
+    return changed
+
+
+def claim(ws, pid: str, busy: set[str] = frozenset()) -> list[str]:
+    """만들어야 하는 그림의 render 를 queued 로 적고 그 장면 id 를 돌려준다.
+    busy 는 실제로 대기·진행 중인 장면 id. 거기 없는데 queued·running 이면 앱이 꺼졌던 것이라 다시 맡는다."""
+    out = []
+    for sid in scene_ids(ws, pid):
+        def mark(fig):
+            state = (fig.get("render") or {}).get("state")
+            if not (needs_render(fig) or (state in ("queued", "running") and sid not in busy)):
+                return False
+            fig["render"] = {"state": "queued", "key": get(fig["kind"]).key(fig), "at": now_iso()}
+            return True
+        if update(ws, pid, sid, mark):
+            out.append(sid)
+    return out
+
+
+def reset(ws, pid: str, scene_id: str = "") -> None:
+    """render 를 지운다（"다시 만들기"）. scene_id 가 없으면 문제의 모든 그림."""
+    for sid in [scene_id] if scene_id else scene_ids(ws, pid):
+        update(ws, pid, sid, lambda fig: fig.pop("render", None) is not None)
+
+
+def fail(ws, pid: str, scene_id: str, error: str) -> None:
+    """대기·진행 중이던 render 를 error 로（취소, 접수 실패）."""
+    def mark(fig):
+        r = fig.get("render") or {}
+        if r.get("state") not in ("queued", "running"):
+            return False
+        fig["render"] = {"state": "error", "key": r.get("key"), "error": error, "at": now_iso()}
+        return True
+    update(ws, pid, scene_id, mark)
+
+
+# ---------- 렌더 ----------
+
+def _ctx(kind: Kind, ctx: dict) -> dict:
+    """ctx["ask"](프롬프트)->답 이 있으면 ctx["fix"](오류, 원본)->AI 의 답 글 그대로（파싱은 Kind 가）."""
+    ask = ctx.get("ask")
+    if ctx.get("fix") or not ask:
+        return ctx
+    prompt = kind.fix_prompt or (lambda error, source: (
+        f"이 {kind.name} 원본이 렌더에서 이 오류로 실패했습니다. 고친 원본 전체만 답합니다. 설명은 쓰지 않습니다.\n\n"
+        f"# 오류\n{error}\n\n# 원본\n{source}"))
+    return {**ctx, "fix": lambda error, source: ask(prompt(error, source))}
+
+
+def run(ws, pid: str, scene_id: str, ctx: dict) -> None:
+    """장면의 그림을 만든다: running → done/error. 그사이 원본이 바뀌었으면 결과를 버린다. 실패는 저장하고 다시 올린다."""
+    todo: dict[tuple[str, str], dict] = {}
+
+    def start(fig):
+        k = get(fig["kind"]).key(fig)
+        r = fig.get("render") or {}
+        if r.get("key") == k and r.get("state") == "done":
+            return False
+        fig["render"] = {"state": "running", "key": k, "at": now_iso()}
+        todo.setdefault((fig["kind"], k), {n: v for n, v in fig.items() if n != "render"})
+        return True
+
+    def settle(name: str, old: str, render: dict, source: dict | None = None):
+        def write(fig):
+            kind = get(name)
+            if fig["kind"] != name or kind.key(fig) != old:
+                return False
+            fig.update(source or {})
+            fig["render"] = {**render, "key": kind.key(fig), "at": now_iso()}
+            return True
+        update(ws, pid, scene_id, write)
+
+    update(ws, pid, scene_id, start)
+    failed = ""
+    for (name, old), fig in todo.items():
+        kind = get(name)
+        try:
+            result = dict(kind.render(ws, fig, files.media_dir(ws), _ctx(kind, ctx)))
+        except engines.Cancelled:
+            fail(ws, pid, scene_id, tr("已取消"))
+            raise
+        except Exception as e:  # noqa: BLE001
+            failed = str(e)[-1500:] or type(e).__name__
+            settle(name, old, {"state": "error", "error": failed})
+            continue
+        source = {n: result.pop(n) for n in list(result) if n not in ("file", "sections")}  # 고친 원본
+        settle(name, old, {**result, "state": "done"}, source)
+    if failed:
+        raise RuntimeError(failed[-500:])
 
 
 def _items():
