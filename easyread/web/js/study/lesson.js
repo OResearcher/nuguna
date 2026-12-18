@@ -75,7 +75,7 @@
   function bandHtml(sc) {
     const ck = cur.lesson.check || {};
     if (sc.at !== "intro" || ck.same !== false) return "";
-    return '<div class="st-band" role="note"><b>' + esc(t("需要确认")) + "</b><span>" + S().rich(t("AI 另算的答案：{x}", { x: ck.mine || "" })) + "</span>" + (ck.note ? "<span>" + S().rich(ck.note) + "</span>" : "") + "</div>";
+    return '<div class="st-band" data-st-text role="note"><b>' + esc(t("需要确认")) + "</b><span>" + S().rich(t("AI 另算的答案：{x}", { x: ck.mine || "" })) + "</span>" + (ck.note ? "<span>" + S().rich(ck.note) + "</span>" : "") + "</div>";
   }
   function sceneHtml(sc) {
     const terms = termsOf(sc);
@@ -84,11 +84,16 @@
     const concept = sc.fromConcept && cur.concept
       ? '<p class="st-eyebrow"><span>' + esc(t("公共概念")) + " · " + esc(cur.concept.name) + "</span>" + (conceptCount() > 1 ? "<span>" + esc(t("用到这个概念的题 {n} 道", { n: conceptCount() })) + "</span>" : "") + "</p>" : "";
     /* lines 그림이 이미 식 목록이라 식 띠를 또 그리지 않는다 */
-    const eq = sc.eq && !(sc.fig && sc.fig.kind === "lines") ? '<div class="st-strip"><div class="st-eq">' + S().tex(sc.eq, true) + "</div></div>" : "";
-    return bandHtml(sc) + concept + '<h1 class="st-title" aria-live="polite">' + esc(sc.title) + "</h1>" +
+    const eq = sc.eq && !(sc.fig && sc.fig.kind === "lines") ? '<div class="st-strip"><div class="st-eq" data-st-text>' + S().tex(sc.eq, true) + "</div></div>" : "";
+    /* [data-st-text]: 고르고 칠할 수 있는 글（study/surface.js） */
+    return bandHtml(sc) + concept + '<h1 class="st-title" data-st-text aria-live="polite">' + esc(sc.title) + "</h1>" +
       (chips ? '<div class="st-terms">' + chips + '</div><p class="st-term-note" hidden></p>' : "") +
-      '<div class="st-fig"></div>' + eq + '<div class="st-body">' + S().paras(sc.body) + "</div>";
+      '<div class="st-fig"></div>' + eq + '<div class="st-body" data-st-text>' + S().paras(sc.body) + "</div>";
   }
+  const anchorOf = (sc) => PR.studyAnchor.encode(sc.fromConcept && cur.concept
+    ? { concept: cur.concept.id, scene: sc.id.replace(/^concept\//, "") } : { problem: cur.id, scene: sc.id });
+  /* 장면 글의 감싸개는 .st-scene 그대로다（안에 한 겹을 더 두면 CSS 의 자식 선택자가 깨진다）. 장면이 아닌 화면에서는 뗀다 */
+  const unmark = () => { const box = $(".st-scene"); if (box) box.removeAttribute("data-st-anchor"); };
   /* 검은 단추 글: 마지막 장면에서는 다음 문제로, 남은 문제가 없으면 꺼내기로 */
   const mainText = (last, hasNext) => (last ? (hasNext ? t("下一题") : t("去回想")) : t("下一步"));
   function sayHtml() {
@@ -120,9 +125,12 @@
     cur.idx = i;
     if (moved) {
       cur.rev = cur.back ? 1e9 : 0; cur.shown = sc.id; $(".st-scene").innerHTML = sceneHtml(sc); paintFig();
+      const anchor = anchorOf(sc);
+      $(".st-scene").setAttribute("data-st-anchor", anchor);
       cur.rev = Math.min(cur.rev, cur.max); cur.back = false;
       if (cur.figEl) F().reveal(cur.figEl, cur.rev);
       $(".st-scene").scrollTop = 0;
+      PR.emit("study-scene", { anchor });
     }
     paintRoute(); $(".st-say").innerHTML = sayHtml();
     const sp = { problem: cur.id, keys: sc.spots || [], cover: false, terms: termsOf(sc), spots: cur.lesson.spots || [] };
@@ -151,7 +159,7 @@
       h += '<button type="button" class="st-btn" data-st-make>' + esc(job && job.state === "error" ? t("重试") : t("生成讲解")) + "</button>";
     }
     $(".st-route").innerHTML = ""; $(".st-say").innerHTML = ""; $(".st-scene").innerHTML = h + "</div>";
-    cur.state = "empty";
+    cur.state = "empty"; unmark();
   }
   async function load(id, again) {
     const token = ++seq, keep = cur.back;
@@ -231,12 +239,12 @@
   function onNow(now) {
     const entering = lastMode !== "learn" && now.mode === "learn";
     lastMode = now.mode;
-    if (now.mode !== "learn") { cur.menu = false; return; }
+    if (now.mode !== "learn") { cur.menu = false; unmark(); return; }
     if (entering) { cur.shown = ""; if (cur.state === "empty") paintEmpty(); }
     const list = order();
     if (!now.problem || !S().problem(now.problem)) {
       if (list.length) return S().go({ problem: list[0].id });
-      cur = blank(""); $(".st-route").innerHTML = ""; $(".st-say").innerHTML = "";
+      cur = blank(""); $(".st-route").innerHTML = ""; $(".st-say").innerHTML = ""; unmark();
       $(".st-scene").innerHTML = '<div class="st-empty"><h1 class="st-title">' + esc(t("还没有题目")) + '</h1><button type="button" class="st-btn" data-st-find>' + esc(t("去找题")) + "</button></div>";
       return;
     }

@@ -12,7 +12,7 @@ const tick = () => new Promise((r) => setImmediate(r));
 function element() {
   return {
     innerHTML: "", hidden: false, value: "", dataset: {}, children: [], attrs: {},
-    appendChild(c) { this.children.push(c); }, focus() {}, setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k] || null; },
+    appendChild(c) { this.children.push(c); }, focus() {}, setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k] || null; }, removeAttribute(k) { delete this.attrs[k]; },
   };
 }
 function figEl() {
@@ -65,7 +65,8 @@ function boot(opts = {}) {
       return { lesson: l, concept };
     },
   };
-  for (const f of ["schedule.js", "figures.js", "lesson.js"]) vm.runInContext(read("easyread/web/js/study/" + f), ctx);
+  PR.mode = "study";
+  for (const f of ["../reader/surfaces.js", "surface.js", "schedule.js", "figures.js", "lesson.js"]) vm.runInContext(read("easyread/web/js/study/" + f), ctx);
   return { ctx, PR, S, els, events, handlers, data, state, L: PR.studyLesson, route: () => els.get("#stLesson .st-route").innerHTML, scene: () => els.get("#stLesson .st-scene").innerHTML, say: () => els.get("#stLesson .st-say").innerHTML };
 }
 const dots = (html) => (html.match(/data-st-go=/g) || []).length;
@@ -184,4 +185,31 @@ test("마지막 장면에서 검은 단추 글은 다음 문제가 된다", () =
   assert.equal(L.mainText(false, true), PR.t("下一步"));
   assert.equal(L.mainText(true, true), PR.t("下一题"));
   assert.equal(L.mainText(true, false), PR.t("去回想"));
+});
+
+test("장면에 data-st-anchor·data-st-text, 새로 그리면 study-scene 한 번, 장면이 아닌 화면에서는 뗀다", async () => {
+  const { PR, S, L, els, scene } = boot({ check: { same: false, mine: "0.5" } });
+  const seen = [];
+  PR.on("study-scene", (e) => seen.push(e.anchor));
+  const attr = () => els.get("#stLesson .st-scene").attrs["data-st-anchor"];
+
+  S.go({ problem: "p012-01" }); await tick();
+  const first = "study/p/p012-01/" + encodeURIComponent(L.state().scenes[0].id);
+  assert.deepEqual(seen, [first]);
+  assert.equal(attr(), first);
+  const html = scene();
+  for (const cls of ["st-title", "st-band", "st-body"]) assert.match(html, new RegExp('class="' + cls + '" data-st-text'), cls);
+  assert.ok(!/class="st-(terms|term-note|fig|eyebrow)"[^>]*data-st-text/.test(html));
+
+  S.go({ scene: L.state().scenes[0].id });
+  assert.equal(seen.length, 1, "같은 장면은 다시 알리지 않는다");
+
+  S.go({ scene: "concept/make" });
+  assert.equal(seen.at(-1), "study/c/c-6f2d8a1e/make");
+  assert.equal(attr(), "study/c/c-6f2d8a1e/make");
+
+  S.go({ mode: "recall" });
+  assert.equal(attr(), undefined);
+  S.go({ mode: "learn" });
+  assert.equal(attr(), "study/c/c-6f2d8a1e/make");
 });

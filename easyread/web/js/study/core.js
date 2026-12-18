@@ -1,7 +1,7 @@
 /* 문제집 모드의 공통부: 자료 받기, 기록 보내기, 화면 이동, 글과 수식 그리기.
    화면 파일(lesson, skim, recall, finder, pages, engine)은 서로 부르지 않고 PR.study와 이벤트로만 만난다.
    이벤트: study-data（자료가 바뀜） study-now（모드·문제·장면·쪽이 바뀜） study-spots（책에서 짚을 곳）
-           study-pick（책에서 짚은 곳을 누름） study-jobs（작업 목록이 바뀜） */
+           study-pick（책에서 짚은 곳을 누름） study-jobs（작업 목록이 바뀜） study-open（처음 열고 지난번 자리로 간 뒤） study-scene（배우기 장면을 새로 그림） */
 (function (PR) {
   "use strict";
   const pid = decodeURIComponent((location.pathname.match(/^\/study\/([^/]+)/) || [])[1] || "");
@@ -212,6 +212,7 @@
       document.title = (d.title || "") + " · " + PR.t("习题集");
       const at = (d.state && d.state.at) || {};
       S.go({ mode: MODES.includes(at.mode) ? at.mode : "find", problem: at.problem || "", scene: at.scene || "", page: at.page || ((d.problems || [])[0] || {}).page || 1 });
+      PR.emit("study-open", d);  // 주소로 온 자리（surface.js）는 지난번 보던 곳 다음에
     }).catch((e) => {
       const stage = document.getElementById("studyStage");
       if (stage) stage.innerHTML = '<p class="st-fatal" role="alert">' + PR.esc(e.message) + "</p>";
