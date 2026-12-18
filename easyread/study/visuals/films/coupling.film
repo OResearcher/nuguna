@@ -32,8 +32,9 @@ class Lesson(Film):
         g1, g2 = VGroup(c1, n1), VGroup(c2, n2)
         self.play(g1.animate.shift(RIGHT * 2.4), g2.animate.shift(LEFT * 2.4), run_time=1.5)
         self.wait(0.8)
-        x1 = Flux(c1, 0.67).through(c2, 0.9)
-        self.play(Create(x1), run_time=1.5)
+        own1 = Flux(c1, 0.34)  # k = 0.9: 고리 하나는 제 코일만 돈다
+        x1 = Flux(c1, 0.67).through(c2, 0.67)
+        self.play(Create(own1), Create(x1), run_time=1.5)
         self.wait(1.5)
         self.say("남의 자속까지 지나니 오른쪽 코일은 18 mH 만큼 더 버텨요.")
         self.wait(2)
@@ -46,9 +47,10 @@ class Lesson(Film):
 
         # 3. 서로 마찬가지
         self.beat("서로", "오른쪽 코일의 자속도 똑같이 왼쪽 코일을 지나가요. 18 이 하나 더!")
-        x2 = Flux(c2, 0.67).through(c1, 0.9).shift(DOWN * 0.08)
+        own2 = Flux(c2, 0.34)
+        x2 = Flux(c2, 0.67).through(c1, 0.67).shift(DOWN * 0.08)
         self.play(FadeOut(x1), run_time=0.5)
-        self.play(Create(x2), run_time=1.5)
+        self.play(Create(own2), Create(x2), run_time=1.5)
         self.wait(1.5)
         piece2 = Tape([(18, C, "18")], unit=U, at=c1.get_bottom() + DOWN * 0.45 + LEFT * 18 * U / 2)
         self.play(FadeIn(piece2, shift=DOWN * 0.3))
@@ -63,7 +65,7 @@ class Lesson(Film):
 
         # 4. 감는 방향 뒤집기
         self.beat("거꾸로", "오른쪽 코일을 반대로 감으면, 옆에서 온 자속이 제 자속과 거꾸로예요.")
-        self.play(FadeOut(total), FadeOut(x1), FadeOut(x2), run_time=0.6)
+        self.play(FadeOut(total), FadeOut(x1), FadeOut(x2), FadeOut(own1), FadeOut(own2), run_time=0.6)
         flipped = CoilPic(c2.get_center(), turns=6, color=B, flip=True)
         self.play(Transform(c2, flipped), run_time=1.2)
         self.wait(0.8)
@@ -98,13 +100,33 @@ class Lesson(Film):
         x0 = -40 * U5  # 40 이 화면 가운데에 온다
         mid = x0 + 40 * U5
 
-        def bar(y, sign, color):
-            def make():
-                value = 40 + sign * 40 * k.get_value()
-                return Tape([(value, color, f"{value:.0f}")], unit=U5, at=[x0, y, 0])
-            return always_redraw(make)
+        def more():  # 20·20 뒤에 M 두 조각이 자란다
+            m = 20 * k.get_value()
+            return Tape([(20, A, "20"), (20, B, "20"), (m, C, f"{m:.0f}"), (m, C, f"{m:.0f}")],
+                        unit=U5, at=[x0, 0.7, 0])
 
-        plus, minus = bar(0.7, 1, C), bar(-1.1, -1, G)
+        def less():  # 40 에서 같은 두 조각만큼 깎이고, 깎인 자리는 점선
+            m = 20 * k.get_value()
+            rest = 40 - 2 * m
+            first = min(20, rest)
+            tape = Tape([(first, A, f"{first:.0f}"), (rest - first, B, f"{rest - first:.0f}")],
+                        unit=U5, at=[x0, -1.1, 0])
+            group = VGroup(tape)
+            for i in (0, 1):  # 구조를 늘 같게 두고, 좁으면 감춘다（always_redraw 가 잔상 없이 바꾼다）
+                spot = np.array([x0 + (rest + m * (i + 0.5)) * U5, -1.1, 0])
+                box = Rectangle(width=max(m * U5, 0.02), height=0.7, color=C, stroke_width=3).move_to(spot)
+                dashes = DashedVMobject(box, num_dashes=18)
+                name = T(f"−{m:.0f}", font_size=30).set_color(C).move_to(spot)
+                group.add(dashes.set_stroke(opacity=1 if m * U5 > 0.05 else 0),
+                          name.set_opacity(1 if m * U5 > 0.7 else 0))
+            return group
+
+        def amount(y, sign, color):
+            return always_redraw(lambda: T(f"{40 + sign * 40 * k.get_value():.0f} mH", font_size=34)
+                        .set_color(color).move_to([5.4, y, 0]))
+
+        plus, minus = always_redraw(more), always_redraw(less)
+        big, small = amount(0.7, 1, C), amount(-1.1, -1, G)
         forty = DashedLine([mid, 1.7, 0], [mid, -1.9, 0], color=INK, stroke_width=4)
         forty.set_z_index(-1)
         forty_name = T("40", font_size=34).next_to(forty, UP, buff=0.15)
@@ -112,8 +134,8 @@ class Lesson(Film):
                               .move_to([0, 2.9, 0]))
         add_name = T("같은 방향", font_size=30).set_color(C).next_to([x0, 0.7, 0], LEFT, buff=0.3)
         sub_name = T("반대 방향", font_size=30).set_color(G).next_to([x0, -1.1, 0], LEFT, buff=0.3)
-        self.play(FadeIn(plus), FadeIn(minus), Create(forty), FadeIn(forty_name), FadeIn(kname),
-                  FadeIn(add_name), FadeIn(sub_name))
+        self.play(FadeIn(plus), FadeIn(minus), FadeIn(big), FadeIn(small), Create(forty), FadeIn(forty_name),
+                  FadeIn(kname), FadeIn(add_name), FadeIn(sub_name))
         self.wait(1.2)
         self.play(k.animate.set_value(0.9), run_time=5, rate_func=smooth)
         self.say("40 을 가운데 두고 양쪽이 똑같이 벌어져요. 벌어진 폭이 2M 이에요.")
@@ -121,16 +143,30 @@ class Lesson(Film):
 
         # 6. 식
         self.beat("식", "그래서 이어 붙인 코일의 값은 L1 + L2 에 2M 을 더하거나 뺀 것이에요.")
-        labels = VGroup(forty_name.copy(), T("76", font_size=30).set_color(C).move_to(plus.get_center()),
-                        T("4", font_size=30).set_color(G).move_to(minus.get_center()))
-        for m in (plus, minus, kname):
+        for m in (big, small, kname):
             m.clear_updaters()
-        self.play(*[FadeOut(m) for m in (plus, minus, forty, forty_name, kname, add_name, sub_name)],
-                  FadeIn(labels), run_time=0.8)
-        numbers = Formula(r"L = 20 + 20 \pm 2 \times 18", scale=1.5).move_to([0, 0.8, 0])
-        self.play(ReplacementTransform(labels, numbers), run_time=1.5)
-        self.wait(1.5)
-        symbols = Formula(r"L = L_1 + L_2 \pm 2M", scale=1.7).move_to([0, -1.2, 0]).set_color(GOLD)
-        self.play(TransformFromCopy(numbers, symbols), run_time=1.3)
+        self.remove(plus, minus)  # 마지막 값 그대로의 조각으로 바꿔 둔다（parts 를 떼어 쓴다）
+        plus, minus = more(), less()
+        self.add(plus, minus)
+        self.play(FadeOut(forty), FadeOut(forty_name), FadeOut(kname), run_time=0.6)
+        self.play(VGroup(plus, minus, big, small, add_name, sub_name).animate.shift(UP * 1.7), run_time=1)
+        self.wait(0.8)
+        # 글리프 순서: L = 20 + 20 ± 2×18 / L = L1 + L2 ± 2M
+        numbers = Formula(r"L = 20 + 20 \pm 2 \times 18", scale=1.5).move_to([0, -1.1, 0])
+        symbols = Formula(r"L = L_1 + L_2 \pm 2M", scale=1.7).move_to([0, -2.7, 0])
+        for f, spans in ((numbers, ((2, 4), (5, 7), (8, 12))), (symbols, ((2, 4), (5, 7), (8, 10)))):
+            for (i, j), color in zip(spans, (A, B, C)):
+                f[i:j].set_color(color)
+        parts = plus.parts
+        self.play(TransformFromCopy(parts[0], numbers[2:4]), run_time=1)
+        self.play(TransformFromCopy(parts[1], numbers[5:7]), run_time=1)
+        self.play(TransformFromCopy(VGroup(parts[2], parts[3]), numbers[8:12]), run_time=1.2)
+        self.play(*[FadeIn(numbers[i]) for i in (0, 1, 4, 7)], run_time=0.6)
+        self.add(numbers)
+        self.wait(1.2)
+        self.play(*[TransformFromCopy(numbers[a:b], symbols[c:d]) for (a, b), (c, d) in (
+            ((0, 1), (0, 1)), ((1, 2), (1, 2)), ((2, 4), (2, 4)), ((4, 5), (4, 5)), ((5, 7), (5, 7)),
+            ((7, 8), (7, 8)), ((8, 12), (8, 10)))], run_time=1.5)
+        self.add(symbols)
         self.say("같은 방향이면 더하고, 반대 방향이면 빼요.")
-        self.wait(3.5)
+        self.wait(3)
