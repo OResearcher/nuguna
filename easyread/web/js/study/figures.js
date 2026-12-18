@@ -151,6 +151,41 @@
   kinds.add("road", drawn(roadHtml));
 
   /* 아직 볼 것이 없는 상태. opts.problem 이 있어야 만들기 단추를 낸다 */
+  /* ---------- 동영상을 만드는 중: 네 단계와 흐른 시간 ---------- */
+  const stages = () => [["plan", PR.t("写脚本")], ["code", PR.t("画场景")], ["render", PR.t("生成视频")], ["check", PR.t("检查画面")]];
+  /* 개념 장면은 다른 문제에서 만들고 있을 수 있다: 개념 id 와 장면 부분이 같으면 같은 작업 */
+  function renderJob(problem, scene, concept) {
+    const jobs = (S() && S().data && S().data.jobs) || [];
+    return jobs.find((j) => {
+      if (j.kind !== "render" || (j.state !== "queued" && j.state !== "running")) return false;
+      const key = String(j.key), part = key.slice(key.indexOf("/") + 1);
+      return key === problem + "/" + scene || (!!concept && j.concept === concept && part === scene);
+    }) || null;
+  }
+  function stagesHtml(job) {
+    const all = stages(), at = all.findIndex((s) => s[0] === ((job && job.stage) || ""));
+    const list = all.map((s, i) => "<li" + (i < at ? ' class="done"' : i === at ? ' aria-current="step"' : "") + ">" +
+      (i < at ? '<span aria-hidden="true">✓ </span>' : "") + esc(s[1]) + "</li>").join('<li class="arrow" aria-hidden="true">→</li>');
+    return '<ol class="st-stages" aria-label="' + esc(PR.t("制作阶段")) + '">' + list + "</ol>" +
+      (job ? '<span class="st-clock" data-clock="' + esc(job.id) + '" data-bare>' + esc(S().jobStatus(job, null, true)) + "</span>" : "");
+  }
+  const jobSig = (job) => (job ? job.id + ":" + job.state + ":" + (job.stage || "") : "");
+  function making(k, fig, opts) {
+    const o = opts || {}, job = renderJob(o.problem, o.scene, o.concept);
+    return '<div class="st-making"><p role="status">' + esc(k.busy()) + '</p><div class="st-making-now" data-problem="' + esc(o.problem || "") + '" data-scene="' + esc(o.scene || "") +
+      '" data-concept="' + esc(o.concept || "") + '" data-sig="' + esc(jobSig(job)) + '">' + stagesHtml(job) + "</div>" +
+      '<p class="st-made-alt">' + esc(PR.t("需要几分钟。可以先看下一个场景。")) + "</p></div>";
+  }
+  /* 작업이 바뀌면 카드 안만 고친다 */
+  if (PR.on) PR.on("study-jobs", () => {
+    document.querySelectorAll(".st-making-now").forEach((box) => {
+      const d = box.dataset, job = renderJob(d.problem, d.scene, d.concept);
+      if (jobSig(job) === d.sig) return;
+      d.sig = jobSig(job);
+      box.innerHTML = stagesHtml(job);
+    });
+  });
+
   function pending(k, fig, opts) {
     const el = wrap(fig), r = fig.render || {}, state = r.state === "queued" || r.state === "running" || r.state === "error" ? r.state : "none";
     el.className += " st-made";
@@ -158,6 +193,10 @@
     const make = (text) => (opts && opts.problem
       ? '<button type="button" class="st-quiet" data-st-render data-problem="' + esc(opts.problem) + '" data-scene="' + esc(opts.scene || "") + '">' + esc(text) + "</button>" : "");
     let inner;
+    if (fig.kind === "manim" && (state === "queued" || state === "running")) {
+      el.innerHTML = making(k, fig, opts);
+      return el;
+    }
     if (state === "queued" || state === "running") inner = '<p role="status">' + esc(k.busy()) + '</p><span class="st-made-bar" aria-hidden="true"></span>';
     else if (state === "error") inner = '<p class="st-err" role="alert">' + esc(String(r.error || "").split("\n")[0].slice(0, 160) || PR.t("出错了")) + "</p>" + make(PR.t("重新制作"));
     else inner = "<p>" + esc(PR.t("还没有制作")) + "</p>" + make(PR.t("制作"));
@@ -196,7 +235,9 @@
     const problem = b.dataset.problem, scene = b.dataset.scene;
     b.disabled = true;
     try {
-      await S().api("render", scene ? { problem, scene } : { problem });
+      const body = scene ? { problem, scene } : { problem };
+      if ("fresh" in b.dataset) body.fresh = true;
+      await S().api("render", body);
       await S().load();  // 새 작업을 받고 지켜본다
       await S().relesson(problem, /^concept\//.test(scene));
     } catch (err) {

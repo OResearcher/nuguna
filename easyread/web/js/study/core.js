@@ -76,7 +76,7 @@
     if (shared) S.lessons = {}; else delete S.lessons[id];
     inflight.delete(id);
     const d = await S.lesson(id, true).catch(() => null);
-    if (d && d.lesson) PR.emit("study-lesson", { problem: id, lesson: d.lesson, concept: d.concept || null });
+    if (d && d.lesson) PR.emit("study-lesson", { problem: id, lesson: d.lesson, concept: d.concept || null, can: d.can || {} });
   };
 
   /* 다음 문제의 이미 만든 설명을 쉬는 시간에 미리 받는다. list는 공부하는 차례대로 */
@@ -181,7 +181,7 @@
 
   /* ---------- 작업 ---------- */
   const busy = (jobs) => (jobs || []).some((j) => j.state === "queued" || j.state === "running");
-  S.jobsSig = (jobs) => (jobs || []).map((j) => j.id + ":" + j.state).join(",");
+  S.jobsSig = (jobs) => (jobs || []).map((j) => j.id + ":" + j.state + (j.stage ? ":" + j.stage : "")).join(",");
   S.pollDelay = (elapsedMs) => (elapsedMs < 20000 ? 1500 : elapsedMs < 60000 ? 3000 : 5000);
   /* ms만큼 쉰다. 탭이 숨어 있으면 타이머 없이 기다리다가, 다시 보이면 바로 끝낸다 */
   const pause = (ms) => new Promise((resolve) => {
@@ -213,7 +213,11 @@
         finished = done.length > 0;
         /* 그림 작업은 실패해도 설명에 적히니 다시 읽는다. key = "<문제>/<장면>" 또는 "<문제>/concept/<장면>" */
         jobs.filter((j) => j.kind === "render" && before.get(j.id) !== j.state && (j.state === "done" || j.state === "error"))
-          .forEach((j) => { const [id, part] = String(j.key).split("/"); S.relesson(id, part === "concept"); });
+          .forEach((j) => {
+            const [id, part] = String(j.key).split("/"), shared = part === "concept";
+            /* 공통 개념은 다른 문제에서 만들었어도 지금 보는 문제를 다시 읽는다 */
+            S.relesson((shared && S.now.problem) || id, shared);
+          });
       }
     } finally { watching = false; }
     if (finished) await S.load(); // load가 남은 작업의 감시를 이어 받는다

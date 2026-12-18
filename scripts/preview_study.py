@@ -8,11 +8,16 @@ asking AI or generating lessons only queues work; the sample already has one les
 --demo-jobs adds problems on pages 7-11 and a fake engine: finding problems and making
 explanations take --job-seconds (default 25) and then save a copy of the sample, so the
 job list, the clock and "clear finished" can be seen working.
+
+--film <folder> puts a rendered film (<name>.mp4 and its <name>.json, as manim_run writes them)
+in front of the sample concept's scenes, as scene "film". A poster is cut with ffmpeg if missing.
 """
 import argparse
 import json
 import logging
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -58,7 +63,33 @@ def demo_jobs(library: Path, seconds: float):
     generate.make_lesson, generate.scan_page = make_lesson, scan_page
 
 
-def serve_study(home: Path, port: int, lang: str, demo: bool = False, seconds: float = 25):
+def add_film(library: Path, folder: Path):
+    """만든 영상 하나를 예제 공통 개념의 맨 앞 장면（id "film"）으로 끼운다."""
+    from tests.study import sample
+    study = library / sample.PID / "study"
+    info = next(p for p in sorted(folder.glob("*.json")) if p.with_suffix(".mp4").exists())
+    render = json.loads(info.read_text(encoding="utf-8"))
+    render = {k: render[k] for k in ("file", "dur", "sections", "cues", "poster") if render.get(k)}
+    media = study / "media"
+    media.mkdir(exist_ok=True)
+    shutil.copy(folder / render["file"], media / render["file"])
+    poster = render.get("poster") or info.stem + ".jpg"
+    if (folder / poster).exists():
+        shutil.copy(folder / poster, media / poster)
+    elif shutil.which("ffmpeg"):
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", "2", "-i", str(media / render["file"]), "-frames:v", "1", str(media / poster)], check=True)
+    if (media / poster).exists():
+        render["poster"] = poster
+    path = study / "concepts.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    for concept in data["concepts"].values():
+        concept["scenes"].insert(0, {"id": "film", "title": "왜 그런지 영상으로", "body": ["자막을 따라가며 보세요."],
+                                     "fig": {"kind": "manim", "alt": "두 전류 화살표를 이어 붙여 √3배를 보여 주는 영상",
+                                             "render": {"state": "done", "key": "preview", **render}}})
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+def serve_study(home: Path, port: int, lang: str, demo: bool = False, seconds: float = 25, film: str = ""):
     library = home / "library"
     library.mkdir(parents=True)
     os.environ.update(EASYREAD_HOME=str(home), EASYREAD_LIBRARY=str(library), EASYREAD_SYSTEM_LANG=lang, EASYREAD_LANG=lang)
@@ -69,6 +100,8 @@ def serve_study(home: Path, port: int, lang: str, demo: bool = False, seconds: f
     sample.make(library, with_study=True)
     if demo:
         demo_jobs(library, seconds)
+    if film:
+        add_film(library, Path(film))
     (home / "config.json").write_text(json.dumps({"engine": "none", "auto_translate": False,
         "check_updates": False, "library_dir": str(library)}), encoding="utf-8")
     print(f"study sample: http://127.0.0.1:{port}/study/{sample.PID}", flush=True)
@@ -85,6 +118,7 @@ if __name__ == "__main__":
     parser.add_argument("--lang", default="ko", help="UI language: ko, en, zh-CN, zh-Hant")
     parser.add_argument("--demo-jobs", action="store_true", help="more problems and a slow fake engine")
     parser.add_argument("--job-seconds", type=float, default=25)
+    parser.add_argument("--film", default="", help="folder with a rendered film (.mp4 and .json)")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="easyread-study-") as tmp:
-        serve_study(Path(tmp), args.port, args.lang, args.demo_jobs, args.job_seconds)
+        serve_study(Path(tmp), args.port, args.lang, args.demo_jobs, args.job_seconds, args.film)
