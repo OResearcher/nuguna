@@ -1,16 +1,16 @@
 /* 문제집 모드: 훑기·꺼내기 화면(책에서 잘라 낸 문제, 꺼내기의 길과 O/△/X). */
 /* 훑기, 꺼내기: 책에서 잘라 낸 문제. 진행 머리와 아래 막대의 모양은 study.css 가 맡는다. */
 .st-skim { flex: 1 0 220px; min-height: 220px; container-type: size; display: flex; flex-direction: column; align-items: center; justify-content: center; margin-top: 8px; }
-.st-clip { position: relative; overflow: hidden; width: min(100cqw, calc((100cqh - 76px) * var(--r, 1.6)), 880px); border-radius: 16px; background: var(--st-paper); box-shadow: var(--st-lift); flex: none; }
+.st-clip { position: relative; overflow: hidden; width: min(100cqw, calc((100cqh - 76px) * var(--r, 1.6)), 880px); border-radius: 12px; background: var(--st-paper); border: 1px solid var(--st-hair); flex: none; }
 .st-cut { position: relative; overflow: hidden; width: 100%; } .st-cut img { position: absolute; max-width: none; }
-.st-clip.st-textonly { width: min(100cqw, 880px); padding: 24px; } .st-textonly p { margin-top: 8px; }
+.st-clip.st-textonly { width: min(100cqw, 880px); padding: 24px; background: var(--st-inset); } .st-textonly p { margin-top: 8px; }
 .st-unit { display: flex; flex-direction: column; gap: 16px; width: fit-content; max-width: 100%; }
 .st-answerbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 44px; }
 .st-answerbar .st-goal-label, .st-answerbar .st-from { font-size: .84rem; color: var(--st-ink2); font-variant-numeric: tabular-nums; }
 
 /* 안내 글: 훑기는 장면 맨 아래, 꺼내기는 맨 위 띠 */
 .st-note { width: 100%; max-width: 40rem; margin: 24px auto 16px; font-size: .88rem; line-height: 1.6; color: var(--st-ink2); text-align: center; text-wrap: pretty; }
-.st-note.is-band { max-width: min(940px, 100%); margin: 0 auto 16px; padding: 8px 16px; border-radius: 10px; background: var(--st-soft); font-size: .84rem; text-align: start; }
+.st-note.is-band { max-width: min(940px, 100%); margin: 0 auto 16px; padding: 8px 16px; border-radius: 10px; background: var(--st-inset); font-size: .84rem; text-align: start; }
 .st-scene > .st-undo { justify-content: center; margin: -8px 0 16px; }
 
 .st-recall { display: flex; flex-direction: column; align-items: center; gap: 16px; padding-bottom: 24px; }

@@ -1,7 +1,8 @@
 /* 문제집 모드: 문제 찾기(#stFind)와 찾은 문제 목록. study-engine.css 의 공통 바탕(#stFind 단추·초점)을 쓴다. */
 /* ---------- 문제 찾기 ---------- */
-#stFind { min-height: 0; overflow-y: auto; }
-.sf { max-width: calc(var(--st-measure) + 56px); margin: 0 auto; padding: 18px 28px 56px; }
+/* 스크롤 칸은 책상 끝까지, 그 안의 .sf 가 내용과 함께 흐르는 종이（nuguna-sheet.css） */
+#stFind { min-height: 0; overflow-y: auto; margin-inline: calc(-1 * var(--st-pad)); padding-inline: var(--st-pad); }
+.sf { max-width: calc(var(--st-measure) + 56px); min-height: calc(100% - 2 * var(--ng-desk-gap)); margin: var(--ng-desk-gap) auto; padding: 18px 28px 56px; }
 .sf-title { margin: 0 0 4px; font-size: 1.25rem; font-weight: 700; }
 .sf-label { display: block; margin-bottom: 8px; font-size: .84rem; font-weight: 600; color: var(--st-ink2); }
 .sf-row { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -81,7 +82,7 @@
 .sf-page { grid-column: 1; margin-top: 9px; height: 30px; padding: 0 6px; border-radius: 6px; font-size: .8rem; color: var(--st-ink2); text-align: start; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sf-page:hover { background: var(--st-soft); color: var(--st-ink); }
 .sf-main { grid-column: 2; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 5px; padding: 11px 10px 12px; border-radius: 10px; text-align: start; }
-.sf-main:hover { background: var(--st-soft); }
+.sf-main:hover { background: var(--st-inset); }
 .sf-top { display: flex; align-items: center; gap: 8px; min-height: 22px; font-size: .8rem; color: var(--st-ink2); }
 .sf-no { font-weight: 650; color: var(--st-ink); font-variant-numeric: tabular-nums; }
 .sf-kind { padding: 1px 8px; border-radius: 6px; background: var(--st-soft); font-size: .72rem; }
