@@ -75,7 +75,7 @@
       '<span class="grow"></span><button class="btn sm" data-np-act="md" title="' + PR.t("导出 Markdown") + '">' + PR.t("导出") + '</button><button class="btn icon" data-np-act="close" title="' + PR.t("关闭（M）") + '">×</button></div>';
     if (tab === "paper") {
       const body = (S.reader.paper_note || {}).body || "";
-      const tools = '<span class="hint">' + PR.t("整篇的感悟、总结、待办。自动保存。") + '</span><span class="grow"></span>' + PR.noteHelpButtons();
+      const tools = '<span class="hint">' + PR.docNoteHint() + '</span><span class="grow"></span>' + PR.noteHelpButtons();
       const helper = PR.noteHelpBox();
       if (el.querySelector(".pn-workspace") && PR.paperNoteEditor.getBody() === body) {
         // 保存或 AI 状态刷新时保留编辑器实例、选择位置和撤销记录。

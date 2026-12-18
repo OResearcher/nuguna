@@ -25,12 +25,20 @@ export const NoteQuote = Blockquote.extend({
       const read = current => {
         href = ''; title = '';
         const anchors = [], pages = [];
+        let elsewhere = '';  // 论文块之外的表面（习题集等）用文字表面引擎给的位置名
         current.descendants(child => {
           const link = child.marks.find(mark => mark.type.name === 'link' && /^#b-[\w-]+$/.test(mark.attrs.href));
-          if (link) { if (!href) href = link.attrs.href; anchors.push(link.attrs.href.slice(3)); const page = window.PR.blockById[link.attrs.href.slice(3)]?.page; if (page) pages.push(page); }
+          if (link) {
+            if (!href) href = link.attrs.href;
+            anchors.push(link.attrs.href.slice(3));
+            const id = window.PR.noteSource ? window.PR.noteSource.anchor(link.attrs.href) : link.attrs.href.slice(3);
+            const page = window.PR.blockById[id]?.page;
+            if (page) pages.push(page);
+            else if (!elsewhere && window.PR.surfaces && window.PR.surfaces.of(id).id !== 'paper') elsewhere = window.PR.surfaces.where(id).section || '';
+          }
         });
         const unique = [...new Set(pages)].sort((a, b) => a - b);
-        title = unique.length ? '↗ ' + window.PR.t('第 {page} 页', { page: unique.length === 1 ? unique[0] : unique[0] + '–' + unique[unique.length - 1] }) : window.PR.t('来源');
+        title = unique.length ? '↗ ' + window.PR.t('第 {page} 页', { page: unique.length === 1 ? unique[0] : unique[0] + '–' + unique[unique.length - 1] }) : elsewhere ? '↗ ' + elsewhere : window.PR.t('来源');
         controls.hidden = !href;
         source.href = href;
         source.textContent = title;
