@@ -14,10 +14,13 @@ dependencies = [
   "beautifulsoup4>=4.12",
   "ziamath>=0.13,<0.14",
   "latex2mathml>=3",
-  "manim>=0.19",
+  "manim>=0.19; sys_platform == 'win32'",  # 다른 OS 는 cairo·pango 가 있어야 빌드된다: pip install ".[video]"
   "truststore>=0.10",
   "certifi>=2024.8.30",
 ]
+
+[project.optional-dependencies]
+video = ["manim>=0.19"]
 
 [project.scripts]
 easyread = "easyread.app.cli:main"

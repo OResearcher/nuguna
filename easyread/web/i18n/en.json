@@ -1,4 +1,5 @@
 {
+  "这台电脑没有安装视频工具 Manim。请安装：pip install \".[video]\"": "The video tool Manim is not installed on this computer. Install it with: pip install \".[video]\"",
   "找不到 Node.js，无法生成图表。请安装 Node.js 18 以上，或使用桌面应用。": "Node.js was not found, so the diagram cannot be made. Install Node.js 18 or newer, or use the desktop app.",
   "已取消生成图表": "Diagram generation cancelled",
   "生成图表超时": "Diagram generation timed out",

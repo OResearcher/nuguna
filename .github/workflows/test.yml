@@ -27,8 +27,6 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: python scripts/check_change.py --base "$BASE" --head "$HEAD"
-      - name: Manim 이 빌드할 cairo·pango（Linux 에는 pycairo 휠이 없다）
-        run: sudo apt-get update && sudo apt-get install -y libcairo2-dev libpango1.0-dev pkg-config
       - run: python -m pip install .
       - name: Install isolated browser tools
         run: |
@@ -60,9 +58,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - name: Manim 이 빌드할 cairo·pango（Linux 에는 pycairo 휠이 없다）
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libcairo2-dev libpango1.0-dev pkg-config
       - name: 安装（非 editable，顺便检查网页文件打进了包）
         run: python -m pip install .
       - name: 单元测试

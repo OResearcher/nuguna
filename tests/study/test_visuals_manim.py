@@ -38,6 +38,10 @@ def fake_kind(render):
 
 class Base(unittest.TestCase):
     def setUp(self):
+        # 테스트는 Manim 이 깔린 컴퓨터처럼（실행기는 가짜）. 없는 컴퓨터는 UnavailableTest
+        for target in (patch.object(visuals.get("manim"), "available", lambda: True), patch.object(manim, "available", lambda: True)):
+            target.start()
+            self.addCleanup(target.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.ws = Workspace(sample.make(Path(self.tmp.name)))
@@ -52,6 +56,16 @@ class Base(unittest.TestCase):
     def get(self, sid=None):
         lesson = files.load_lesson(self.ws, PID)
         return next(s for s in lesson["scenes"] if s["id"] == (sid or self.sid))["fig"]
+
+
+class UnavailableTest(unittest.TestCase):
+    def test_missing_manim_turns_the_kind_off(self):
+        with patch.object(visuals.get("manim"), "available", lambda: False), patch.object(manim, "available", lambda: False):
+            self.assertFalse(visuals.settings({})["manim"])
+            self.assertNotIn("manim", visuals.guide({}, "한국어", want=True))
+            with self.assertRaises(RuntimeError) as e:
+                manim.render(None, fig(), Path("."), {})
+            self.assertIn("Manim", str(e.exception))
 
 
 class KindTest(Base):

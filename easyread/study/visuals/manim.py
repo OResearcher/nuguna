@@ -2,6 +2,7 @@
 코드는 확인 없이 실행하되 별도 프로세스（manim_run）에서, 임시 폴더와 제한 시간 안에서 돈다."""
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
@@ -142,8 +143,15 @@ def run_scene(code: str, out_dir: Path, name: str, cancel=None, timeout: float =
         raise RuntimeError(tail[-_TAIL:] or f"exit {proc.returncode}")
 
 
+def available() -> bool:
+    """Windows 설치 파일에는 들어 있다. 소스로 실행하는 다른 OS 는 pip install ".[video]" 를 해야 있다."""
+    return importlib.util.find_spec("manim") is not None
+
+
 def render(ws, fig: dict, out_dir: Path, ctx: dict) -> dict:
     """실패하면 ctx["fix"] 로 한 번만 고쳐 다시. 고쳐서 성공하면 "code"도 돌려준다."""
+    if not available():
+        raise RuntimeError(tr("这台电脑没有安装视频工具 Manim。请安装：pip install \".[video]\""))
     cancel, fix = ctx.get("cancel"), ctx.get("fix")
     try:
         return run_scene(fig["code"], out_dir, key(fig), cancel)
@@ -156,4 +164,4 @@ def render(ws, fig: dict, out_dir: Path, ctx: dict) -> dict:
     return {**run_scene(fixed["code"], out_dir, key(fixed), cancel), "code": fixed["code"]}
 
 
-add(Kind(name="manim", guide=guide, normalize=normalize, key=key, render=render, fix_prompt=fix_prompt))
+add(Kind(name="manim", guide=guide, normalize=normalize, key=key, render=render, fix_prompt=fix_prompt, available=available))

@@ -51,6 +51,8 @@ class Kind:
     render: Callable[..., dict]
     # (오류, 원본) → AI 에게 고쳐 달라고 할 프롬프트. 없으면 일반 문구
     fix_prompt: Callable[[str, str], str] | None = None
+    # 이 컴퓨터에서 만들 수 있나（실행기가 깔려 있나）. 못 만드는 종류는 켜져 있어도 꺼진 것으로 본다
+    available: Callable[[], bool] = lambda: True
 
 
 _KINDS: dict[str, Kind] = {}
@@ -74,7 +76,12 @@ def names() -> list[str]:
 def settings(state_settings: dict | None) -> dict:
     v = (state_settings or {}).get("visuals")
     v = v if isinstance(v, dict) else {}
-    return {k: bool(v.get(k, d)) for k, d in DEFAULTS.items()}
+    return {k: bool(v.get(k, d)) and _usable(k) for k, d in DEFAULTS.items()}
+
+
+def _usable(name: str) -> bool:
+    k = get(name)
+    return bool(k and k.available())
 
 
 def guide(state_settings: dict | None, lang: str, want: bool = False) -> str:
