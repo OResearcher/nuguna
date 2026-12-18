@@ -174,7 +174,7 @@
     const o = opts || {}, job = renderJob(o.problem, o.scene, o.concept);
     return '<div class="st-making"><p role="status">' + esc(k.busy()) + '</p><div class="st-making-now" data-problem="' + esc(o.problem || "") + '" data-scene="' + esc(o.scene || "") +
       '" data-concept="' + esc(o.concept || "") + '" data-sig="' + esc(jobSig(job)) + '">' + stagesHtml(job) + "</div>" +
-      '<p class="st-made-alt">' + esc(PR.t("需要几分钟。可以先看下一个场景。")) + "</p></div>";
+      '<p class="st-made-alt">' + esc(PR.t("大约需要 10～15 分钟。可以先看下一个场景。")) + "</p></div>";
   }
   /* 작업이 바뀌면 카드 안만 고친다 */
   if (PR.on) PR.on("study-jobs", () => {

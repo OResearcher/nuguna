@@ -49,7 +49,7 @@
         '<button type="button" data-v="chapter" data-i="' + i + '"><b>' + (i + 1) + "</b> " + esc(c.name) + "</button>").join("") + "</div></div>" +
       (fig.alt ? '<p class="st-cap">' + esc(fig.alt) + "</p>" : "") +
       (opts && opts.problem ? '<div class="st-film-redo"><button type="button" class="st-quiet" data-v="ask">' + esc(t("做个新的")) + "</button>" +
-        '<div class="st-film-sure" hidden><span>' + esc(t("现在的视频会消失，要花几分钟。")) + "</span>" +
+        '<div class="st-film-sure" hidden><span>' + esc(t("现在的视频会消失，重做大约需要 10～15 分钟。")) + "</span>" +
         '<button type="button" class="st-quiet" data-st-render data-fresh data-problem="' + esc(opts.problem) + '" data-scene="' + esc(opts.scene || "") + '">' + esc(t("做个新的")) + "</button>" +
         '<button type="button" class="st-quiet" data-v="keep">' + esc(t("取消")) + "</button></div></div>" : "");
   }
