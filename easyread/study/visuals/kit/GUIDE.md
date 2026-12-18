@@ -46,6 +46,7 @@ class Lesson(Film):          # 입체가 필요하면 Film3D
 - `plot.dot(tracker, 함수, 색)` 곡선을 따라가는 점과 두 축까지의 점선. `self.add(plot.dot(x, np.sin, G))`
 - `plot.stack(x, [(값, 색), …])` 한 시각의 값들을 위아래로 쌓는다. 꼭대기가 합. `self.play(Create(plot.stack(2, [(0.8, A), (0.5, B)])))`
 - `plot.resize(0.5, [-6.4, -1.9, 0])` 줄이면서 원점을 옮긴다（글자 크기는 그대로）. 옆에 다른 그림을 놓을 때. `self.play(plot.resize(0.5, [-6.4, -1.9, 0]))`
+- `plot.into(plot2)` 축의 범위를 바꿀 때. 선은 변형되고 숫자는 바꿔 끼워진다. 축을 ReplacementTransform 으로 바꾸면 숫자가 뭉개진다. `self.play(plot.into(wide))`
 
 ## 입체（Film3D 에서만. 바닥은 z=0）
 - 카메라: `self.set_camera_orientation(phi=62 * DEGREES, theta=-62 * DEGREES, zoom=0.9, frame_center=[0, 0, 0.6])`, 위에서 보기는 `self.move_camera(phi=0, theta=-90 * DEGREES)`.

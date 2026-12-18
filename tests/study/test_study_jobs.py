@@ -48,6 +48,28 @@ class PickTest(unittest.TestCase):
         self.assertEqual(pick(cfg, "scan"), ("opus", "low", "default"))
 
 
+class RenderModelTest(unittest.TestCase):
+    """영상·그림 작업은 이 문서에서 설명용으로 고른 모델로 돈다（부르는 쪽이 모델을 말하지 않아도）."""
+    def asked(self, settings, **given):
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Workspace(sample.make(Path(tmp)))
+            jobs = StudyJobs(FakeLib(ws))
+            cfg = {"chat": {"models": [{"id": "opus"}, {"id": "sonnet"}], "default": "opus"}}
+            with patch("easyread.study.jobs.files.load_state", return_value={"settings": settings}), \
+                    patch("easyread.study.jobs.config.load", return_value=cfg), \
+                    patch("easyread.study.jobs.visuals.claim", return_value=["s1"]), \
+                    patch.object(jobs, "submit", return_value=[]) as submit:
+                jobs.render_pending(ws, sample.PID, **given)
+            return submit.call_args.args[3:5]
+
+    def test_uses_the_workbooks_lesson_model(self):
+        self.assertEqual(self.asked({"lesson_model": "sonnet", "lesson_effort": "low"}), ("sonnet", "low"))
+        self.assertEqual(self.asked({"model": "sonnet"}), ("sonnet", ""))
+        self.assertEqual(self.asked({"lesson_model": "", "model": "sonnet"}), ("", ""))
+        self.assertEqual(self.asked({"lesson_model": "gone", "lesson_effort": "low"}), ("", ""))
+        self.assertEqual(self.asked({"lesson_model": "sonnet"}, model="opus", effort="max"), ("opus", "max"))
+
+
 class JobsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

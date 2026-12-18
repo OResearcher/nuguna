@@ -56,6 +56,11 @@ class Plot(manim.VGroup):
             self.target._place(mob.scale(1 / k))
         return manim.MoveToTarget(self)
 
+    def into(self, other: "Plot"):
+        """이 축이 other 축으로 바뀌는 Animation. 선은 변형하고 글자는 바꿔 끼운다（글자끼리 변형하면 뭉개진다）."""
+        return manim.AnimationGroup(manim.ReplacementTransform(self.axes, other.axes),
+                                    manim.FadeOut(self.texts, run_time=0.5), manim.FadeIn(other.texts))
+
     def p(self, x: float, y: float):
         """그래프의 값 → 화면의 점."""
         return self.axes.c2p(x, y)

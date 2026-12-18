@@ -135,7 +135,14 @@ class StudyJobs:
 
     def render_pending(self, ws, pid: str, model: str = "", effort: str = "",
                        engine: tuple[dict, dict] | None = None) -> list[dict]:
-        """문제의 설명·공통 개념 그림 중 만들어야 하는 것마다 render 작업을 쌓는다."""
+        """문제의 설명·공통 개념 그림 중 만들어야 하는 것마다 render 작업을 쌓는다.
+        engine 도 model 도 없으면 이 문서에서 설명용으로 고른 모델을 쓴다(단추, 채팅 고치기)."""
+        if not engine and not model:
+            chosen = files.load_state(ws).get("settings") or {}
+            model = str(chosen.get("lesson_model", chosen.get("model")) or "")
+            effort = effort or str(chosen.get("lesson_effort", chosen.get("effort")) or "")
+            if model and not any(m.get("id") == model for m in chat_models.models(config.load())):
+                model = effort = ""  # 목록에서 사라진 모델이면 설정을 따른다
         with self.claim_lock:
             cid = (files.load_lesson(ws, pid) or {}).get("concept")
             busy = set()

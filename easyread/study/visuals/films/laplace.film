@@ -98,7 +98,7 @@ class Lesson(Film):
         a.set_value(0)
         wide = Plot(x=(-8, 4, 1), y=(0, 2.4, 1), width=12.6, height=4.6, at=[0, 0.1, 0], x_name="s", y_marks={})
         flat = wide.curve(lambda v: 1 / v if v > 0 else np.inf, G)
-        self.play(FadeOut(time), FadeOut(line), FadeOut(bars), FadeOut(sum7), ReplacementTransform(bank, wide),
+        self.play(FadeOut(time), FadeOut(line), FadeOut(bars), FadeOut(sum7), bank.into(wide),
                   FadeOut(trail), FadeIn(flat), one.animate.move_to([4.6, 1.6, 0]), run_time=1.5)
         slid = always_redraw(lambda: wide.curve(lambda v: 1 / (v + a.get_value()) if v > -a.get_value() else np.inf, G))
         wall = always_redraw(lambda: DashedLine(wide.p(-a.get_value(), 0), wide.p(-a.get_value(), 2.4), color=A, stroke_width=5))

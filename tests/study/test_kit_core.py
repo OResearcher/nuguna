@@ -125,6 +125,19 @@ class KitTest(unittest.TestCase):
         self.assertAlmostEqual(plot.p(0, 0)[0], -3, places=3)
         self.assertAlmostEqual(plot.texts[0].height, tall, places=3)
 
+    def test_plot_into_swaps_letters_instead_of_morphing(self):
+        a, b = self.k.Plot(width=8, height=4), self.k.Plot(x=(-8, 4, 1), width=10, height=4)
+        seen = []
+
+        def play(scene):
+            scene.add(a)
+            scene.play(a.into(b))
+            seen.extend(scene.get_mobject_family_members())
+        self.play(play)
+        self.assertIn(b.axes, seen)
+        self.assertIn(b.texts[0], seen)
+        self.assertNotIn(a.texts[0], seen)
+
     def test_space_pieces(self):
         def build(scene):
             scene.set_camera_orientation(phi=1, theta=-1)
