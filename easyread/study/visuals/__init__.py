@@ -30,6 +30,11 @@ from ...library.store import now_iso
 from .. import files
 
 DEFAULTS = {"manim": True, "archify": True}
+# 설정에서 켠 종류를 설명 생성이 실제로 쓰게 하는 한 줄（켰는데 AI 가 안 쓰면 켠 뜻이 없다）
+WANT = {
+    "manim": "설명마다 동영상 장면（manim）을 꼭 하나 넣습니다. 이해가 가장 어려운 걸음을 골라 움직임으로 보여 줍니다.",
+    "archify": "풀이 흐름이나 개념 사이의 관계를 한눈에 보여 줄 장면이 있으면 다이어그램 장면（archify）을 하나 넣습니다.",
+}
 
 
 @dataclass
@@ -72,10 +77,16 @@ def settings(state_settings: dict | None) -> dict:
     return {k: bool(v.get(k, d)) for k, d in DEFAULTS.items()}
 
 
-def guide(state_settings: dict | None, lang: str) -> str:
-    """켜진 종류의 안내를 이어 붙인다. 하나도 없으면 ""."""
+def guide(state_settings: dict | None, lang: str, want: bool = False) -> str:
+    """켜진 종류의 안내를 이어 붙인다. 하나도 없으면 "". want 면（설명 생성）켠 종류를 쓰라는 바람을 앞에 둔다."""
     on = settings(state_settings)
-    return "\n\n".join(k.guide(lang) for n, k in _items() if on.get(n))
+    kinds = [(n, k) for n, k in _items() if on.get(n)]
+    if not kinds:
+        return ""
+    head = ""
+    if want:
+        head = "# 동영상·다이어그램\n위의 다섯 가지에 더해 아래 종류도 씁니다. " + " ".join(WANT[n] for n, _ in kinds if n in WANT) + "\n\n"
+    return head + "\n\n".join(k.guide(lang) for _, k in kinds)
 
 
 def normalize(fig: dict) -> dict | None:

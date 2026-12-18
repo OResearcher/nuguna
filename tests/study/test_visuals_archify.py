@@ -28,7 +28,7 @@ class NormalizeTest(unittest.TestCase):
 
     def test_guide_is_short(self):
         for lang in ("ko", "en", "zh", "zh-Hant"):
-            self.assertLessEqual(len(archify.guide(lang).encode("utf-8")), 2048, lang)
+            self.assertLessEqual(len(archify.guide(lang).encode("utf-8")), 2600, lang)
 
 
 class CommandTest(unittest.TestCase):

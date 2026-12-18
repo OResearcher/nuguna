@@ -62,7 +62,7 @@ def make_lesson(ws, pid: str, ecfg: dict, by: dict, cancel, meter=None) -> None:
     known = files.concepts(ws)
     brief = [{"id": c["id"], "name": c.get("name", ""), "one": c.get("one", ""), "terms": c.get("terms", [])} for c in known.values()]
     lang = _lang(ws)
-    guide = visuals.guide((files.load_state(ws) or {}).get("settings"), lang)
+    guide = visuals.guide((files.load_state(ws) or {}).get("settings"), lang, want=True)
     raw = _ask(ws, ecfg, prompts.lesson(problem, brief, look, lang, guide), images, cancel, meter)
     body, new = normalize.lesson(raw, problem, crop, known)
     at = _now()

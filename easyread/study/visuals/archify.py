@@ -24,29 +24,38 @@ TYPES = ("workflow", "sequence", "tree", "timeline", "lifecycle", "dataflow", "a
          "waterfall")
 MAX_IR = 30 * 1024
 TIMEOUT = 60
-_LANGS = {"ko": ("韩语", "ko"), "en": ("英语", "en"), "zh": ("简体中文", "zh-CN"), "zh-Hant": ("繁体中文", "zh-TW")}
+_LOCALES = {"zh": "zh-CN", "zh-Hant": "zh-TW"}  # 앱의 언어 코드 → archify locales/ 이름. 없는 언어는 en
+
+
+def _locale(lang: str) -> str:
+    """lang 은 프롬프트의 언어 이름（langs.reply_lang）. 그 이름의 코드를 찾아 archify 가 아는 locale 로."""
+    from ...translate.langs import TARGETS
+    code = next((k for k, v in TARGETS.items() if lang in v or lang == k), "en")
+    loc = _LOCALES.get(code, code)
+    return loc if (ROOT / "locales" / f"{loc}.json").exists() else "en"
 
 
 def guide(lang: str) -> str:
-    name, locale = _LANGS.get(lang, (lang, lang))
-    return f"""图示 fig：{{"kind":"archify","type":"…","alt":"一句话说明","ir":{{…}}}}
-用于展示过程、顺序、结构、关系、时间先后（解题流程 workflow、概念层级 tree、事件顺序 timeline、状态变化 lifecycle），每题 0~2 个场景；公式与函数图像用 graph/lines。
-ir 里的文字用{name}，meta={{"title":"…","locale":"{locale}"}}。节点 id 只用字母数字_-，引用的 id 必须存在；不要写没列出的字段；节点少而短（≤8 个）。
-可选 meta.views（分步高亮，≤5）：[{{"id":"s1","label":"…","focus":["节点id"]}}]
-各 type 除 meta 外的必填项：
+    locale = _locale(lang)
+    return f"""# 다이어그램 그림 (fig kind "archify")
+과정·순서·구조·관계·시간 흐름을 한눈에 보여 줄 때 씁니다（풀이 흐름 workflow, 개념의 갈래 tree, 순서 timeline, 상태 변화 lifecycle）. 문제 하나에 많아야 2 장면. 수식과 함수 그래프는 graph·lines 가 낫습니다.
+모양: {{"kind":"archify","type":"…","alt":"다이어그램이 보여 주는 것을 한 문장으로","ir":{{…}}}}
+ir 의 글자는 {lang}로, meta={{"title":"…","locale":"{locale}"}}. 노드 id 는 영문·숫자·_- 만, 가리키는 id 는 꼭 있어야 합니다. 아래에 없는 칸은 쓰지 않습니다. 노드는 적고 짧게（8개 이하）.
+단계별 강조（선택, 5개 이하）: meta.views=[{{"id":"s1","label":"…","focus":["노드 id"]}}]. 장면의 걸음과 맞추면 걸음마다 그 부분이 강조됩니다.
+type 별 필수 칸（meta 말고）:
 workflow lanes[id,label] nodes[id,lane,col(0~5),type,label] edges[from,to,label?]
-tree nodes[id,label,parent?]（只有一个无 parent 的根）
-timeline events[id,at,title]，at 只能是 "2026-01-01T09:00Z" 这种时间戳（只有顺序、没有日期时刻的事件改用 workflow）
-lifecycle states[id,type,label] transitions[from,to,label?] mainPath[状态id]
-sequence participants[id,type,label] messages[from,to,y(从 160 起每条 +60),label]
-dataflow stages[label] nodes[id,type,label,stage(从 0)] flows[from,to,label]
+tree nodes[id,label,parent?]（parent 가 없는 뿌리는 하나）
+timeline events[id,at,title], at 은 "2026-01-01T09:00Z" 같은 시각만（순서만 있고 시각이 없으면 workflow）
+lifecycle states[id,type,label] transitions[from,to,label?] mainPath[상태 id]
+sequence participants[id,type,label] messages[from,to,y(160 부터 하나마다 +60),label]
+dataflow stages[label] nodes[id,type,label,stage(0부터)] flows[from,to,label]
 architecture components[id,type,label,pos[x,y]] connections[from,to]
 class types[id,label,kind(class|interface…),row,col] relationships[from,to,kind]
-erd entities[id,label,row,col（整数）] relationships[from,to,fromCardinality,toCardinality(one|many)]
-waterfall spans[id,name,start,duration]（数字）
-节点/参与者/组件的 type：frontend|backend|database|cloud|security|messagebus|external；状态 type：start|active|waiting|decision|success|failure
-例 workflow ir：{{"meta":{{"title":"T","locale":"{locale}"}},"lanes":[{{"id":"a","label":"A"}}],"nodes":[{{"id":"n1","lane":"a","col":0,"type":"backend","label":"1"}},{{"id":"n2","lane":"a","col":2,"type":"backend","label":"2"}}],"edges":[{{"from":"n1","to":"n2"}}]}}
-例 tree ir：{{"meta":{{"title":"T","locale":"{locale}"}},"nodes":[{{"id":"r","label":"R"}},{{"id":"c","label":"C","parent":"r"}}]}}"""
+erd entities[id,label,row,col（정수）] relationships[from,to,fromCardinality,toCardinality(one|many)]
+waterfall spans[id,name,start,duration]（숫자）
+노드·참여자·구성요소의 type: frontend|backend|database|cloud|security|messagebus|external, 상태의 type: start|active|waiting|decision|success|failure
+예 workflow ir: {{"meta":{{"title":"T","locale":"{locale}"}},"lanes":[{{"id":"a","label":"A"}}],"nodes":[{{"id":"n1","lane":"a","col":0,"type":"backend","label":"1"}},{{"id":"n2","lane":"a","col":2,"type":"backend","label":"2"}}],"edges":[{{"from":"n1","to":"n2"}}]}}
+예 tree ir: {{"meta":{{"title":"T","locale":"{locale}"}},"nodes":[{{"id":"r","label":"R"}},{{"id":"c","label":"C","parent":"r"}}]}}"""
 
 
 def normalize(fig: dict) -> dict | None:
@@ -132,6 +141,8 @@ _BRIDGE = """<style>
 html[data-embed="true"],html[data-embed="true"] body{height:auto;min-height:0;margin:0}
 html[data-embed="true"][data-theme="light"] body,html[data-embed="true"][data-theme="light"] .diagram-container{background:#fff}
 .page-feedback,.toolbar{display:none!important}
+/* archify 의 기본 글꼴은 고정폭이라 한글·한자가 좁고 빽빽하다. 앱의 글꼴로（자리 계산은 글자 수 기준이라 넘치지 않는다） */
+svg text,svg tspan{font-family:"Segoe UI",system-ui,-apple-system,"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR","PingFang SC","Microsoft YaHei UI",sans-serif!important;letter-spacing:0!important}
 .ng-dim{opacity:.18}
 [data-node-id],[data-edge-from]{transition:opacity .25s}
 </style>
