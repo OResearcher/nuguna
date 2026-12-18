@@ -1,0 +1,88 @@
+# tags: space, plot
+# 묻는 것: 왜 극점의 자리만 보고 시간의 모양을 알 수 있나
+from manim import *
+from nuguna_manim import *
+
+
+class Lesson(Film3D):
+    def construct(self):
+        p, q = ValueTracker(-1), ValueTracker(2)      # 극점 = p ± qi
+
+        def high(x, y):
+            """|F(s)| : 두 극점까지의 거리로 나눈 값."""
+            near = np.hypot(x + 1, y - 2) * np.hypot(x + 1, y + 2)
+            return 8 / max(near, 1e-6)
+
+        self.beat("바닥", "바닥의 한 점은 움직임 하나예요. 왼쪽일수록 빨리 줄고, 위아래로 멀수록 잘게 흔들려요.")
+        self.set_camera_orientation(phi=62 * DEGREES, theta=-62 * DEGREES, zoom=0.9, frame_center=[0, 0, 0.6])
+        floor = Floor(8)
+        self.play(Create(floor), run_time=1.5)
+        names = floor.names(self, "줄어듦 ↔ 커짐", "흔들림")
+        self.play(FadeIn(names))
+        self.wait(3.5)
+
+        self.beat("솟는 두 자리", "장치의 식 F(s) 의 크기를 높이로 세워요. 두 자리에서 끝없이 솟아요.")
+        skin = Skin(high, x=(-3.8, 3.8), y=(-4, 4), top=3.4, n=(19, 20))   # 0.4 칸마다. 극점이 격자점에 온다
+        low = skin.copy().stretch(0.01, 2, about_point=ORIGIN)
+        self.play(FadeIn(low), run_time=0.4)
+        self.play(ReplacementTransform(low, skin), run_time=1.3)
+        self.begin_ambient_camera_rotation(rate=0.2)
+        self.wait(2.1)
+        self.stop_ambient_camera_rotation()
+        self.say("식의 분모가 0 이 되는 자리예요. 이 자리를 극점이라고 해요.")
+        pins = VGroup(*[drop([-1, y, 3.4], GOLD) for y in (2, -2)])
+        self.play(skin.animate.set_opacity(0.15), Create(pins), run_time=1)
+        self.wait(2.5)
+
+        self.beat("위에서 보기", "면을 걷고 위에서 내려다봐요. 극점 두 개만 남아요.")
+        self.play(FadeOut(skin), FadeOut(names), run_time=0.5)
+        discs = VGroup(*[Disc(0.45, [-1, y, 0.01]) for y in (2, -2)])
+        self.play(FadeIn(discs), FadeOut(pins), run_time=0.8)
+        self.move_camera(phi=0, theta=-90 * DEGREES, zoom=0.82, frame_center=[4.4, -0.5, 0], run_time=1.8)
+
+        # 여기부터 평면은 왼쪽, 시간 그래프는 화면에 고정한 오른쪽. 두 그림이 p, q 를 같이 읽는다
+        half = Rectangle(width=4, height=8, stroke_width=0, fill_color=B, fill_opacity=0.14).move_to([2, 0, 0])
+        poles = always_redraw(lambda: VGroup(*[Dot([p.get_value(), k * q.get_value(), 0.02], radius=0.2, color=A) for k in (1, -1)]))
+        arms = always_redraw(lambda: VGroup(
+            DashedLine([0, q.get_value(), 0.02], [p.get_value() + 1e-3, q.get_value(), 0.02], color=C, stroke_width=6),
+            DashedLine([0, 0, 0.02], [0, q.get_value() + 1e-3, 0.02], color=G, stroke_width=6)))
+        graph = Plot(x=(0, 6, 1), y=(-2.5, 2.5, 1), width=6, height=5.8, at=[3.6, 0.4, 0], x_name="시간", x_marks={}, y_marks={})
+        graph.shift(UP * (0.41 - graph.p(0, 0)[1]))      # 평면의 가로축과 높이를 맞춘다
+        self.add_fixed_in_frame_mobjects(graph)
+        self.play(FadeIn(graph), FadeIn(poles), FadeOut(discs))
+
+        def wave(t):
+            return np.exp(p.get_value() * t / 2) * np.cos(q.get_value() * PI * t / 2)
+
+        shape = always_redraw(lambda: graph.curve(wave, A))
+        shell = always_redraw(lambda: VGroup(*[graph.curve(lambda t: k * np.exp(p.get_value() * t / 2), C, width=3) for k in (1, -1)]))
+        self.add_fixed_in_frame_mobjects(shell, shape)
+        self.play(FadeIn(arms), FadeIn(shell), Create(shape), run_time=1.5)
+        self.say("같은 장치를 톡 치면 오른쪽처럼 흔들려요. 초록은 줄어드는 테두리예요.")
+        self.wait(4)
+
+        self.beat("왼쪽으로", "극점을 왼쪽으로 밀어요. 테두리가 빨리 좁아져서 금방 잦아들어요.")
+        self.play(p.animate.set_value(-3), run_time=3)
+        self.wait(2.5)
+        self.say("가운데로 다가오면 오래 흔들려요.")
+        self.play(p.animate.set_value(-0.3), run_time=3)
+        self.wait(2.5)
+
+        self.beat("위아래로", "위아래로 벌려요. 테두리는 그대로인데 흔들림이 잘아져요.")
+        self.play(q.animate.set_value(3.2), run_time=2.5)
+        self.wait(2.5)
+        self.say("둘이 가운데서 만나면 흔들림이 없어져요.")
+        self.play(q.animate.set_value(0), run_time=3)
+        self.wait(1.5)
+        self.play(q.animate.set_value(2), run_time=1.5)
+        self.wait(0.8)
+
+        self.beat("오른쪽 반", "가운데 선에 서면 줄지도 커지지도 않아요.")
+        self.play(p.animate.set_value(0), run_time=1.5)
+        self.wait(2.5)
+        self.say("선을 넘으면 흔들릴수록 커져요. 이 장치는 멈추지 못해요.")
+        self.play(FadeIn(half), p.animate.set_value(0.3), run_time=2.5)
+        self.wait(2.8)
+        self.say("그래서 극점이 왼쪽 반에 있는지만 봐도 잦아들지 알 수 있어요.")
+        self.play(FadeOut(half), p.animate.set_value(-1), run_time=2.5)
+        self.wait(3.5)
