@@ -108,7 +108,7 @@
   }
   function paintFig() {
     const sc = cur.scenes[cur.idx], box = $(".st-fig");
-    const el = sc.fig && F().draw(sc.fig, { steps: cur.lesson.steps, goal: goalText(cur.lesson.goal) });
+    const el = sc.fig && F().draw(sc.fig, { steps: cur.lesson.steps, goal: goalText(cur.lesson.goal), problem: cur.id, scene: sc.id });
     box.innerHTML = "";
     cur.max = 0; cur.figEl = el || null;
     if (el) { box.appendChild(el); cur.max = F().steps(el); F().reveal(el, cur.rev); }
@@ -124,7 +124,7 @@
     const sc = cur.scenes[i], moved = cur.shown !== sc.id;
     cur.idx = i;
     if (moved) {
-      cur.rev = cur.back ? 1e9 : 0; cur.shown = sc.id; $(".st-scene").innerHTML = sceneHtml(sc); paintFig();
+      cur.toEnd = cur.back; cur.rev = cur.back ? 1e9 : 0; cur.shown = sc.id; $(".st-scene").innerHTML = sceneHtml(sc); paintFig();
       const anchor = anchorOf(sc);
       $(".st-scene").setAttribute("data-st-anchor", anchor);
       cur.rev = Math.min(cur.rev, cur.max); cur.back = false;
@@ -177,6 +177,7 @@
   /* ---------- 이동 ---------- */
   function advance() {
     if (cur.state !== "ready") return;
+    cur.toEnd = false;
     if (cur.rev < cur.max) { cur.rev++; F().reveal(cur.figEl, cur.rev); refreshSay(); return showNew(); }
     if (cur.idx < cur.scenes.length - 1) return S().go({ scene: cur.scenes[cur.idx + 1].id });
     const n = neighbor(1);
@@ -184,6 +185,7 @@
   }
   function retreat() {
     if (cur.state !== "ready") return;
+    cur.toEnd = false;
     if (cur.rev > 0) { cur.rev--; F().reveal(cur.figEl, cur.rev); return refreshSay(); }
     if (cur.idx > 0) { cur.back = true; S().go({ scene: cur.scenes[cur.idx - 1].id }); }
   }
@@ -262,6 +264,27 @@
     if (S().now.mode !== "learn") return;
     if (cur.state === "empty") paintEmpty();
   }
+  /* 저장된 설명이 바뀜: 장면 글이 그대로면 그 그림만 바꿔 그린다（스크롤·초점 그대로） */
+  function onLesson(d) {
+    if (cur.state !== "ready" || d.problem !== cur.id) return;
+    const text = (s) => JSON.stringify(Object.assign({}, s, { fig: null })), fig = (s) => JSON.stringify((s && s.fig) || null);
+    const old = cur.scenes[cur.idx];
+    cur.lesson = d.lesson; cur.concept = d.concept;
+    cur.scenes = expand(cur.lesson, cur.concept, folded(cur.concept));
+    if (!cur.scenes.length) return paintEmpty();
+    const now = cur.scenes.find((s) => s.id === old.id);
+    if (!now || text(now) !== text(old)) cur.shown = "";
+    if (S().now.mode !== "learn") { if (fig(now) !== fig(old)) cur.shown = ""; return; }
+    if (cur.shown && fig(now) !== fig(old)) { cur.idx = cur.scenes.indexOf(now); paintFig(); cur.rev = Math.min(cur.rev, cur.max); }
+    renderScene();
+  }
+  /* 다이어그램은 다 읽힌 뒤에야 걸음 수를 알린다 */
+  function onFig(d) {
+    if (cur.state !== "ready" || d.el !== cur.figEl) return;
+    cur.max = d.steps; cur.rev = cur.toEnd ? d.steps : Math.min(cur.rev, d.steps);
+    F().reveal(cur.figEl, cur.rev);
+    if (S().now.mode === "learn") refreshSay();
+  }
   function onPick(d) {
     if (S().now.mode !== "learn" || cur.state !== "ready" || !d) return;
     const sc = cur.scenes.find((s) => s.id === d.scene) || (/^concept\//.test(d.scene || "") ? cur.scenes.find((s) => s.fromConcept) : null);
@@ -271,6 +294,7 @@
   const api = { expand, mainText, state: () => cur, advance, retreat, load };
   PR.studyLesson = api;
   PR.on("study-now", onNow); PR.on("study-data", onData); PR.on("study-jobs", onJobs); PR.on("study-pick", onPick);
+  PR.on("study-lesson", onLesson); PR.on("study-fig", onFig);
   if (typeof document !== "undefined" && document.addEventListener) {
     document.addEventListener("click", (e) => {
       if (cur.menu && e.target.closest && !e.target.closest(".st-steps, .st-step-name")) closeMenu(!e.target.closest("button, a, input, textarea, select"));

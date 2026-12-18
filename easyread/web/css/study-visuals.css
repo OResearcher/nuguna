@@ -1,1 +1,32 @@
 /* 문제집의 동영상·다이어그램 그림. 담당: W3. */
+
+/* 아직 볼 것이 없는 자리: 동영상이 들어올 크기의 회색 종이 */
+.st-made-box { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; aspect-ratio: 16 / 9; padding: 16px 24px; border-radius: 12px; background: var(--st-inset); text-align: center; font-size: .9rem; color: var(--st-ink2); }
+.st-made-alt { max-width: 36rem; font-size: .8rem; }
+.st-made-bar { width: 120px; height: 4px; border-radius: 2px; overflow: hidden; background: var(--st-soft-hover); }
+.st-made-bar::after { content: ""; display: block; width: 40%; height: 100%; border-radius: 2px; background: var(--st-ink2); animation: st-made 1.4s var(--st-ease) infinite; }
+@keyframes st-made { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+
+.st-video video { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 52vh; border-radius: 12px; background: var(--st-inset); object-fit: contain; cursor: pointer; }
+.st-vbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.st-vbtn { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; height: 36px; padding: 0; border-radius: var(--st-r-ctl); background: var(--st-soft); font-size: .84rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.st-vbtn svg, .st-dfull svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.st-vtext { padding: 0 12px; min-width: 52px; }
+.st-vall { margin-left: auto; }
+.st-vbtn:hover { background: var(--st-soft-hover); }
+.st-vbtn:active, .st-dfull:active { transform: scale(.97); }
+.st-video video:focus-visible, .st-vbtn:focus-visible, .st-dfull:focus-visible { outline: 2px solid var(--st-focus); outline-offset: 2px; }
+
+.st-dbox { position: relative; border-radius: 12px; overflow: hidden; background: var(--st-inset); }
+.st-dbox iframe { display: block; width: 100%; aspect-ratio: 16 / 10; border: 0; }
+.st-sized .st-dbox iframe { aspect-ratio: auto; }
+.st-dfull { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border-radius: var(--st-r-ctl); }
+.st-dbox:fullscreen { border-radius: 0; background: var(--ng-sheet); }
+.st-dbox:fullscreen iframe { height: 100% !important; }
+
+.st-cap { margin-top: 8px; font-size: .84rem; color: var(--st-ink2); }
+
+@media (prefers-reduced-motion: reduce) {
+  .st-made-bar::after { animation: none; width: 100%; opacity: .5; }
+  .st-vbtn:active, .st-dfull:active { transform: none; }
+}

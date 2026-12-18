@@ -154,6 +154,10 @@
   const live = (j) => j.state === "queued" || j.state === "running";
   function jobText(j) {
     if (j.kind === "scan") return t("在第 {n} 页找题", { n: j.key });
+    if (j.kind === "render") {
+      const q = S.problem(String(j.key).split("/")[0]);
+      return q ? t("为第 {page} 页 {no} 题做图示", { page: q.page, no: q.no }) : t("做图示");
+    }
     const p = S.problem(j.key);
     return p ? t("为第 {page} 页 {no} 题做讲解", { page: p.page, no: p.no }) : t("做讲解");
   }
@@ -162,7 +166,7 @@
     const id = esc(j.id), drop = t("从列表里去掉");
     const act = live(j) ? '<button type="button" class="sf-btn" data-cancel="' + id + '">' + t("取消") + "</button>"
       : j.state === "error" ? '<button type="button" class="sf-btn" data-retry="' + id + '">' + t("再试一次") + "</button>"
-      : j.state === "done" && j.kind === "lesson" && S.problem(j.key) ? '<button type="button" class="sf-btn" data-open="' + esc(j.key) + '">' + t("打开") + "</button>" : "";
+      : j.state === "done" && j.kind !== "scan" && S.problem(String(j.key).split("/")[0]) ? '<button type="button" class="sf-btn" data-open="' + esc(String(j.key).split("/")[0]) + '">' + t("打开") + "</button>" : "";
     const x = live(j) ? "" : '<button type="button" class="sf-x" data-clear="' + id + '" aria-label="' + drop + '" title="' + drop + '">' + PR.icon("x", "sm") + "</button>";
     return '<li class="sf-job" data-state="' + j.state + '" data-kind="' + j.kind + '"><span class="sf-jd" aria-hidden="true"></span>' +
       '<span class="sf-jb"><span class="sf-jt">' + esc(jobText(j)) + '</span><span class="sf-js"' + (live(j) ? ' data-clock="' + id + '"' : "") + ">" + esc(S.jobStatus(j, all)) + "</span>" +
@@ -179,7 +183,7 @@
   }
   /* 하는 중·오류는 늘 보이고, 끝난 것（완료·취소）은 접어 두고 한꺼번에 지운다 */
   function jobs() {
-    const all = (data().jobs || []).filter((j) => j.kind === "scan" || j.kind === "lesson");
+    const all = (data().jobs || []).filter((j) => ["scan", "lesson", "render"].includes(j.kind));
     const rank = (j) => (j.state === "running" ? 0 : j.state === "queued" ? 1 : 2);
     const now = all.filter((j) => live(j) || j.state === "error").sort((a, b) => rank(a) - rank(b) || S.jobOrder(a) - S.jobOrder(b));
     const done = all.filter((j) => j.state === "done" || j.state === "cancelled").reverse();  // 최근 것부터
@@ -201,6 +205,11 @@
     if (!j) return;
     try {
       if (j.kind === "scan") await S.run("scan", { pages: [Number(j.key)], again: !!data().scanned[j.key] });
+      else if (j.kind === "render") {
+        const at = String(j.key).indexOf("/");
+        await S.api("render", { problem: j.key.slice(0, at), scene: j.key.slice(at + 1) });
+        await S.load();
+      }
       else await S.run("lesson", { problems: [j.key], again: !!(S.problem(j.key) || {}).lesson });
       await S.clearJobs(id);  // 새 작업이 대신하니 실패한 줄은 뺀다
     } catch (err) { say(err.message, true); }
