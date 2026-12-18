@@ -1,6 +1,6 @@
 {
   "name": "nuguna-desktop",
-  "version": "1.6.8",
+  "version": "1.6.9",
   "description": "Nuguna desktop application powered by Electron",
   "author": "OResearcher",
   "main": "electron/main.cjs",
