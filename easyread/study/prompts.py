@@ -120,8 +120,17 @@ LESSON_FORMAT = """\
 }"""
 
 
-def lesson(problem: dict, concepts: list[dict], see: str, lang: str, visuals: str = "") -> str:
-    """문제 하나의 설명. concepts는 이미 만든 공통 개념 [{id, name, one, terms}], visuals는 켜진 시각화 종류의 안내."""
+FILM_SHAPE = '"film":{"title":"…","body":["한두 문장"],"alt":"…","brief":{"question":"왜 …인가","show":"무엇이 무엇으로 변하나","goal":"보고 알게 되는 것"}} 또는 null'
+
+FILM_RULE = """
+   film 은 이 개념을 쓰는 문제들이 함께 보는 영상 하나의 계획입니다. 가장 이해가 안 되는 "왜" 하나를 고릅니다. 결과 말고 이유를 묻습니다. 코드는 쓰지 않습니다.
+   움직이거나 변형해서 보일 것이 없는 개념(이름, 규정 수치)은 null 입니다."""
+
+
+def lesson(problem: dict, concepts: list[dict], see: str, lang: str, visuals: str = "", film: bool = False) -> str:
+    """문제 하나의 설명. concepts는 이미 만든 공통 개념 [{id, name, one, terms}], visuals는 켜진 시각화 종류의 안내.
+    film 이면 새 개념에 개념 영상의 계획도 받는다."""
+    shape = LESSON_FORMAT.replace('"scenes":[장면 5개]', '"scenes":[장면 5개],' + FILM_SHAPE) if film else LESSON_FORMAT
     known = {k: problem.get(k) for k in ("no", "text", "choices", "answer", "kind", "topic", "source")}
     answer = problem.get("answer") or {}
     goal = ("책의 답을 알고 있습니다. 그래도 먼저 스스로 풀어서 mine에 적고, 책의 답과 같은지 same에 적습니다. 다르면 책의 답에 억지로 맞추지 말고 note에 알립니다. 설명은 맞다고 판단한 답으로 씁니다."
@@ -152,7 +161,7 @@ def lesson(problem: dict, concepts: list[dict], see: str, lang: str, visuals: st
 4. spots: 그림에서 그 값이 적힌 자리. 좌표는 그림의 왼쪽 위가 (0,0), 오른쪽 아래가 (1000,1000)인 정수입니다. 확실히 보이는 것만 적습니다.
 5. concept: 이 문제에 꼭 필요한 개념 하나. 다른 숫자의 문제에서도 그대로 쓸 수 있게, 이 문제의 값이나 "이 문제"라는 말 없이 씁니다. 예로 숫자가 필요하면 쉬운 숫자를 정하고 "보기로 정한 값"이라고 밝힙니다.
    scenes는 5장: 생활 속 장면 → 처음에 일어나는 일 → 끝에 일어나는 일 → 그 사이 → 식이나 뜻이 만들어지는 자리. 앞 장의 그림이 다음 장으로 이어지게 합니다. short는 그 5장을 1장으로 줄인 것입니다.
-   memory 문제처럼 만들 개념이 없으면 null입니다.
+   memory 문제처럼 만들 개념이 없으면 null입니다.{FILM_RULE if film else ""}
    {made}
 6. scenes: 이 문제의 장면. 순서대로
    - open (at "intro"): 이 문제가 무슨 상황인지와 정답을 쉬운 말로.
@@ -163,7 +172,7 @@ def lesson(problem: dict, concepts: list[dict], see: str, lang: str, visuals: st
    장면 id는 영어 소문자로 겹치지 않게 적습니다. 장면의 spots에는 그 장면에서 책의 어디를 볼지 terms의 key, "stem"(문제 전체), "answer"(답 자리)를 적습니다.
 
 아래 모양의 JSON만 답합니다.
-{LESSON_FORMAT}"""
+{shape}"""
 
 
 def chat_context(problem: dict, scene: dict, concept: dict, lang: str) -> str:

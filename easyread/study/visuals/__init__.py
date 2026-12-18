@@ -37,9 +37,10 @@ from ...library.store import now_iso
 from .. import files
 
 DEFAULTS = {"manim": True, "archify": True}
+RENDER = ("file", "poster", "dur", "sections", "cues")  # 실행기 결과 중 Render 에 남는 칸
+SOURCE = ("plan", "code", "ir")  # 만들면서 고친 원본
 # 설정에서 켠 종류를 설명 생성이 실제로 쓰게 하는 한 줄（켰는데 AI 가 안 쓰면 켠 뜻이 없다）
 WANT = {
-    "manim": "설명마다 동영상 장면（manim）을 꼭 하나 넣습니다. 이해가 가장 어려운 걸음을 골라 움직임으로 보여 줍니다.",
     "archify": "풀이 흐름이나 개념 사이의 관계를 한눈에 보여 줄 장면이 있으면 다이어그램 장면（archify）을 하나 넣습니다.",
 }
 
@@ -54,7 +55,7 @@ class Kind:
     # 원본의 지문
     key: Callable[[dict], str]
     # 만든다: (ws, fig, out_dir, ctx) → Render 의 나머지 칸 {"file", "sections"?}. 실패는 예외（메시지가 error 가 된다）.
-    # ctx = {"cancel": threading.Event, "fix": Callable[[str, str], str] | None（오류와 원본을 주면 AI 가 고친 원본）}
+    # ctx = {"cancel": threading.Event, "fix": Callable[[str, str], str] | None（오류와 원본을 주면 AI 가 고친 원본）, …director.py 의 칸}
     render: Callable[..., dict]
     # (오류, 원본) → AI 에게 고쳐 달라고 할 프롬프트. 없으면 일반 문구
     fix_prompt: Callable[[str, str], str] | None = None
@@ -111,6 +112,45 @@ def normalize(fig: dict) -> dict | None:
 def fingerprint(*parts) -> str:
     raw = json.dumps(parts, ensure_ascii=False, sort_keys=True)
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def kind_of(ws, pid: str, scene_id: str) -> str:
+    """그 장면 그림의 종류. 없으면 ""."""
+    return next((_visual(s)["kind"] for sid, s in _scenes(ws, pid) if sid == scene_id and _visual(s)), "")
+
+
+# ---------- 개념 영상 ----------
+
+def film_scene(title: str, body: list, alt: str, brief: dict) -> dict:
+    return {"id": "film", "title": title, "body": body, "eq": "", "fig": {"kind": "manim", "alt": alt, "brief": brief}, "spots": []}
+
+
+def has_film(concept: dict) -> bool:
+    return any(s.get("id") == "film" for s in concept.get("scenes") or [])
+
+
+def ensure_film(ws, cid: str, force: bool = False) -> bool:
+    """개념에 영상 장면이 없으면 맨 앞에 넣는다. 넣었으면 True. "film": false 인 개념은 force 일 때만."""
+    def put(concept):
+        if has_film(concept) or (concept.get("film") is False and not force):
+            return None
+        concept.pop("film", None)
+        name, one = str(concept.get("name") or ""), str(concept.get("one") or "")
+        # 물음은 대본 단계가 개념의 글을 보고 고른다
+        scene = film_scene(name, [one] if one else [], one, {"question": (one or name)[:200], "show": "", "goal": ""})
+        concept["scenes"] = [scene, *(concept.get("scenes") or [])]
+        return concept
+
+    added = False
+
+    def apply(concept):
+        nonlocal added
+        out = put(concept)
+        added = out is not None
+        return out
+
+    files.update_concept(ws, cid, apply)
+    return added
 
 
 def needs_render(fig: dict | None) -> bool:
@@ -191,6 +231,20 @@ def reset(ws, pid: str, scene_id: str = "") -> None:
         update(ws, pid, sid, lambda fig: fig.pop("render", None) is not None)
 
 
+def fresh(ws, pid: str, scene_id: str = "") -> None:
+    """처음부터 다시: 만든 대본·코드까지 지운다. brief 가 없던 예전 동영상은 alt（없으면 장면 제목）로 brief 를 만든다."""
+    titles = {sid: str(s.get("title") or "") for sid, s in _scenes(ws, pid)}
+    for sid in [scene_id] if scene_id else scene_ids(ws, pid):
+        def clear(fig):
+            changed = fig.pop("render", None) is not None
+            question = str(fig.get("alt") or titles.get(sid) or "").strip()[:200]
+            if fig["kind"] == "manim" and (fig.get("brief") or question):
+                fig.setdefault("brief", {"question": question, "show": "", "goal": ""})
+                changed = any([fig.pop(n, None) is not None for n in ("code", "plan")]) or changed
+            return changed
+        update(ws, pid, sid, clear)
+
+
 def fail(ws, pid: str, scene_id: str, error: str) -> None:
     """대기·진행 중이던 render 를 error 로（취소, 접수 실패）."""
     def mark(fig):
@@ -239,6 +293,7 @@ def run(ws, pid: str, scene_id: str, ctx: dict) -> None:
         update(ws, pid, scene_id, write)
 
     update(ws, pid, scene_id, start)
+    ctx = {**ctx, "scene": scene_id}
     failed = ""
     for (name, old), fig in todo.items():
         kind = get(name)
@@ -251,8 +306,8 @@ def run(ws, pid: str, scene_id: str, ctx: dict) -> None:
             failed = str(e)[-1500:] or type(e).__name__
             settle(name, old, {"state": "error", "error": failed})
             continue
-        source = {n: result.pop(n) for n in list(result) if n not in ("file", "sections")}  # 고친 원본
-        settle(name, old, {**result, "state": "done"}, source)
+        source = {n: result[n] for n in SOURCE if n in result}
+        settle(name, old, {**{n: result[n] for n in RENDER if n in result}, "state": "done"}, source)
     if failed:
         raise RuntimeError(failed[-500:])
 

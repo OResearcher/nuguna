@@ -2,6 +2,7 @@
 계약서 5절. 끝나면 files로 저장까지 한다."""
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from pathlib import Path
 
@@ -18,11 +19,36 @@ def _lang(ws) -> str:
     return langs.reply_lang((ws.load("paper") or {}).get("meta"))
 
 
-def _vision(ecfg: dict) -> dict:
+def vision(ecfg: dict) -> dict:
     """그림을 붙이는 호출에서만 openai의 vision을 켠다(chat.py와 같은 이유). 부른 쪽의 ecfg는 건드리지 않는다."""
     if ecfg.get("engine") == "openai":
         return {**ecfg, "openai": {**ecfg["openai"], "vision": True}}
     return ecfg
+
+
+def reply_lang(ws) -> str:
+    return _lang(ws)
+
+
+def see(ws, ecfg: dict, path: Path) -> tuple[str, list[Path]] | None:
+    """만든 그림（ws 안）을 보는 법과 붙일 그림들. 그림을 못 보는 모델이면 None."""
+    mode = engines.image_mode(vision(ecfg))
+    if mode == "text":
+        return None
+    return prompts.look(mode, path.relative_to(ws.root).as_posix()), [path] if mode == "attached" else []
+
+
+def about(ws, pid: str, scene_id: str) -> str:
+    """영상의 대본을 쓰는 AI 에게 줄 장면·개념·문제의 글（4000자 이하）."""
+    scene, concept = _scene(ws, pid, scene_id)
+    out = {"장면": {k: scene.get(k) for k in ("title", "body", "eq")}}
+    if concept:
+        out["개념"] = {"name": concept.get("name"), "one": concept.get("one"), "terms": concept.get("terms"),
+                     "scenes": [{k: s.get(k) for k in ("title", "body", "eq")} for s in concept.get("scenes") or [] if s.get("id") != "film"]}
+    if not scene_id.startswith("concept/"):
+        problem = files.problem(ws, pid) or {}
+        out = {"문제": {k: problem.get(k) for k in ("text", "choices", "answer")}, **out}  # 잘려도 문제는 남게
+    return json.dumps(out, ensure_ascii=False)[:4000]
 
 
 def _look(ws, ecfg: dict, path: Path, page: int) -> tuple[str, list[Path]]:
@@ -45,7 +71,7 @@ def _ask(ws, ecfg: dict, prompt: str, images: list[Path], cancel, meter):
 
 
 def scan_page(ws, n: int, ecfg: dict, by: dict, cancel, meter=None) -> None:
-    ecfg = _vision(ecfg)
+    ecfg = vision(ecfg)
     look, images = _look(ws, ecfg, pictures.page_image(ws, n), n)
     prompt = prompts.scan(n, look, files.topics(ws), _lang(ws))
     raw = _ask(ws, ecfg, prompt, images, cancel, meter)
@@ -56,14 +82,16 @@ def make_lesson(ws, pid: str, ecfg: dict, by: dict, cancel, meter=None) -> None:
     problem = files.problem(ws, pid)
     if not problem:
         raise ValueError(f"no such problem: {pid}")
-    ecfg = _vision(ecfg)
+    ecfg = vision(ecfg)
     path, crop = pictures.problem_image(ws, problem)
     look, images = _look(ws, ecfg, path, problem["page"])
     known = files.concepts(ws)
     brief = [{"id": c["id"], "name": c.get("name", ""), "one": c.get("one", ""), "terms": c.get("terms", [])} for c in known.values()]
     lang = _lang(ws)
-    guide = visuals.guide((files.load_state(ws) or {}).get("settings"), lang, want=True)
-    raw = _ask(ws, ecfg, prompts.lesson(problem, brief, look, lang, guide), images, cancel, meter)
+    settings = (files.load_state(ws) or {}).get("settings")
+    guide = visuals.guide(settings, lang, want=True)
+    film = visuals.settings(settings)["manim"]
+    raw = _ask(ws, ecfg, prompts.lesson(problem, brief, look, lang, guide, film=film), images, cancel, meter)
     body, new = normalize.lesson(raw, problem, crop, known)
     at = _now()
     lesson = {"schema": 1, "id": pid, "at": at, "by": by, **body}
@@ -76,6 +104,8 @@ def make_lesson(ws, pid: str, ecfg: dict, by: dict, cancel, meter=None) -> None:
         text = choices[goal["no"] - 1] if 0 < goal["no"] <= len(choices) else goal["text"]
         files.set_ai_answer(ws, pid, {"no": goal["no"], "text": text, "box": None, "from": "ai"})
     files.save_lesson(ws, lesson, concept)
+    if film and lesson.get("concept"):
+        visuals.ensure_film(ws, lesson["concept"])
 
 
 def _scene(ws, problem_id: str, scene_id: str) -> tuple[dict, dict]:

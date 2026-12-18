@@ -1,4 +1,4 @@
-"""Manim 종류: AI 가 쓴 장면 코드 → 단계별 동영상. 담당: W1. 계약은 visuals/__init__.py.
+"""Manim 종류: brief → 대본·코드（director.py） → 장별 동영상. 계약은 visuals/__init__.py.
 코드는 확인 없이 실행하되 별도 프로세스（manim_run）에서, 임시 폴더와 제한 시간 안에서 돈다."""
 from __future__ import annotations
 
@@ -14,78 +14,55 @@ import time
 from pathlib import Path
 
 from ...app.i18n import tr
+from ...app.log import log
 from ...engines import engines
-from . import Kind, add, fingerprint
+from . import RENDER, Kind, add, director, fingerprint
 
 MAX_CODE = 20_000  # 바이트
-TIMEOUT = 300  # 초
+TIMEOUT = 600  # 초
+FIXES = 2  # 렌더가 실패했을 때 고쳐 달라고 하는 횟수
+BRIEF = {"question": 200, "show": 400, "goal": 200}  # brief 의 칸과 길이
 _TAIL = 1500
 _HAS_LESSON = re.compile(r"^class\s+Lesson\b", re.M)
-
-EXAMPLE = """from manim import *
-from nuguna_manim import *
-
-class Lesson(Scene):
-    def construct(self):
-        self.next_section("switch on")
-        axes = Axes(x_range=[0, 5], y_range=[0, 1.2], x_length=9, y_length=4, color=INK)
-        self.play(Create(axes))
-        self.next_section("rises")
-        curve = axes.plot(lambda t: 1 - np.exp(-t), color=NG_BLUE)
-        self.play(Create(curve), run_time=3)
-        self.next_section("formula")
-        eq = Formula(r"i(t)=I(1-e^{-t/\\tau})").to_edge(UP)
-        self.play(FadeIn(eq))
-        self.wait(1)"""
-
-
-def _rules() -> str:
-    return """- 코드는 `class Lesson(Scene):` 하나에 construct 를 씁니다. 이름은 꼭 Lesson 입니다.
-- 단계마다 그 앞에 self.next_section("짧은 이름")을 부릅니다. 단계 수는 장면 글에서 말하는 걸음과 맞춥니다. 각 단계에는 self.play 나 self.wait 가 있어야 합니다.
-- 전체 길이는 40초 이하입니다.
-- Tex, MathTex, DecimalNumber, Integer, 축의 include_numbers 처럼 LaTeX 가 필요한 것은 쓰지 않습니다. 수식은 Formula(r"...") 로, 글자는 T("...", font_size=32) 로 씁니다.
-- 바탕은 흰색, 기본 글자와 선은 짙은 색입니다. 색은 INK MUTED NG_BLUE NG_RED NG_GREEN NG_ORANGE NG_PURPLE 를 씁니다（WHITE, YELLOW 는 안 보입니다）.
-- 화면은 16:9（가로 14.2, 세로 8 단위）입니다. 글자와 도형이 밖으로 나가거나 겹치지 않게 놓습니다.
-- 그림·소리 같은 바깥 파일, 네트워크, os·subprocess 는 쓰지 않습니다."""
 
 
 def guide(lang: str) -> str:
     return f"""# 동영상 그림 (fig kind "manim")
-값이 자라고 줄어듦, 전류·물이 흐름, 도형이 바뀜, 식이 한 걸음씩 바뀜처럼 움직임으로 보면 쉬워지는 것을 보여 줄 때 씁니다. 문제 하나에 많아야 2 장면.
-모양: {{"kind":"manim","alt":"동영상이 보여 주는 것을 한두 문장으로","code":"<Python 코드 문자열>"}}
-code 는 Manim Community 장면입니다. 화면에 나오는 글자는 모두 {lang}로 씁니다.
-{_rules()}
-예（code 의 내용. JSON 에서는 줄바꿈과 \\ 를 이스케이프합니다）
-{EXAMPLE}"""
+값이 자라고 줄어듦, 전류·물이 흐름, 도형이 바뀜처럼 움직여야 "왜"가 보이는 것을 영상으로 만듭니다. 코드는 쓰지 않습니다. 무엇을 만들지(brief)만 적으면 대본과 코드는 앱이 만듭니다.
+문제의 장면에는 이 문제에만 있는 어려운 걸음이고 개념 영상이 답하지 못할 때만, 많아야 하나 둡니다. memory 문제에는 넣지 않습니다.
+모양: {{"kind":"manim","alt":"동영상이 보여 주는 것을 한두 문장으로","brief":{{"question":"왜 …인가","show":"화면에서 무엇이 무엇으로 변하나","goal":"보고 나면 알게 되는 것"}}}}
+question 은 "왜 …인가" 꼴의 구체적인 물음입니다. 글은 모두 {lang}로 씁니다."""
 
 
-def fix_prompt(error: str, source: str) -> str:
-    return f"""아래 Manim 장면 코드가 렌더에서 실패했습니다. 같은 내용을 보여 주도록 고친 코드 전체만 답합니다. 설명은 쓰지 않습니다.
-{_rules()}
-
-# 오류
-{error}
-
-# 코드
-{source}"""
+def usable(code) -> bool:
+    return isinstance(code, str) and len(code.encode("utf-8", "replace")) <= MAX_CODE and bool(_HAS_LESSON.search(code))
 
 
-def _unfence(text: str) -> str:
-    """AI 답에서 코드만."""
-    m = re.search(r"```[\w-]*[ \t]*\r?\n(.*?)\r?\n```", text, re.S)
-    return (m.group(1) if m else text).strip()
+def brief_of(raw) -> dict | None:
+    """쓸 수 있는 brief（question 이 있어야 한다） 아니면 None."""
+    if not isinstance(raw, dict):
+        return None
+    out = {k: v.strip()[:n] if isinstance(v := raw.get(k), str) else "" for k, n in BRIEF.items()}
+    return out if out["question"] else None
 
 
 def normalize(fig: dict) -> dict | None:
-    code = fig.get("code")
-    if not isinstance(code, str) or len(code.encode("utf-8", "replace")) > MAX_CODE or not _HAS_LESSON.search(code):
+    code, brief = fig.get("code"), brief_of(fig.get("brief"))
+    if not usable(code) and not brief:
         return None
     alt = fig.get("alt")
-    return {"kind": "manim", "alt": alt.strip()[:500] if isinstance(alt, str) else "", "code": code}
+    out = {"kind": "manim", "alt": alt.strip()[:500] if isinstance(alt, str) else ""}
+    if brief:
+        out["brief"] = brief
+    if usable(code):
+        out["code"] = code
+    return out
 
 
 def key(fig: dict) -> str:
-    return fingerprint("manim", fig.get("code") or "")
+    if fig.get("code"):  # 예전 저장본의 key 가 그대로여야 한다
+        return fingerprint("manim", fig["code"])
+    return fingerprint("manim", "brief", fig.get("brief") or {})
 
 
 def _command() -> list[str]:
@@ -110,7 +87,7 @@ def _kill(proc: subprocess.Popen) -> None:
 
 
 def run_scene(code: str, out_dir: Path, name: str, cancel=None, timeout: float = TIMEOUT) -> dict:
-    """code 를 별도 프로세스에서 렌더해 {"file", "sections"}. 코드 탓의 실패는 RuntimeError（메시지 = 출력 꼬리）."""
+    """code 를 별도 프로세스에서 렌더해 실행기의 결과. 코드 탓의 실패는 RuntimeError（메시지 = 출력 꼬리）."""
     env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
     if not getattr(sys, "frozen", False):
         root = str(Path(__file__).resolve().parents[3])
@@ -148,20 +125,52 @@ def available() -> bool:
     return importlib.util.find_spec("manim") is not None
 
 
+def _drop_sheet(result: dict, out_dir: Path) -> None:
+    if result.get("sheet"):
+        (Path(out_dir) / result["sheet"]).unlink(missing_ok=True)
+
+
 def render(ws, fig: dict, out_dir: Path, ctx: dict) -> dict:
-    """실패하면 ctx["fix"] 로 한 번만 고쳐 다시. 고쳐서 성공하면 "code"도 돌려준다."""
+    """code 가 없으면 brief 로 만든다（director.py）. 실패하면 고쳐 다시, brief 로 만든 것은 화면을 한 번 살핀다.
+    돌려주는 값은 Render 칸과 원본（plan, code）."""
     if not available():
         raise RuntimeError(tr("这台电脑没有安装视频工具 Manim。请安装：pip install \".[video]\""))
-    cancel, fix = ctx.get("cancel"), ctx.get("fix")
-    try:
-        return run_scene(fig["code"], out_dir, key(fig), cancel)
-    except RuntimeError as e:
-        if not fix:
+    cancel = ctx.get("cancel")
+    code, plan, made = fig.get("code"), fig.get("plan"), False
+    if not code:
+        if not ctx.get("ask"):
+            raise RuntimeError(tr("画图的内容不对，没法用"))
+        source = director.make(fig, ctx)
+        code, plan, made = source["code"], source["plan"], True
+    stage = ctx.get("stage") or (lambda name: None)
+    stage("render")
+    for attempt in range(FIXES + 1):
+        try:
+            result = run_scene(code, out_dir, key({"code": code}), cancel)
+            break
+        except RuntimeError as e:
+            fixed = director.fix(code, str(e), ctx) if attempt < FIXES and ctx.get("ask") else None
+            if not fixed:
+                raise
+            code = fixed
+    if made:
+        stage("check")
+        try:
+            fixed = director.review(code, plan, result, out_dir, ctx)
+            if fixed:
+                better = run_scene(fixed, out_dir, key({"code": fixed}), cancel)
+                _drop_sheet(better, out_dir)
+                result, code = better, fixed
+        except engines.Cancelled:
             raise
-        fixed = normalize({**fig, "code": _unfence(fix(str(e), fig["code"]))})
-        if not fixed:
-            raise
-    return {**run_scene(fixed["code"], out_dir, key(fixed), cancel), "code": fixed["code"]}
+        except Exception:  # noqa: BLE001  살펴보기가 실패하면 처음 성공한 영상을 쓴다
+            log.exception("동영상 살펴보기 실패")
+    _drop_sheet(result, out_dir)
+    out = {k: result[k] for k in RENDER if k in result}
+    out["code"] = code
+    if plan:
+        out["plan"] = plan
+    return out
 
 
-add(Kind(name="manim", guide=guide, normalize=normalize, key=key, render=render, fix_prompt=fix_prompt, available=available))
+add(Kind(name="manim", guide=guide, normalize=normalize, key=key, render=render, available=available))

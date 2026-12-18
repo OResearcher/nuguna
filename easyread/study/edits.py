@@ -71,7 +71,7 @@ def _edited(old: dict, op: dict, keys: set[str], steps: int | None) -> dict:
 def _added(op: dict, ids: set[str], keys: set[str], steps: int | None, at) -> dict:
     src = op["scene"]
     sid = re.sub(r"[^a-z0-9_-]", "", str(src.get("id") or "").lower())
-    raw = {**src, "id": "more" if sid in ("", "road", "whole", "concept") else sid}
+    raw = {**src, "id": "more" if sid in ("", "road", "whole", "concept", "film") else sid}
     raw.pop("use", None)
     if "fig" in src:
         raw["fig"] = _figure(src["fig"], steps is None)
@@ -140,8 +140,10 @@ def _change_concept(concept: dict, ops: list[dict]) -> tuple[dict, set[str]]:
             if len(scenes) < 2:
                 raise ValueError(tr("不能把讲解的步骤全删掉"))
             gone.add(scenes.pop(i)["id"])
+            if sid == "film":
+                out["film"] = False  # 뺀 영상을 다음 설명 때 다시 넣지 않는다
             if short and short.get("id") == sid:
-                short = copy.deepcopy(scenes[0])
+                short = copy.deepcopy(next((s for s in scenes if s.get("id") != "film"), scenes[0]))
         elif only_short:
             short = _edited(short, op, keys, None)
         else:
