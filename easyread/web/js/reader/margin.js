@@ -10,7 +10,8 @@
 
   PR.myNotes = () => Object.values(S.reader.notes || {}).filter((n) => !n.deleted);
   PR.repliesTo = (nid) => (S.discussion.entries || []).filter((e) => e.reply_to === nid);
-  const anchorOf = (a) => (a && (a === "head" || PR.blockById[a]) ? a : "head");
+  const paperAnchor = (a) => PR.surfaces.of(a).id === "paper";
+  const anchorOf = (a) => (a && (a === "head" || PR.blockById[a] || !paperAnchor(a)) ? a : "head");
   PR.anchorOfEntry = (e) => anchorOf(e.anchor || (((S.reader.notes || {})[e.reply_to] || {}).anchor));
 
   /* 按锚点分组：组内按时间，agent 的回复紧跟在被回复的笔记后面 */
@@ -82,7 +83,7 @@
     const wide = PR.marginWide();
     margin.innerHTML = "";
     for (const [anchor, items] of Object.entries(groups)) {
-      const host = document.getElementById("b-" + anchor);
+      const host = paperAnchor(anchor) && document.getElementById("b-" + anchor);  // 다른 표면의 노트는 노트 패널에만
       if (!host) continue;
       const html = items.map((it) => cardHtml(it)).join("");
       if (wide) margin.insertAdjacentHTML("beforeend", html);
@@ -137,15 +138,26 @@
   const noteById = (id) => (S.reader.notes || {})[id];
   PR.saveNote = function (note) { note.updated = PR.nowIso(); PR.commit({ op: "note", note }); };
 
+  /* 여백이 없는 표면（noteHome: "panel"）의 노트는 노트 패널에서 쓴다 */
+  function editInPanel(note) {
+    if (!note || PR.surfaces.of(note.anchor).noteHome !== "panel") return false;
+    if (PR.editingNote) PR.closeNoteEditor();
+    if (!PR.notesPanelOpen()) PR.openSide("notes");
+    PR.renderNotesPanel(note.id);
+    return true;
+  }
+
   PR.startNote = function (opts) {
     const note = Object.assign({ id: PR.uid("n"), kind: "note", body: "", created: PR.nowIso() }, opts);
     PR.saveNote(note);
+    if (editInPanel(note)) return note;
     if (PR.notesPanelOpen && PR.notesPanelOpen()) PR.renderNotesPanel(note.id);
     else PR.openNoteEditor(note.id);
     return note;
   };
 
   PR.openNoteEditor = function (id) {
+    if (editInPanel(noteById(id))) return;
     if (PR.notesPanelOpen && PR.notesPanelOpen()) { PR.renderNotesPanel(id); return; }
     if (PR.editingNote && PR.editingNote !== id) PR.closeNoteEditor();
     PR.editingNote = id;
@@ -291,7 +303,7 @@
 
   /* 卡片和段落互相高亮 */
   function link(card, on) {
-    const host = document.getElementById("b-" + card.dataset.anchor);
+    const host = document.getElementById("b-" + card.dataset.anchor) || PR.surfaces.host(card.dataset.anchor);
     host && host.classList.toggle("linked", on);
     card.classList.toggle("linked", on);
     const sel = card.dataset.note ? 'mark[data-note="' + card.dataset.note + '"], [data-mirror="' + card.dataset.note + '"]' : 'mark[data-card="' + card.dataset.card + '"]';

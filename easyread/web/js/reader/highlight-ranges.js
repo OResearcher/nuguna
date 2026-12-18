@@ -107,14 +107,14 @@
         if (!remaining.length || attached) removeMark(n);
         remaining.forEach((group, i) => {
           const base = i || attached ? {
-            id: PR.uid("n"), kind: "highlight", color: n.color, style: n.style, body: "", created: PR.nowIso(),
+            id: PR.uid("n"), kind: "highlight", color: n.color, style: n.style, body: "", created: PR.nowIso(), ...(n.place ? { place: n.place } : {}),
           } : n;
           PR.saveNote(anchored(base, group));
         });
       }
       if (!erased) {
         const base = keeper || (candidates.some(n => n.id === note.id)
-          ? { id: PR.uid("n"), kind: "highlight", created: PR.nowIso(), body: "" } : note);
+          ? { id: PR.uid("n"), kind: "highlight", created: PR.nowIso(), body: "", ...(note.place ? { place: note.place } : {}) } : note);
         const result = anchored(base, paint);
         result.color = note.color || "yellow";
         if (pen(note) === "underline") result.style = "underline";

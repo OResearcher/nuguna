@@ -113,7 +113,7 @@ function selectionToolbar(mode, side) {
     createTreeWalker: () => { let seen = false; return { nextNode: () => { if (seen) return null; seen = true; return text; } }; },
   };
   const readerSource = name => fs.readFileSync(path.join(__dirname, '../../easyread/web/js/reader/' + name + '.js'), 'utf8');
-  vm.runInNewContext(readerSource('selection-text') + '\n' + readerSource('anchor'), {
+  vm.runInNewContext(readerSource('surfaces') + '\n' + readerSource('selection-text') + '\n' + readerSource('anchor'), {
     window: { PR, getSelection: () => selection }, document, getSelection: () => selection,
     Node: { TEXT_NODE: 3 }, NodeFilter: { SHOW_TEXT: 4 }, innerWidth: 1000, innerHeight: 800, setTimeout: fn => fn(),
   });
