@@ -154,6 +154,9 @@ def figure(fig) -> dict | None:
     if not isinstance(fig, dict):
         return None
     kind, alt = fig.get("kind"), _s(fig.get("alt"))
+    from . import visuals  # 바깥 실행기로 만드는 그림（manim·archify）은 시각화 엔진이 검사한다
+    if kind in visuals.names():
+        return visuals.normalize(fig)
     if kind == "svg":
         svg = svg_clean.clean(fig.get("svg")) if isinstance(fig.get("svg"), str) else None
         return {"kind": "svg", "svg": svg, "alt": alt} if svg else None
