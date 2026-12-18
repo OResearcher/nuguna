@@ -43,18 +43,18 @@
       all: () => true, mine: (i) => i.src === "mine" && i.data.kind !== "highlight", agent: (i) => i.src === "agent",
       hl: (i) => i.src === "mine" && i.data.quote, open: (i) => i.src === "mine" && i.data.kind === "question" && !replied.has(i.data.id),
     }[filter];
-    const order = (a) => (a === "head" ? -1 : PR.order[a] ?? 1e9);
-    return out.filter(keep).sort((a, b) => order(a.anchor) - order(b.anchor) || (a.t < b.t ? -1 : 1));
+    const rows = out.filter(keep).map((it) => [PR.surfaces.sortKey(it.anchor, it.data), it]);
+    return rows.sort(([a, x], [b, y]) => a[0] - b[0] || a[1] - b[1] || (x.t < y.t ? -1 : 1)).map(([, it]) => it);
   }
 
   function jump(it) {
     if (!it) return;
     const onOriginal = it.src === "mine" && it.data.quote && PR.revealLiveMark?.(it.data.id);
-    if (!onOriginal && !document.getElementById("b-" + it.anchor)) return;
+    if (!onOriginal && !PR.surfaces.canGo(it.anchor)) return;
     if (editing) stopEditing();
     active = itemId(it);
     PR.$$("#paper .flash").forEach((el) => el.classList.remove("flash"));
-    if (!onOriginal) PR.jumpTo("b-" + it.anchor, { noFlash: true, instant: true });
+    if (!onOriginal) PR.surfaces.go(it.anchor, { note: it.data.id, noFlash: true, instant: true });
     PR.flashCard(it.data.id);
     PR.renderNotesPanel();
     const card = panel().querySelector('.card[aria-current="true"]');
@@ -71,7 +71,7 @@
     if (tab === "paper" && el.querySelector(".pn-workspace")?.contains(document.activeElement) && editId === undefined) return;
     const list = items();
     const count = PR.myNotes().length + (S.discussion.entries || []).length;
-    let h = '<div class="np-head"><div class="seg"><button data-np="notes" class="' + (tab === "notes" ? "on" : "") + '">' + PR.t("批注 {n}", { n: count }) + '</button><button data-np="paper" class="' + (tab === "paper" ? "on" : "") + '">' + PR.t("论文笔记") + "</button></div>" +
+    let h = '<div class="np-head"><div class="seg"><button data-np="notes" class="' + (tab === "notes" ? "on" : "") + '">' + PR.t("批注 {n}", { n: count }) + '</button><button data-np="paper" class="' + (tab === "paper" ? "on" : "") + '">' + PR.docNoteName() + "</button></div>" +
       '<span class="grow"></span><button class="btn sm" data-np-act="md" title="' + PR.t("导出 Markdown") + '">' + PR.t("导出") + '</button><button class="btn icon" data-np-act="close" title="' + PR.t("关闭（M）") + '">×</button></div>';
     if (tab === "paper") {
       const body = (S.reader.paper_note || {}).body || "";
@@ -93,11 +93,11 @@
       h += '<div class="np-filters">' + chips + '</div><div class="np-list">';
       let lastSec = null;
       for (const it of list) {
-        const sec = it.anchor === "head" ? PR.t("论文开头") : PR.t("第 {page} 页", { page: (PR.blockById[it.anchor] || {}).page }) + " · " + sectionOf(it.anchor);
+        const sec = PR.surfaces.where(it.anchor, it.data).section;
         if (sec !== lastSec) { h += '<div class="np-sec">' + PR.esc(sec) + "</div>"; lastSec = sec; }
         h += PR.cardHtml(it, editing).replace('<div class="card ', '<div tabindex="0" aria-current="' + (itemId(it) === active) + '" title="' + PR.t("点击定位正文，编辑请点编辑按钮") + '" class="card ');
       }
-      if (!list.length) h += '<p class="hint np-empty">' + (filter === "all" ? PR.t("还没有批注。选中正文文字可以划线、写笔记、提问；点一下段落也能加笔记。") : PR.t("这个分类下没有内容。")) + "</p>";
+      if (!list.length) h += '<p class="hint np-empty">' + (filter !== "all" ? PR.t("这个分类下没有内容。") : PR.mode === "study" ? PR.t("还没有批注。选中讲解里的文字可以划线、写笔记、提问。") : PR.t("还没有批注。选中正文文字可以划线、写笔记、提问；点一下段落也能加笔记。")) + "</p>";
       h += "</div>";
     }
     PR.paperNoteEditor?.destroy();
@@ -186,13 +186,13 @@
     const link = m.url || (m.arxiv ? "https://arxiv.org/abs/" + String(m.arxiv).replace(/^arXiv:/i, "").split(/[\sv]/)[0] : "");
     const out = ["# " + (m.title_zh || m.title_en || ""), "", m.title_en ? "*" + m.title_en + "*  " : "", [m.authors, m.date, link].filter(Boolean).join(" · "), ""];
     const pn = (S.reader.paper_note || {}).body;
-    if (pick.paper && pn) out.push("## " + PR.t("论文笔记"), "", pn, "");
+    if (pick.paper && pn) out.push("## " + PR.docNoteName(), "", pn, "");
     const want = (it) => it.src === "mine" ? !!pick[it.data.kind === "question" ? "question" : it.data.kind === "highlight" ? "highlight" : "note"] : !!pick.ai;
     const list = (() => { const f = filter; filter = "all"; const r = items().filter(want); filter = f; return r; })();
     if (list.length) out.push("## " + PR.t("批注"), "");
     let lastSec = "";
     for (const it of list) {
-      const sec = it.anchor === "head" ? PR.t("论文开头") : sectionOf(it.anchor);
+      const at = PR.surfaces.where(it.anchor, it.data), sec = at.heading ?? at.section;
       if (sec !== lastSec) { out.push("### " + sec, ""); lastSec = sec; }
       const d = it.data;
       const q = pick.quote && d.quote ? PR.t("「{q}」", { q: d.quote }) + (it.src === "mine" && d.side === "en" ? PR.t("（原文）") : "") : "";

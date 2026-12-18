@@ -58,6 +58,8 @@
     }
   }
 
+  PR.anchorText = { textNodes, fullText, offsetOf, findQuote, wrap };
+
   const lost = new Set();
   PR.quoteLost = (id) => lost.has(id);
 
@@ -106,33 +108,37 @@
   PR.noteBlocks = (n) => [...new Set(spans(n).map((p) => p.anchor))];
   PR.markNote = (n) => PR.noteBlocks(n).forEach((a) => PR.applyMarks(a));
 
-  PR.applyMarks = function (onlyBlock) {
-    PR.emit("original-marks", onlyBlock);
-    const scope = onlyBlock ? document.getElementById("b-" + onlyBlock) : PR.$("#paper");
-    if (!scope) return;
+  /* 칠하기: 표면마다 제 범위를 지우고, 그 표면의 노트와 items() 를 다시 칠한다 */
+  function paint(s, scope, only) {
     PR.$$("mark.hl", scope).forEach((m) => m.replaceWith(...m.childNodes));
     scope.normalize();
-    PR.webClearMarks?.(onlyBlock);
-    if (!onlyBlock) lost.clear();
+    s.clearMarks(only);
     const items = [];
     for (const n of PR.myNotes()) {
       if (!n.quote || n.unmarked) continue;
       const attrs = { class: "hl c-" + (n.color || "yellow") + (n.style === "underline" ? " s-ul" : "") + (n.kind === "question" ? " q" : ""), "data-note": n.id };
-      for (const p of spans(n)) items.push({ id: n.id, p, attrs });
+      for (const p of spans(n)) items.push({ id: n.id, part: p, attrs });
     }
-    for (const e of S.discussion.entries || []) if (e.quote && e.anchor) items.push({ id: e.id, p: e, attrs: { class: "hl agent", "data-card": e.id } });
+    items.push(...s.items());
     const seen = new Set(), miss = new Set();  // 跨段的划线有一段找不到就算丢了
-    for (const { id, p, attrs } of items) {
-      if (onlyBlock && p.anchor !== onlyBlock) continue;
+    for (const { id, part: p, attrs } of items) {
+      if (only && p.anchor !== only) continue;
+      if (PR.surfaces.of(p.anchor) !== s || !s.shown(p.anchor)) continue;  // 지금 안 그려진 글은 '잃음'이 아니다
       seen.add(id);
-      const at = locate(p);
+      const at = s.locate(p);
       if (!at) { miss.add(id); continue; }
-      wrap(at.el, at.i, at.i + (at.length ?? p.quote.length), attrs);
+      PR.anchorText.wrap(at.el, at.i, at.i + (at.length ?? p.quote.length), attrs);
     }
     seen.forEach((id) => (miss.has(id) ? lost.add(id) : lost.delete(id)));
-    PR.applyMirrors && PR.applyMirrors(scope);
-    PR.webMirrorMarks?.(onlyBlock);
-    PR.renderMathMarks && PR.renderMathMarks(scope);
+    s.afterMarks(scope, only);
+  }
+
+  PR.applyMarks = function (onlyAnchor) {
+    PR.emit("original-marks", onlyAnchor);
+    const targets = (onlyAnchor ? [PR.surfaces.of(onlyAnchor)] : PR.surfaces.list())
+      .map((s) => [s, s.scope(onlyAnchor)]).filter(([, scope]) => scope);
+    if (targets.length && !onlyAnchor) lost.clear();
+    for (const [s, scope] of targets) paint(s, scope, onlyAnchor);
   };
 
   /* ---------- 选中文字 -> 浮动条 ---------- */
@@ -173,18 +179,12 @@
     return out;
   }
 
-  function readSelection() {
+  /* 논문 표면의 읽기: 웹 프레임의 선택, 그다음 본문 단락 */
+  function readPaper(range) {
     const web = PR.webReadSelection?.();
     if (web) return web;
-    const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
-    const range = sel.getRangeAt(0);
+    if (!range) return null;
     const startEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
-    const answer = startEl?.closest("#chatpanel .cm.ai .body");
-    if (answer && answer.contains(range.endContainer) && PR.canChat?.() && PR.feature("chat")) {
-      const quote = PR.selectionMarkdown(range);
-      return quote ? { chat: true, quote, markdown: quote, rect: range.getBoundingClientRect() } : null;
-    }
     // 译文 .zh 和原文 .en 都能划：原文的记 side: "en"（只读原文没译的块，.zh 里排的就是英文）
     const el = startEl && startEl.closest("#paper .zh, #paper .en, #paper .math-body");
     if (!el) return null;
@@ -203,6 +203,62 @@
     if (parts.length === 1) return Object.assign(parts[0], { rect, markdown });
     return Object.assign({}, parts[0], { quote: parts.map((p) => p.quote.trim()).join("\n"), parts, rect, markdown });
   }
+  function readSelection() {
+    const sel = window.getSelection();
+    const range = sel && !sel.isCollapsed && sel.rangeCount ? sel.getRangeAt(0) : null;
+    if (range) {  // 채팅 답은 글 표면이 아니다
+      const startEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+      const answer = startEl?.closest("#chatpanel .cm.ai .body");
+      if (answer && answer.contains(range.endContainer) && PR.canChat?.() && PR.feature("chat")) {
+        const quote = PR.selectionMarkdown(range);
+        return quote ? { chat: true, quote, markdown: quote, rect: range.getBoundingClientRect() } : null;
+      }
+    }
+    return PR.surfaces.read(range, sel);
+  }
+
+  /* 논문 표면（웹 기사의 블록도 여기에 든다） */
+  PR.surfaces.add({
+    id: "paper",
+    mode: "paper",
+    read: readPaper,
+    locate,
+    shown: () => PR.mode !== "study",  // 문제집 모드에서는 논문 본문을 그리지 않는다
+    scope: (only) => (only ? document.getElementById("b-" + only) : PR.$("#paper")),
+    clearMarks: (only) => PR.webClearMarks?.(only),
+    afterMarks(scope, only) {
+      PR.applyMirrors && PR.applyMirrors(scope);
+      PR.webMirrorMarks?.(only);
+      PR.renderMathMarks && PR.renderMathMarks(scope);
+    },
+    items: () => (S.discussion.entries || []).filter((e) => e.quote && e.anchor)
+      .map((e) => ({ id: e.id, part: e, attrs: { class: "hl agent", "data-card": e.id } })),
+    where(a) {
+      const page = (PR.blockById[a] || {}).page;
+      const name = a === "head" ? PR.t("论文开头") : PR.sectionOf(a);
+      return {
+        order: a === "head" ? -1 : PR.order[a] ?? 1e9,
+        section: a === "head" ? name : PR.t("第 {page} 页", { page }) + " · " + name,
+        heading: name,  // Markdown 导出的小标题不带页码
+        page: page ?? null,
+      };
+    },
+    go: (a, opts) => PR.showSpot("b-" + a, opts),
+    canGo: (a) => a === "head" || !!PR.blockById[a] || !!document.getElementById("b-" + a),
+    link: (a) => "/read/" + encodeURIComponent(PR.pid) + "#b-" + a,
+    host: (a) => PR.webBlockHost?.(a) || document.getElementById("b-" + a),
+    tools: (sel) => ({
+      pens: true, note: true, docNote: true, question: true, copy: true,
+      translate: PR.store.mode === "server",
+      ask: !!(PR.canChat && PR.canChat() && PR.feature("chat")),
+      original: !(sel.side || sel.parts || sel.math),
+    }),
+    noteHome: "margin",
+    cite: (a) => !!PR.blockById[a] || a === "head",
+    place: () => null,
+  });
+  const surfaceOf = (sel) => PR.surfaces.get(sel.surface) || PR.surfaces.of(sel.anchor);  // 웹 프레임의 선택에는 surface 가 없다
+
   // Shared quote/offset handling for a logical paragraph split across DOM text runs.
   PR.selectionPart = function (roots, range, anchor, key, side) {
     const nodes = textNodes(roots), text = nodes.map(n => n.data).join("");
@@ -224,7 +280,8 @@
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || !sel.rangeCount) return;
     const range = sel.getRangeAt(0);
-    if (!PR.$$("#paper .katex, #chatpanel .cm .katex").some((math) => range.intersectsNode(math))) return;
+    const maths = PR.surfaces.list().flatMap((s) => { const scope = s.scope(); return scope ? PR.$$(".katex", scope) : []; });
+    if (!maths.concat(PR.$$("#chatpanel .cm .katex")).some((math) => range.intersectsNode(math))) return;
     const selected = readSelection();
     if (!selected) return;
     e.clipboardData.setData("text/plain", selected.markdown || selected.quote);
@@ -240,17 +297,20 @@
     const pen = PR.prefs.pen === "underline" ? "underline" : "marker";
     if (pendingSel.chat) bar.innerHTML = '<button data-s="chat-reply">' + PR.icon("sparkle", "sm") + PR.t("引用并追问") +
       '</button><button data-s="copy" title="' + PR.t("复制") + '">' + PR.icon("copy", "sm") + '</button>';
-    else bar.innerHTML = '<span class="pens"><button data-pen="marker" class="' + (pen === "marker" ? "on" : "") + '" title="' + PR.t("荧光笔：用上次颜色划线") + '">' + PR.icon("marker", "sm") + "</button>" +
-      '<button data-pen="underline" class="' + (pen === "underline" ? "on" : "") + '" title="' + PR.t("下划线：用上次颜色划线") + '">' + PR.icon("underline", "sm") + "</button></span>" +
-      '<span class="dots pen-' + pen + '">' + PR.HL_COLORS.map(([c, name], i) =>
-      '<button data-s="highlight" data-color="' + c + '" class="dot-' + c + '" title="' + (pen === "underline" ? PR.t("{color}色下划线", { color: name }) : PR.t("{color}色荧光笔", { color: name })) + (PR.keysOn ? PR.t("（{k}）", { k: i + 1 }) : "") + '"></button>').join("") + "</span>" +
-      '<button data-s="note" title="' + PR.t("写笔记（N）") + '">' + PR.icon("note", "sm") + PR.t("笔记") + "</button>" +
-      '<button data-s="paper-note" title="' + PR.t("引用到论文笔记") + '">' + PR.icon("note", "sm") + PR.t("论文笔记") + "</button>" +
-      '<button data-s="question" title="' + PR.t("提问（Q）") + '">' + PR.icon("question", "sm") + PR.t("提问") + "</button>" +
-      (PR.store.mode === "server" ? '<button data-s="translate" title="' + PR.t("翻译选中文字，学习词义和用法") + '">' + PR.icon("en", "sm") + PR.t("翻译") + "</button>" : "") +
-      (PR.canChat && PR.canChat() && PR.feature("chat") ? '<button data-s="chat" title="' + PR.t("把这句引用到问 AI（可以引用多段）") + '">' + PR.icon("sparkle", "sm") + (PR.chatOpen && PR.chatOpen() ? PR.t("引用到对话") : PR.t("问 AI")) + "</button>" : "") +
-      (pendingSel.side || pendingSel.parts || pendingSel.math ? "" : '<button data-s="en" title="' + PR.t("看这段英文") + '">' + PR.icon("en", "sm") + PR.t("原文") + "</button>") +
-      '<button data-s="copy" title="' + PR.t("复制") + '">' + PR.icon("copy", "sm") + "</button>";
+    else {
+      const tools = surfaceOf(pendingSel).tools(pendingSel);
+      bar.innerHTML = (tools.pens ? '<span class="pens"><button data-pen="marker" class="' + (pen === "marker" ? "on" : "") + '" title="' + PR.t("荧光笔：用上次颜色划线") + '">' + PR.icon("marker", "sm") + "</button>" +
+        '<button data-pen="underline" class="' + (pen === "underline" ? "on" : "") + '" title="' + PR.t("下划线：用上次颜色划线") + '">' + PR.icon("underline", "sm") + "</button></span>" +
+        '<span class="dots pen-' + pen + '">' + PR.HL_COLORS.map(([c, name], i) =>
+        '<button data-s="highlight" data-color="' + c + '" class="dot-' + c + '" title="' + (pen === "underline" ? PR.t("{color}色下划线", { color: name }) : PR.t("{color}色荧光笔", { color: name })) + (PR.keysOn ? PR.t("（{k}）", { k: i + 1 }) : "") + '"></button>').join("") + "</span>" : "") +
+        (tools.note ? '<button data-s="note" title="' + PR.t("写笔记（N）") + '">' + PR.icon("note", "sm") + PR.t("笔记") + "</button>" : "") +
+        (tools.docNote ? '<button data-s="paper-note" title="' + (PR.mode === "study" ? PR.t("引用到习题集笔记") : PR.t("引用到论文笔记")) + '">' + PR.icon("note", "sm") + PR.docNoteName() + "</button>" : "") +
+        (tools.question ? '<button data-s="question" title="' + PR.t("提问（Q）") + '">' + PR.icon("question", "sm") + PR.t("提问") + "</button>" : "") +
+        (tools.translate ? '<button data-s="translate" title="' + PR.t("翻译选中文字，学习词义和用法") + '">' + PR.icon("en", "sm") + PR.t("翻译") + "</button>" : "") +
+        (tools.ask ? '<button data-s="chat" title="' + PR.t("把这句引用到问 AI（可以引用多段）") + '">' + PR.icon("sparkle", "sm") + (PR.chatOpen && PR.chatOpen() ? PR.t("引用到对话") : PR.t("问 AI")) + "</button>" : "") +
+        (tools.original ? '<button data-s="en" title="' + PR.t("看这段英文") + '">' + PR.icon("en", "sm") + PR.t("原文") + "</button>" : "") +
+        (tools.copy ? '<button data-s="copy" title="' + PR.t("复制") + '">' + PR.icon("copy", "sm") + "</button>" : "");
+    }
     bar.classList.add("open");
     const r = pendingSel.rect, w = bar.offsetWidth;
     const x = Math.min(innerWidth - w - 8, Math.max(8, r.left + r.width / 2 - w / 2));
@@ -269,7 +329,7 @@
   function resolveHighlight(part) {
     const original = PR.resolveLiveHighlight?.(part, findQuote);
     if (original) return original;
-    const at = locate(part);
+    const at = PR.surfaces.of(part.anchor).locate(part);
     return at && { part, el: Array.isArray(at.el) ? at.el[0] : at.el, text: fullText(at.el), start: at.i, end: at.i + (at.length ?? part.quote.length) };
   }
 
@@ -288,7 +348,8 @@
 
   PR.selectionAction = function (kind, color, selectedPen) {
     if (!pendingSel) return;
-    const { anchor, key, start, quote, prefix, suffix, side, parts, rect, quoteContent, liveToken, originalSurface, sourceText, markdown } = pendingSel;
+    const surface = pendingSel.chat ? null : surfaceOf(pendingSel);
+    const { place, anchor, key, start, quote, prefix, suffix, side, parts, rect, quoteContent, liveToken, originalSurface, sourceText, markdown } = pendingSel;
     if (liveToken) PR.clearLiveSelection?.(liveToken);
     pendingSel = null;
     if (kind !== "highlight") {
@@ -300,7 +361,7 @@
     if (kind === "paper-note") { PR.openPaperNote(); PR.paperNoteEditor.insertSources(parts || [{ anchor, quote, quoteContent }]); return; }
     if (kind === "translate") { PR.translateSelection({ anchor, quote, rect }); return; }
     if (kind === "en") {
-      if (originalSurface && sourceText) PR.popover({getBoundingClientRect:() => rect}, '<div class="hd">' + PR.t("原文") + '</div><div class="ref">' + PR.md(sourceText) + '</div>', {sticky:true});
+      if (sourceText) PR.popover({getBoundingClientRect:() => rect}, '<div class="hd">' + PR.t("原文") + '</div><div class="ref">' + PR.md(sourceText) + '</div>', {sticky:true});
       else PR.toggleEn(anchor, true);
       return;
     }
@@ -310,6 +371,7 @@
     color = color || (PR.prefs.penColors || {})[pen] || "yellow";
     const note = { anchor, key, start, quote, prefix, suffix, kind, color };
     if (side) note.side = side;
+    if (place) note.place = place;
     if (parts) note.parts = parts;
     if (pen === "underline") note.style = "underline";
     if (kind === "highlight") {
@@ -326,7 +388,7 @@
         if (sel.rangeCount) sel.removeAllRanges();
       }, 0);
     } else {
-      if (originalSurface && !PR.notesPanelOpen()) PR.toggleNotesPanel(true);
+      if ((originalSurface || surface.noteHome === "panel") && !PR.notesPanelOpen()) PR.toggleNotesPanel(true);
       PR.startNote(note);
     }
   };
@@ -350,7 +412,11 @@
   }, true);
   /* 点划线（或另一边的同步标记 m）：划线弹出改色菜单，笔记和问题打开编辑 */
   PR.noteMarkClick = function (m, n) {
-    if (n.kind !== "highlight") { PR.openNoteEditor(n.id); return; }
+    if (n.kind !== "highlight") {
+      if (PR.surfaces.of(n.anchor).noteHome === "panel" && !PR.notesPanelOpen()) PR.toggleNotesPanel(true);
+      PR.openNoteEditor(n.id);
+      return;
+    }
     const ul = n.style === "underline";
     PR.popover(m, '<div class="hd">' + PR.t("我的划线") + '</div><div class="hl-edit"><span class="pens"><button data-hl-style="marker" class="' + (ul ? "" : "on") + '" title="' + PR.t("荧光笔") + '">' + PR.icon("marker", "sm") + '</button><button data-hl-style="underline" class="' + (ul ? "on" : "") + '" title="' + PR.t("下划线") + '">' + PR.icon("underline", "sm") + "</button></span>" +
       '<span class="dots pen-' + (ul ? "underline" : "marker") + '">' + PR.HL_COLORS.map(([c, name]) =>

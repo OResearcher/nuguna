@@ -294,17 +294,24 @@
   };
 
   /* opts：noBack 不记返回点；instant 不要动画；noFlash 不闪 */
+  /* "b-<앵커>" 는 글 표면 엔진이 맡는다（다른 모드의 앵커면 그 화면을 연다） */
   PR.jumpTo = function (domId, opts) {
-    // 문제집에는 논문 본문이 없다. 노트·인용이 가리키는 단락은 읽기 화면에서 연다
+    if (domId.startsWith("b-")) { PR.surfaces.go(domId.slice(2), opts); return; }
+    // 문제집에는 논문 본문이 없다. 참고문헌 같은 자리는 읽기 화면에서 연다
     if (PR.mode === "study") { location.href = "/read/" + encodeURIComponent(PR.pid) + "#" + domId; return; }
+    PR.showSpot(domId, opts);
+  };
+  /* 논문 본문 안의 자리로 스크롤한다. 없으면 false */
+  PR.showSpot = function (domId, opts) {
     if (!document.getElementById(domId)) PR.finishPaperChunks?.();
     const el = (domId.startsWith("b-") && PR.webBlockHost?.(domId.slice(2))) || document.getElementById(domId);
-    if (!el) return;
+    if (!el) return false;
     opts = opts || {};
     if (!opts.noBack && PR.rememberSpot) PR.rememberSpot(el, opts.origin);  // 跳得远就记下原处，好回去
     PR.centerOn(el, opts.instant);
     if (!opts.noFlash) { el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash"); }
     history.replaceState(history.state, "", "#" + domId);
+    return true;
   };
 
   /* 当前段的键盘操作 */
