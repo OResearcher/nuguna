@@ -220,7 +220,7 @@
       const paragraphs = [];
       for (const part of parts) {
         const block = PR.blockById[part.anchor];
-        const elsewhere = !block && PR.surfaces.of(part.anchor).id === "study";  // 习题集锚点不在论文块里
+        const elsewhere = !block && PR.surfaces.of(part.anchor).id !== "paper";  // 别的表面（习题集等）的锚点不在论文块里
         if (!block && !elsewhere) {
           if (part.anchor === "head" && part.quote?.trim()) paragraphs.push({type:"paragraph", content:[{type:"text", text:part.quote}]});
           continue;
@@ -292,7 +292,7 @@
     const source = e.target.closest('a[href^="#b-"]');
     if (source) {
       const id = PR.noteSource.anchor(source.getAttribute("href"));
-      if (!PR.blockById[id] && PR.surfaces.of(id).id !== "study") return;
+      if (!PR.blockById[id] && PR.surfaces.of(id).id === "paper") return;
       e.preventDefault(); e.stopPropagation();
       expanded = false; setLayout();
       PR.$$(".pn-source-highlight").forEach(el => el.classList.remove("pn-source-highlight"));
