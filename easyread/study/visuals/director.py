@@ -161,13 +161,17 @@ def review(code: str, plan: dict, result: dict, out_dir: Path, ctx: dict) -> str
         look = ctx["see"](sheet) if sheet and ctx.get("see") else None
         if not look and not warns:
             return None
-        seen = (f"{look[0]}\n그림은 영상의 장마다 끝 화면을 모은 것입니다." if look
+        seen = (f"{look[0]}\n그림은 영상의 장마다 중간과 끝 화면을 모은 것입니다." if look
                 else "화면 그림은 볼 수 없습니다. 아래 검사 결과와 코드로 판단합니다.")
         prompt = f"""방금 렌더한 설명 영상을 살핍니다. 사람이 보고 이해가 되는지를 봅니다.
 {seen}
 
-살필 것: 겹침·잘림·너무 작음, 대본의 see 와 다른 장, 물리나 숫자가 틀림, 빈 화면.
+먼저 볼 것: 대본의 question 에 대한 이유가 그림만으로 보이는가. 결과만 나타나는 장, 그림 없이 식만 뜨는 장은 앞 그림에서 이어지게 고칩니다.
+그다음 볼 것: 물리나 숫자가 틀림, 대본의 see 와 다른 장, 겹침·잘림·너무 작음, 빈 화면.
+취향만 다른 것은 고치지 않습니다.
 고칠 것이 없으면 `OK` 만 답합니다. 있으면 고친 코드 전체만 답합니다.
+
+{library.guide()}
 
 {CODE_RULES}
 
