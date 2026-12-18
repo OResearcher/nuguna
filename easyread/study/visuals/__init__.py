@@ -5,14 +5,21 @@
   archify : AI 가 쓴 archify JSON-IR → 다이어그램 HTML（워크플로·시퀀스·트리·타임라인…）. visuals/archify.py
 
 장면의 fig 모양（lesson.json / concept.json 에 저장）:
-  {"kind": "manim",   "code": "<python>", "alt": "…", "render": Render?}
+  {"kind": "manim",   "alt": "…", "brief": Brief?, "plan": {…대본}?, "code": "<python>"?, "render": Render?}
   {"kind": "archify", "type": "workflow|sequence|tree|timeline|lifecycle|dataflow|architecture|class|erd|waterfall",
                       "ir": {…archify candidate…}, "alt": "…", "render": Render?}
-  Render = {"state": "queued|running|done|error", "key": <원본의 지문>, "file": "<media 파일 이름>",
-            "sections": [{"name": "…", "file": "<media 파일 이름>", "dur": 초}]（manim 만）,
-            "error": "…", "at": ISO 시각}
-  key 는 원본（code 또는 type+ir）의 지문이다. 원본이 바뀌면 key 가 달라져 다시 만든다.
+  Brief  = {"question": "왜 …인가", "show": "화면에서 무엇이 무엇으로 변하나", "goal": "보고 나면 알게 되는 것"}
+           설명을 만드는 AI 는 brief 만 쓴다. 대본（plan）과 code 는 render 작업이 만든다（director.py）. code 만 있는 예전 그림도 된다.
+  Render = {"state": "queued|running|done|error", "key": <원본의 지문>, "file": "<media 파일 이름>", "error": "…", "at": ISO 시각,
+            （manim）"poster": "<media 파일 이름>", "dur": 초, "sections": [{"name": "장 이름", "at": 초, "dur": 초}],
+                     "cues": [{"at": 초, "text": "자막"}]}
+           예전 동영상의 sections 는 {"name", "file", "dur"} 이고 at·cues·poster 가 없다（at 은 dur 를 더해 구한다）.
+  key 는 원본（code, 없으면 brief. archify 는 type+ir）의 지문이다. 원본이 바뀌면 key 가 달라져 다시 만든다.
   media 파일은 files.media_dir(ws) 에 두고 GET /api/p/<id>/study/media/<이름> 으로 내보낸다.
+
+개념 영상: 공통 개념의 scenes 맨 앞에 id "film" 장면으로 둔다（장면 id "concept/film"）. 개념을 쓰는 모든 문제가 같이 본다.
+실행기（manim_run）의 결과 = {"file", "dur", "sections", "cues", "poster", "sheet": "<살펴볼 그림 파일 이름>", "warns": [{"beat": n, "what": "…"}]}.
+sheet·warns 는 저장하지 않고 살펴보기에만 쓴다.
 
 설정（문서의 study state settings）: "visuals": {"manim": bool, "archify": bool}. 없으면 둘 다 True.
 켜진 종류만 설명 생성 프롬프트에 guide() 가 들어간다. 꺼져도 이미 있는 그림은 그대로 보인다.

@@ -1,0 +1,141 @@
+# tags: rotor, formula
+# 묻는 것: 부하 전류 3.33 A 두 갈래가 만나는데 선 전류는 왜 6.67 A 가 아니라 5.77 A 인가
+from manim import *
+from nuguna_manim import *
+
+
+class Lesson(Film):
+    def construct(self):
+        R = 1.55
+        O = np.array([-4.3, -0.5, 0])
+        th = ValueTracker(0)
+        P120 = 2 * PI / 3
+
+        def vec(a, r=R):
+            return r * np.array([np.cos(a), np.sin(a), 0])
+
+        def arrow(p, q, color, w=6):
+            return Arrow(p, q, buff=0, color=color, stroke_width=w, max_tip_length_to_length_ratio=0.16)
+
+        def head(s):
+            return T(s, font_size=32).move_to([0, 3.4, 0])
+
+        def swap(old, s):
+            new = head(s)
+            self.play(FadeOut(old, shift=UP * 0.2), run_time=0.3)
+            self.play(FadeIn(new, shift=UP * 0.2), run_time=0.4)
+            return new
+
+        # 1. 이상한 점에서 시작한다
+        self.beat("이상한 점", "3.33 A 두 갈래가 만나요. 그런데 재 보면 6.67 A 가 아니라 5.77 A 예요.")
+        title = head("3.33 A 두 갈래가 만나면 몇 A일까요?")
+        A = np.array([-3.6, 0.9, 0])
+        top, bl, br = A + UP * 1.5, A + np.array([-1.7, -2.7, 0]), A + np.array([1.7, -2.7, 0])
+        wire, lb, rb = Line(top, A, color=NG_RED, stroke_width=7), Line(A, bl, color=NG_BLUE, stroke_width=7), Line(A, br, color=NG_GREEN, stroke_width=7)
+        node = Dot(A, radius=0.11)
+        ll = T("3.33 A", font_size=28).set_color(NG_BLUE).next_to(lb.get_center(), LEFT, buff=0.35)
+        rl = T("3.33 A", font_size=28).set_color(NG_GREEN).next_to(rb.get_center(), RIGHT, buff=0.35)
+        q = T("전선: ?", font_size=30).set_color(NG_RED).next_to(wire, RIGHT, buff=0.3)
+        self.play(FadeIn(title), Create(lb), Create(rb), FadeIn(node))
+        self.play(FadeIn(ll), FadeIn(rl), Create(wire), FadeIn(q))
+        guess = Formula(r"3.33+3.33=6.67").move_to([3.2, 0.9, 0])
+        self.play(TransformFromCopy(VGroup(ll, rl), guess), run_time=1.2)
+        self.wait(0.6)
+        cross = Line(guess.get_corner(DL) + LEFT * 0.15, guess.get_corner(UR) + RIGHT * 0.15, color=NG_RED, stroke_width=6)
+        real = T("재 보면 5.77 A", font_size=36).set_color(NG_RED).move_to([3.2, -0.5, 0])
+        self.play(Create(cross), FadeIn(real))
+        self.play(Transform(q, T("전선: 5.77 A", font_size=30).set_color(NG_RED).next_to(wire, RIGHT, buff=0.3)))
+        self.wait(1)
+
+        # 2. 왜: 박자가 다르다
+        self.beat("박자", "교류는 도는 화살표예요. 높이가 그 순간의 값이고, 두 화살표는 가장 큰 순간이 서로 달라요.")
+        self.play(*[FadeOut(m) for m in [wire, lb, rb, node, ll, rl, q, guess, cross, real]], run_time=0.6)
+        title = swap(title, "교류는 도는 화살표예요. 화살표의 높이가 그 순간의 값이에요")
+        x0, w = -1.6, 1.25
+        circ = Circle(radius=R, color=MUTED, stroke_width=2).move_to(O)
+        base = Line([x0, O[1], 0], [x0 + 2 * PI * w, O[1], 0], color=MUTED, stroke_width=2)
+        a1 = always_redraw(lambda: arrow(O, O + vec(th.get_value()), NG_BLUE))
+        a2 = always_redraw(lambda: arrow(O, O + vec(th.get_value() + P120), NG_GREEN))
+
+        def wave(phase, color, r=R):
+            def make():
+                t = max(th.get_value(), 0.01)
+                return ParametricFunction(lambda u: [x0 + u * w, O[1] + r * np.sin(u + phase), 0], t_range=[0, t, 0.05], color=color, stroke_width=5)
+            return always_redraw(make)
+
+        def link(phase, color):
+            return always_redraw(lambda: DashedLine(O + vec(th.get_value() + phase), [x0 + th.get_value() * w, O[1] + R * np.sin(th.get_value() + phase), 0], color=color, stroke_width=2))
+
+        w1, w2, k1, k2 = wave(0, NG_BLUE), wave(P120, NG_GREEN), link(0, NG_BLUE), link(P120, NG_GREEN)
+        self.play(Create(circ), Create(base), FadeIn(a1), FadeIn(a2))
+        self.add(w1, w2, k1, k2)
+        self.play(th.animate.set_value(2 * PI), run_time=7, rate_func=linear)
+        self.remove(k1, k2)
+        p1, p2 = [x0 + PI / 2 * w, O[1] + R, 0], [x0 + 11 * PI / 6 * w, O[1] + R, 0]
+        self.play(FadeIn(Dot(p1, color=NG_BLUE)), FadeIn(Dot(p2, color=NG_GREEN)))
+        gap = DoubleArrow([p1[0], p1[1] + 0.35, 0], [p2[0], p2[1] + 0.35, 0], buff=0, color=INK, stroke_width=3, max_tip_length_to_length_ratio=0.06)
+        gapt = T("가장 큰 순간이 서로 달라요", font_size=28).next_to(gap, UP, buff=0.12)
+        self.play(GrowFromCenter(gap), FadeIn(gapt))
+        self.wait(1.5)
+
+        # 3. 그래서: 꺾어서 잇는다
+        self.beat("꺾어 잇기", "한쪽은 들어오고 한쪽은 나가니, 초록을 뒤집어 파랑 끝에 이어요. 꺾인 만큼 짧아져요.")
+        keep = {title, circ, a1, a2}
+        self.play(*[FadeOut(m) for m in self.mobjects if m not in keep], run_time=0.6)
+        title = swap(title, "한쪽은 들어오고 한쪽은 나가니, 초록을 뒤집어 파랑 끝에 이어요")
+        b = arrow(O, O + vec(0), NG_BLUE)
+        g = arrow(O, O + vec(P120), NG_GREEN)
+        self.remove(a1, a2)
+        self.add(b, g)
+        self.play(Rotate(g, angle=PI, about_point=O), run_time=1.5)
+        self.play(g.animate.shift(vec(0)), run_time=1.2)
+        tip = O + vec(0) + vec(-PI / 3)
+        r = arrow(O, tip, NG_RED, 8)
+        self.play(GrowArrow(r), run_time=1.2)
+        self.wait(0.4)
+        X = -0.2
+        s1 = Line([X, 1.2, 0], [X + 2 * R, 1.2, 0])
+        fb = Line([X, 1.2, 0], [X + R, 1.2, 0], color=NG_BLUE, stroke_width=14)
+        fg = Line([X + R, 1.2, 0], [X + 2 * R, 1.2, 0], color=NG_GREEN, stroke_width=14)
+        fr = Line([X, 0.0, 0], [X + np.sqrt(3) * R, 0.0, 0], color=NG_RED, stroke_width=14)
+        lab1 = T("곧게 이으면 6.67", font_size=28).next_to(s1, UP, buff=0.2)
+        lab2 = T("꺾어 이으면 5.77", font_size=28).set_color(NG_RED).next_to(fr, DOWN, buff=0.2)
+        self.play(TransformFromCopy(b, fb), TransformFromCopy(g, fg), FadeIn(lab1), run_time=1.5)
+        self.play(TransformFromCopy(r, fr), FadeIn(lab2), run_time=1.5)
+        end = DashedLine([X + np.sqrt(3) * R, 1.5, 0], [X + np.sqrt(3) * R, -0.3, 0], color=MUTED)
+        self.play(Create(end))
+        self.wait(1.5)
+
+        # 4. √3 이 계산으로 나온다
+        self.beat("루트 3", "삼각형을 반으로 자르면 반쪽이 2.89 예요. 둘을 더하면 5.77, 부하 전류의 1.73배예요.")
+        self.play(*[FadeOut(m) for m in [s1, fb, fg, fr, lab1, lab2, end]], run_time=0.5)
+        title = swap(title, "삼각형을 반으로 자르면 √3이 나와요")
+        mid = (O + tip) / 2
+        h = DashedLine(O + vec(0), mid, color=INK)
+        half = Line(O, mid, color=NG_ORANGE, stroke_width=10)
+        self.play(Create(h))
+        self.play(Create(half))
+        f1 = Formula(r"\sqrt{3.33^2-1.67^2}=2.89", color=NG_ORANGE).move_to([2.6, 1.5, 0])
+        f2 = Formula(r"2.89+2.89=5.77", color=NG_RED).move_to([2.6, 0.3, 0])
+        f3 = Formula(r"5.77\div 3.33=\sqrt{3}").move_to([2.6, -0.9, 0])
+        self.play(TransformFromCopy(half, f1), run_time=1.2)
+        self.wait(0.5)
+        self.play(TransformFromCopy(r, f2), run_time=1.2)
+        self.wait(0.5)
+        self.play(TransformMatchingShapes(f2.copy(), f3), run_time=1.2)
+        self.wait(1.5)
+
+        # 5. 언제나 같다
+        self.beat("언제나", "함께 돌아도 삼각형 모양은 그대로예요. 그래서 언제나 √3배예요.")
+        self.play(*[FadeOut(m) for m in [f1, f2, f3, h, half]], run_time=0.5)
+        title = swap(title, "함께 돌아도 삼각형 모양은 그대로, 그래서 늘 √3배")
+        th.set_value(0)
+        tri = VGroup(b, g, r)
+        S3 = np.sqrt(3) * R
+        self.play(FadeIn(base), run_time=0.3)
+        wb, wr = wave(0, NG_BLUE), wave(-PI / 6, NG_RED, S3)
+        self.add(wb, wr)
+        self.play(Rotate(tri, angle=2 * PI, about_point=O), th.animate.set_value(2 * PI), run_time=6, rate_func=linear)
+        e1 = Formula(r"I_{L}=\sqrt{3}\times I_{P}").move_to([2.4, 2.5, 0])
+        self.play(FadeIn(e1))
+        self.wait(2)

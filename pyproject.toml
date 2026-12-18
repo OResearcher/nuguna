@@ -33,4 +33,4 @@ build-backend = "setuptools.build_meta"
 packages.find = { include = ["easyread*"] }
 
 [tool.setuptools.package-data]
-easyread = ["library/check_tex.js", "web/*", "web/**/*", "third_party/**/*"]
+easyread = ["library/check_tex.js", "web/*", "web/**/*", "third_party/**/*", "study/visuals/kit/*.md", "study/visuals/films/*.film"]
