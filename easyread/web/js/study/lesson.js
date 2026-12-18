@@ -220,7 +220,7 @@
     else if (d.stCancel) S().cancel(d.stCancel).then(paintEmpty);
   }
   function onKey(e) {
-    if (S().now.mode !== "learn" || e.altKey || e.ctrlKey || e.metaKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || "")) return;
+    if (S().now.mode !== "learn" || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || "")) return;
     /* 단계 목록이 열려 있으면 ←/→ 가 장면을 넘기지 않는다 */
     if (cur.menu) {
       if (e.key === "Escape") { e.preventDefault(); closeMenu(true); }
