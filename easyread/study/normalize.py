@@ -180,6 +180,7 @@ def figure(fig) -> dict | None:
 
 
 # ---------- 설명 ----------
+# 고치기 엔진（edits.py）도 장면 하나를 같은 규칙으로 검사한다: scene(raw, ids, keys, steps)
 
 def _terms(raw, colors: dict[str, str] | None = None) -> list[dict]:
     """key는 a·b·c·t·"" 만, 같은 색은 앞의 것만. colors(sym → key)가 있으면 그 글자는 그 색을 따른다."""
@@ -278,6 +279,9 @@ def _goal(problem: dict, mine) -> dict:
     if 0 < no <= len(ch):
         text = _s(ch[no - 1])
     return {"no": no, "text": text}
+
+
+scene = _scene
 
 
 def lesson(raw, problem: dict, crop_box: list[float], known_concepts: dict | list | None = None) -> tuple[dict, dict | None]:

@@ -148,6 +148,8 @@
     button.innerHTML = PR.icon("check", "sm") + PR.t("复制成功");
     button.copyTimer = setTimeout(reset, 1800);
   }
+  /* 답의 특별한 블록（제안 카드 등）은 블록 엔진이 그린다 */
+  const answerHtml = (m, live) => (PR.chatBlocks ? PR.chatBlocks.body(m, PR.chatSources.body, live) : PR.chatSources.body(m));
   function msgHtml(m) {
     if (m.role === "user") {
       return '<div class="cm user"><div class="bubble">' + PR.md(m.content, { cite: false, xref: false }) + "</div>" + (m.library_scope ? '<small class="hint">' + PR.esc(PR.chatSources.scopeName(m.library_scope)) + '</small>' : '') + imagesHtml(m.images || [], false) + fileDraft.html(m.documents || [], false) +
@@ -159,7 +161,7 @@
     const styleName = m.answer_style_name || (m.answer_style !== "standard" && styles.name(m.answer_style));
     return '<div class="cm ai' + (m.error ? " err" : "") + '" data-id="' + PR.esc(m.id || "") + '"><div class="who"><span class="av">' + PR.icon("sparkle", "sm") + "</span>" + PR.esc(m.model || "AI") +
       (styleName ? '<span class="cm-style">' + PR.esc(styleName) + "</span>" : "") + (live ? ' <span class="spin"></span>' : "") + "</div>" +
-      '<div class="body">' + (m.error ? PR.esc(m.error) : m.content ? PR.chatSources.body(m) : '<p class="thinking"><i></i><i></i><i></i></p>') + "</div>" +
+      '<div class="body">' + (m.error ? PR.esc(m.error) : m.content ? answerHtml(m, live) : '<p class="thinking"><i></i><i></i><i></i></p>') + "</div>" +
       PR.chatSources.references(m) +
       (!live && !m.error && m.id ? '<div class="acts"><button data-c="copy" aria-live="polite">' + copyLabel() + "</button>" + (PR.canChat() ? '<button data-c="pin" title="' + PR.t("作为 AI 讨论放到这段旁边") + '">' + PR.icon("note", "sm") + PR.t("放到页边") + "</button>" : "") +
         (PR.canChat() ? '<button data-c="export-md">' + PR.icon("download", "sm") + PR.t("导出 Markdown") + '</button>' : '') +
@@ -219,12 +221,14 @@
       styleMenu.style.left = Math.max(8, Math.min(trigger.offsetLeft, rightLimit)) + "px";
     }
     composer.mount(PR.$("#chatInputHost"));
+    PR.chatBlocks?.mount(box);
   }
   function renderLive() {
     const node = st.streaming && PR.$("#chatList .cm.ai:last-child .body");
     if (!node) return;
-    node.innerHTML = st.streaming.msg.content ? PR.chatSources.body(st.streaming.msg) : '<p class="thinking"><i></i><i></i><i></i></p>';
+    node.innerHTML = st.streaming.msg.content ? answerHtml(st.streaming.msg, true) : '<p class="thinking"><i></i><i></i><i></i></p>';
     const box = PR.$("#chatList");
+    PR.chatBlocks?.mount(node);
     if (box.scrollHeight - box.scrollTop - box.clientHeight < 160) box.scrollTop = box.scrollHeight;
   }
   const renderLiveSoon = PR.throttle(renderLive, 60);

@@ -8,7 +8,7 @@ from pathlib import Path
 from ..app.i18n import tr
 from ..engines import engines
 from ..translate import langs
-from . import files, normalize, pictures, prompts
+from . import files, normalize, pictures, prompts, visuals
 
 def _now() -> str:
     return datetime.now().astimezone().isoformat(timespec="milliseconds")
@@ -99,4 +99,11 @@ def chat_context(ws, study) -> tuple[dict | None, str]:
     if not problem:
         return None, ""
     scene, concept = _scene(ws, pid, scene_id)
-    return {"problem": pid, "scene": scene_id}, prompts.chat_context(problem, scene, concept, _lang(ws))
+    lang = _lang(ws)
+    text = prompts.chat_context(problem, scene, concept, lang)
+    lesson = files.load_lesson(ws, pid)
+    if lesson:  # 설명이 있어야 고칠 수 있다. 그림 안내는 설정이 꺼져 있어도 넣는다（꺼짐은 자동 생성만 막는다）
+        scenes = [(s["id"], s.get("title", "")) for s in lesson.get("scenes", []) if s.get("use") != "concept"]
+        scenes += [("concept/" + s["id"], s.get("title", "")) for s in concept.get("scenes", [])]
+        text += prompts.chat_edits(pid, scene_id, scenes, visuals.guide(None, lang))
+    return {"problem": pid, "scene": scene_id}, text

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from ..app.i18n import tr
-from ..study import files, whys
+from ..study import edits, files, whys
 from ..study.jobs import MAX_KEYS
 
 
@@ -16,6 +16,8 @@ def get(app, ws, rest: list[str]) -> dict | None:
         lesson = files.load_lesson(ws, rest[1])
         concept = files.concepts(ws).get((lesson or {}).get("concept") or "")
         return {"lesson": lesson, "concept": concept}
+    if len(rest) == 2 and rest[0] == "edits":
+        return {"edits": edits.history(ws, rest[1])}
     return None
 
 
@@ -37,6 +39,11 @@ def post(app, ws, rest: list[str], body: dict) -> dict | None:
     again = body.get("again") is True
     if action == "state":
         return files.post_state(ws, body.get("ops") or [], str(body.get("client", ""))[:40])
+    if action == "edit":
+        pid = str(body.get("problem") or "")
+        if body.get("undo"):
+            return edits.undo(ws, pid, str(body["undo"]), app.study)
+        return edits.apply(ws, pid, body.get("ops"), app.study, str(body.get("source") or ""))
     if action == "scan":
         pages = _list(body, "pages", "scan")
         if any(isinstance(n, bool) or not isinstance(n, int) for n in pages):
