@@ -22,7 +22,7 @@ __all__ = ["Formula", "Morph", "ReplacementTransform", "T", "Tag", "Transform", 
 ziamath.config.svg2 = False  # <symbol>/<use> 없이 path 로（manim 의 SVG 읽기가 그대로 받는다）
 _ids = count(1)
 _UNIT = 0.0125  # SVG 48px 글자 ≈ 화면 0.6 단위
-_WIDE = {"=", "+", "-", r"\times", r"\div", r"\approx", r"\neq", r"\to", "<", ">", r"\le", r"\ge", r"\cdot"}
+_WIDE = {"=", "+", "-", r"\pm", r"\mp", r"\times", r"\div", r"\approx", r"\neq", r"\to", "<", ">", r"\le", r"\ge", r"\cdot"}
 
 
 def _glyphs(latex: str) -> tuple[manim.VGroup, float]:
