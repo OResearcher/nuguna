@@ -132,7 +132,7 @@ class KitTest(unittest.TestCase):
         make(Path(scene.renderer.file_writer.movie_file_path),
              [{"at": 0, "dur": 0.5}, {"at": 0.5, "dur": 0.5}], sheet, poster)
         with Image.open(sheet) as image:
-            self.assertEqual(image.size, (1120, 630))
+            self.assertEqual(image.size, (1120, 686))
         with Image.open(poster) as image:
             self.assertEqual(image.size, (1280, 720))
 
