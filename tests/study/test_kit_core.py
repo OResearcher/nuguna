@@ -9,7 +9,7 @@ from pathlib import Path
 from easyread.study import visuals
 
 HERE = Path(visuals.__file__).parent
-FILMS = ("sqrt3", "laplace", "poles")
+FILMS = sorted(p.stem for p in (HERE / "films").glob("*.film"))
 
 
 class TextTest(unittest.TestCase):
@@ -124,6 +124,19 @@ class KitTest(unittest.TestCase):
         self.play(lambda scene: scene.play(plot.resize(0.5, [-3, -1, 0])))
         self.assertAlmostEqual(plot.p(0, 0)[0], -3, places=3)
         self.assertAlmostEqual(plot.texts[0].height, tall, places=3)
+
+    def test_every_film_still_runs_on_the_kit(self):
+        """본보기는 AI 가 보고 따라 쓴다. 도구의 쓰임새가 바뀌면 여기서 깨진다（초당 한 장, 작은 화면）."""
+        import sys
+        sys.modules.setdefault("nuguna_manim", self.k)
+        for name in FILMS:
+            with self.subTest(name), self.m.tempconfig({"frame_rate": 1}):
+                space = {"__name__": "lesson"}
+                exec(compile((HERE / "films" / f"{name}.film").read_text(encoding="utf-8"), name, "exec"), space)
+                scene = space["Lesson"]()
+                scene.render()
+                self.assertGreaterEqual(len(scene.beats), 5)
+                self.assertTrue(all(len(c["text"]) > 5 for c in scene.cues))
 
     def test_letters_never_bend_into_other_letters(self):
         m, k = self.m, self.k

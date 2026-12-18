@@ -62,7 +62,8 @@ class Formula(manim.VGroup):
         self.scale(scale)
 
     def __getitem__(self, key):
-        return self.submobjects[self.parts.index(key) if isinstance(key, str) else key]
+        got = self.submobjects[self.parts.index(key) if isinstance(key, str) else key]
+        return manim.VGroup(*got) if isinstance(key, slice) else got
 
 
 def _lettered(mob) -> bool:
