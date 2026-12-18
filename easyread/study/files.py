@@ -147,6 +147,38 @@ def save_lesson(ws, lesson: dict, concept: dict | None) -> None:
                 store.write_json_atomic(folder(ws) / "concepts.json", data)
 
 
+def update_lesson(ws, pid: str, fn) -> dict | None:
+    """설명 하나를 잠금 안에서 읽고 fn(lesson) 으로 고쳐 쓴다. fn 이 돌려준 값을 쓰고 돌려준다（None 이면 쓰지 않는다）. 설명이 없으면 None."""
+    _check_pid(pid)
+    with store.dir_lock(folder(ws)):
+        lesson = store.read_json(_lesson_path(ws, pid))
+        if not lesson:
+            return None
+        out = fn(lesson)
+        if out is not None:
+            store.write_json_atomic(_lesson_path(ws, pid), out)
+        return out
+
+
+def update_concept(ws, cid: str, fn) -> dict | None:
+    """공통 개념 하나를 잠금 안에서 고쳐 쓴다. 규칙은 update_lesson 과 같다."""
+    with store.dir_lock(folder(ws)):
+        data = store.read_json(folder(ws) / "concepts.json") or {"schema": SCHEMA, "concepts": {}}
+        concept = data["concepts"].get(cid)
+        if not concept:
+            return None
+        out = fn(concept)
+        if out is not None:
+            data["concepts"][cid] = out
+            store.write_json_atomic(folder(ws) / "concepts.json", data)
+        return out
+
+
+def media_dir(ws) -> Path:
+    """만든 동영상·다이어그램을 두는 곳（visuals 엔진）."""
+    return _sub(ws, "media")
+
+
 def concepts(ws) -> dict[str, dict]:
     return (store.read_json(folder(ws) / "concepts.json") or {}).get("concepts") or {}
 
