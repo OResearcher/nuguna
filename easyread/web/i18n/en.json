@@ -1,4 +1,8 @@
 {
+  "找不到 Node.js，无法生成图表。请安装 Node.js 18 以上，或使用桌面应用。": "Node.js was not found, so the diagram cannot be made. Install Node.js 18 or newer, or use the desktop app.",
+  "已取消生成图表": "Diagram generation cancelled",
+  "生成图表超时": "Diagram generation timed out",
+  "生成图表失败：{error}": "Could not make the diagram: {error}",
   "整本习题集的感悟、总结、待办。自动保存。": "Thoughts, summary and to-dos for the whole workbook. Autosaved.",
   "引用到习题集笔记": "Quote into workbook notes",
   "还没有批注。选中讲解里的文字可以划线、写笔记、提问。": "No annotations yet. Select text in the explanation to highlight, take a note or ask a question.",
