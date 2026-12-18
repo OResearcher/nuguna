@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from easyread.app import config
 from easyread.server import server
+from easyread.study import visuals
 from tests.study import sample
 
 PID = sample.PID
@@ -89,7 +90,17 @@ class StudyApiTest(unittest.TestCase):
         self.assertEqual(data["lesson"]["id"], "p012-01")
         self.assertEqual(data["concept"]["id"], data["lesson"]["concept"])
         status, data = self.json(f"/api/p/{PID}/study/lesson/p012-02")
-        self.assertEqual((status, data), (200, {"lesson": None, "concept": None}))
+        self.assertEqual((status, data), (200, {"lesson": None, "concept": None, "can": {"film": False}}))
+
+    def test_film(self):
+        with patch.object(visuals.get("manim"), "available", lambda: True), \
+                patch.object(self.app.study, "render_pending", lambda ws, pid, *a: [{"id": "j1"}]):
+            self.assertEqual(self.json(f"/api/p/{PID}/study/film", {"problem": "p012-02"})[0], 400)
+            self.assertTrue(self.json(f"/api/p/{PID}/study/lesson/p012-01")[1]["can"]["film"])
+            status, data = self.json(f"/api/p/{PID}/study/film", {"problem": "p012-01"})
+            self.assertEqual((status, data), (200, {"jobs": [{"id": "j1"}]}))
+            data = self.json(f"/api/p/{PID}/study/lesson/p012-01")[1]
+            self.assertEqual((data["concept"]["scenes"][0]["id"], data["can"]["film"]), ("film", False))
 
     def test_jobs_and_unknown_paths(self):
         status, data = self.json(f"/api/p/{PID}/study/jobs")

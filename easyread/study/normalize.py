@@ -266,12 +266,30 @@ def _concept(raw, pid: str, known: dict) -> tuple[str, dict | None]:
         return cid, None
     terms = _terms(new.get("terms"))
     keys = {t["key"] for t in terms if t["key"]}
-    ids: set[str] = set()
+    ids: set[str] = {"film"}  # 개념 영상의 자리
     scenes = [s for s in (_scene(s, ids, keys, None) for s in (new.get("scenes") if isinstance(new.get("scenes"), list) else [])) if s][:6]
     if len(scenes) < 3:
         return "", None
     short = _scene(new.get("short"), set(), keys, None) or dict(scenes[0])
-    return cid, {"id": cid, "name": name, "one": _s(new.get("one")), "from": pid, "terms": terms, "short": short, "scenes": scenes}
+    out = {"id": cid, "name": name, "one": _s(new.get("one")), "from": pid, "terms": terms, "short": short, "scenes": scenes}
+    if "film" in new:
+        if not new["film"]:
+            out["film"] = False  # 보일 것이 없는 개념: 다시 만들지 않는다
+        elif film := _film(new["film"], name):
+            out["scenes"] = [film, *scenes]
+    return cid, out
+
+
+def _film(raw, name: str) -> dict | None:
+    """개념 영상 장면. 쓸 brief 가 없으면 None."""
+    from . import visuals
+    if not isinstance(raw, dict):
+        return None
+    fig = visuals.normalize({"kind": "manim", "alt": raw.get("alt"), "brief": raw.get("brief")})
+    if not fig:
+        return None
+    body = [_prose(b) for b in (raw.get("body") if isinstance(raw.get("body"), list) else [raw.get("body")]) if _s(b)][:2]
+    return visuals.film_scene(_prose(raw.get("title")) or name, body, fig["alt"], fig["brief"])
 
 
 def _goal(problem: dict, mine) -> dict:

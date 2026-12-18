@@ -18,7 +18,9 @@ MAX_KEYS = {"scan": 5, "lesson": 5, "render": 50}
 KEEP = 30
 ROLE = {"scan": "scan", "lesson": "lesson", "render": "lesson"}  # render 의 모델은 원본을 고칠 때만 쓴다  # 작업 종류 → 문제집 AI 역할
 # 작을수록 먼저 꺼낸다. 미리 만드는 해설(ahead)은 지금 보는 것들 뒤에 선다
+# render 는 영상 하나가 몇 분이라 자기 줄과 일꾼 하나를 쓴다. 그 줄에서는 다이어그램이 영상보다 먼저
 PRIO = {"lesson": 1, "scan": 2, "render": 2}
+PRIO_DIAGRAM = 1
 PRIO_AHEAD = 3
 ACTIVE = ("queued", "running")
 
@@ -37,13 +39,15 @@ class StudyJobs:
     def __init__(self, lib):
         self.lib = lib
         self.queue: queue.PriorityQueue = queue.PriorityQueue()  # (prio, seq, 문서 id, 작업, ecfg, by, cancel)
+        self.render_queue: queue.PriorityQueue = queue.PriorityQueue()
+        self.claim_lock = threading.Lock()  # 두 작업이 같은 개념 영상을 함께 맡지 않게
         self.waiting: dict[str, tuple] = {}  # 작업 id → 큐에 넣은 값(우선순위를 올려 다시 넣을 때 쓴다)
         self.lock = threading.Lock()
         self.jobs: dict[str, list[dict]] = {}  # 문서 id → 작업(오래된 것부터)
         self.cancels: dict[str, threading.Event] = {}  # 작업 id → 멈춤 신호
         self.seq = 0
-        for _ in range(2):
-            threading.Thread(target=self._loop, daemon=True).start()
+        for q in (self.queue, self.queue, self.render_queue):
+            threading.Thread(target=self._loop, args=(q,), daemon=True).start()
 
     # ---------- 접수 ----------
     def _engine(self, role: str, model: str, effort: str) -> tuple[dict, dict]:
@@ -89,46 +93,69 @@ class StudyJobs:
         ecfg, by = engine or self._engine(role, model, effort)
         label = by["model"] + (" · " + by["effort"] if by["effort"] else "")
         prio = PRIO_AHEAD if ahead and kind == "lesson" else PRIO[kind]
+        line = self.render_queue if kind == "render" else self.queue
+        figs = {key: self._figure(ws, key) for key in keys} if kind == "render" else {}
         out = []
         with self.lock:
             rows = self.jobs.setdefault(ws.id, [])
             for key in keys:
                 # 하는 중인 render 는 옛 원본일 수 있다: 대기 중인 것만 같은 작업으로 친다
                 live = ("queued",) if kind == "render" else ACTIVE
-                same = next((j for j in rows if j["kind"] == kind and j["key"] == key and j["state"] in live), None)
+                concept, diagram = figs.get(key, ("", False))
+                sid = key.partition("/")[2]
+                same = next((j for j in rows if j["kind"] == kind and j["state"] in live
+                             and (j["key"] == key or concept and j.get("concept") == concept and j["key"].partition("/")[2] == sid)), None)
                 if same:
                     if same["state"] == "queued" and prio < same["prio"]:  # 미리 만들던 해설을 지금 열었다
                         same["prio"] = prio
                         self.seq += 1
-                        self.queue.put((prio, self.seq, *self.waiting[same["id"]]))  # 먼저 넣은 것은 나중에 건너뛴다
+                        line.put((prio, self.seq, *self.waiting[same["id"]]))  # 먼저 넣은 것은 나중에 건너뛴다
                     out.append(dict(same))
                     continue
                 self.seq += 1
                 job = {"id": f"j{self.seq}", "kind": kind, "role": role, "key": key, "state": "queued", "error": "", "model": label,
-                       "at": now_iso(), "started": "", "done_at": "", "prio": prio}
+                       "at": now_iso(), "started": "", "done_at": "", "prio": PRIO_DIAGRAM if diagram else prio}
+                if kind == "render":
+                    job["stage"] = ""
+                if concept:
+                    job["concept"] = concept
                 rows.append(job)
                 cancel = self.cancels[job["id"]] = threading.Event()
                 item = self.waiting[job["id"]] = (ws.id, job, ecfg, by, cancel)
-                self.queue.put((prio, self.seq, *item))
+                line.put((job["prio"], self.seq, *item))
                 out.append(dict(job))
             self._trim(rows)
         return out
 
+    def _figure(self, ws, key: str) -> tuple[str, bool]:
+        """render 작업의 (개념 장면이면 개념 id, 다이어그램인가)."""
+        pid, _, sid = key.partition("/")
+        concept = (files.load_lesson(ws, pid) or {}).get("concept") or "" if sid.startswith("concept/") else ""
+        return concept, visuals.kind_of(ws, pid, sid) == "archify"
+
     def render_pending(self, ws, pid: str, model: str = "", effort: str = "",
                        engine: tuple[dict, dict] | None = None) -> list[dict]:
         """문제의 설명·공통 개념 그림 중 만들어야 하는 것마다 render 작업을 쌓는다."""
-        busy = {j["key"].split("/", 1)[1] for j in self.list(ws.id) if j["kind"] == "render" and j["state"] in ACTIVE}
-        claimed = visuals.claim(ws, pid, busy)
-        out: list[dict] = []
-        try:
-            for i in range(0, len(claimed), MAX_KEYS["render"]):
-                keys = [f"{pid}/{sid}" for sid in claimed[i:i + MAX_KEYS["render"]]]
-                out += self.submit(ws, "render", keys, model, effort, engine=engine)
-        except Exception as e:
-            for sid in claimed:
-                visuals.fail(ws, pid, sid, str(e)[:500])
-            raise
-        return out
+        with self.claim_lock:
+            cid = (files.load_lesson(ws, pid) or {}).get("concept")
+            busy = set()
+            for j in self.list(ws.id):
+                if j["kind"] == "render" and j["state"] in ACTIVE:
+                    owner, _, sid = j["key"].partition("/")
+                    # 장면 id 는 문제끼리 겹친다: 개념 장면은 같은 개념, 나머지는 같은 문제의 것만
+                    if (j.get("concept") == cid) if sid.startswith("concept/") else owner == pid:
+                        busy.add(sid)
+            claimed = visuals.claim(ws, pid, busy)
+            out: list[dict] = []
+            try:
+                for i in range(0, len(claimed), MAX_KEYS["render"]):
+                    keys = [f"{pid}/{sid}" for sid in claimed[i:i + MAX_KEYS["render"]]]
+                    out += self.submit(ws, "render", keys, model, effort, engine=engine)
+            except Exception as e:
+                for sid in claimed:
+                    visuals.fail(ws, pid, sid, str(e)[:500])
+                raise
+            return out
 
     def _trim(self, rows: list[dict]) -> None:
         for job in [j for j in rows if j["state"] not in ACTIVE][:max(0, len(rows) - KEEP)]:
@@ -176,12 +203,29 @@ class StudyJobs:
     # ---------- 실행 ----------
     def _finish(self, job: dict, state: str, error: str = "") -> None:
         job["state"], job["error"], job["done_at"] = state, error, now_iso()
+        if "stage" in job:
+            job["stage"] = ""
         self.cancels.pop(job["id"], None)
         self.waiting.pop(job["id"], None)
 
-    def _loop(self) -> None:
+    def _render_ctx(self, ws, job: dict, ecfg: dict, cancel) -> dict:
+        from . import generate
+        pid, sid = job["key"].split("/", 1)
+
+        def ask(prompt, images=()):
+            return engines.run(generate.vision(ecfg) if images else ecfg, prompt, ws.root, list(images), cancel, None)
+
+        def stage(name):
+            with self.lock:
+                job["stage"] = name
+
+        return {"cancel": cancel, "ask": ask, "stage": stage, "see": lambda path: generate.see(ws, ecfg, path),
+                "about": generate.about(ws, pid, sid), "lang": generate.reply_lang(ws)}
+
+    def _loop(self, line: queue.PriorityQueue | None = None) -> None:
+        line = self.queue if line is None else line
         while True:
-            _, _, pid, job, ecfg, by, cancel = self.queue.get()
+            _, _, pid, job, ecfg, by, cancel = line.get()
             with self.lock:
                 if job["state"] != "queued":
                     continue
@@ -201,8 +245,7 @@ class StudyJobs:
                     except Exception:  # noqa: BLE001  해설은 만들어졌다
                         log.exception("동영상·다이어그램 접수 실패 %s", job["key"])
                 else:
-                    ask = lambda prompt: engines.run(ecfg, prompt, ws.root, [], cancel, None)  # noqa: E731
-                    visuals.run(ws, *job["key"].split("/", 1), {"cancel": cancel, "ask": ask})
+                    visuals.run(ws, *job["key"].split("/", 1), self._render_ctx(ws, job, ecfg, cancel))
                 state, error = "done", ""
             except engines.Cancelled:
                 state, error = "cancelled", ""

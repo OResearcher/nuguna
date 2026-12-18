@@ -83,23 +83,21 @@ class KindTest(Base):
 
     def test_guide_follows_settings_and_reaches_prompt(self):
         guide = visuals.guide({"visuals": {"manim": True, "archify": False}}, "한국어")
-        self.assertIn("class Lesson(Scene)", guide)
+        self.assertIn('"brief"', guide)
+        self.assertNotIn("class Lesson", guide)
         self.assertEqual(visuals.guide({"visuals": {"manim": False, "archify": False}}, "한국어"), "")
         problem = files.problem(self.ws, PID)
         self.assertIn(guide, prompts.lesson(problem, [], "", "한국어", guide))
         self.assertNotIn('"manim"', prompts.lesson(problem, [], "", "한국어"))
 
-    def test_render_fixes_once(self):
-        calls = []
-
+    def test_render_fixes_old_code(self):
         def run_scene(code, out_dir, name, cancel=None, timeout=0):
-            calls.append(code)
             if code == CODE:
                 raise RuntimeError("NameError: x")
             return dict(DONE)
 
         asked = []
-        ctx = visuals._ctx(visuals.get("manim"), {"ask": lambda p: asked.append(p) or f"```python\n{CODE2}```"})
+        ctx = {"ask": lambda p: asked.append(p) or f"```python\n{CODE2}```"}
         with patch.object(manim, "run_scene", run_scene):
             out = manim.render(self.ws, fig(), Path(self.tmp.name), ctx)
             self.assertEqual(out["code"].strip(), CODE2.strip())
@@ -191,7 +189,7 @@ class JobsTest(Base):
 
     def test_cancel_queued_marks_error(self):
         visuals.claim(self.ws, PID)
-        with patch.object(self.jobs.queue, "put", lambda item: None):  # 꺼내 가지 않게
+        with patch.object(self.jobs.render_queue, "put", lambda item: None):  # 꺼내 가지 않게
             (job,) = self.jobs.submit(self.ws, "render", [f"{PID}/{self.sid}"])
         self.jobs.cancel(self.ws.id, job["id"])
         self.assertEqual(self.get()["render"]["state"], "error")

@@ -189,7 +189,7 @@ class JobsTest(unittest.TestCase):
 
     def idle_jobs(self):
         """일꾼 없이 만든다. 큐에 쌓은 뒤 직접 꺼내거나 일꾼 하나를 띄운다(순서가 정해진다)."""
-        with patch.object(StudyJobs, "_loop", lambda self: None):
+        with patch.object(StudyJobs, "_loop", lambda self, line=None: None):
             self.jobs = StudyJobs(FakeLib(self.ws))
 
     def test_queue_order_follows_priority_then_arrival(self):

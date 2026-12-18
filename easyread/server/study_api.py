@@ -15,7 +15,9 @@ def get(app, ws, rest: list[str]) -> dict | None:
     if len(rest) == 2 and rest[0] == "lesson":
         lesson = files.load_lesson(ws, rest[1])
         concept = files.concepts(ws).get((lesson or {}).get("concept") or "")
-        return {"lesson": lesson, "concept": concept}
+        # 설정이 꺼져 있어도 사용자가 직접 만들 수는 있다
+        can = bool(concept) and not visuals.has_film(concept) and visuals.get("manim").available()
+        return {"lesson": lesson, "concept": concept, "can": {"film": can}}
     if len(rest) == 2 and rest[0] == "edits":
         return {"edits": edits.history(ws, rest[1])}
     return None
@@ -57,7 +59,17 @@ def post(app, ws, rest: list[str], body: dict) -> dict | None:
         pid = str(body.get("problem") or "")
         if not files.problem(ws, pid):
             raise ValueError(tr("没有这道题：{id}", id=pid[:40]))
-        visuals.reset(ws, pid, str(body.get("scene") or "")[:90])
+        redo = visuals.fresh if body.get("fresh") is True else visuals.reset
+        redo(ws, pid, str(body.get("scene") or "")[:90])
+        return {"jobs": app.study.render_pending(ws, pid, str(body.get("model") or ""), str(body.get("effort") or ""))}
+    if action == "film":  # 그 문제의 개념에 영상 넣기
+        pid = str(body.get("problem") or "")
+        cid = (files.load_lesson(ws, pid) or {}).get("concept") if files.problem(ws, pid) else ""
+        if not cid or cid not in files.concepts(ws):
+            raise ValueError(tr("这道题还没有讲解"))
+        if not visuals.get("manim").available():
+            raise ValueError(tr("这台电脑没有安装视频工具 Manim。请安装：pip install \".[video]\""))
+        visuals.ensure_film(ws, cid, force=True)  # 사용자가 시킨 것
         return {"jobs": app.study.render_pending(ws, pid, str(body.get("model") or ""), str(body.get("effort") or ""))}
     if action == "cancel":
         return {"jobs": app.study.cancel(ws.id, str(body.get("job") or ""))}
