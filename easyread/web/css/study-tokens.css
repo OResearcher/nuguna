@@ -7,6 +7,7 @@
   --st-ink: var(--ng-text); --st-ink2: var(--ng-muted); --st-on-ink: var(--ng-panel); --st-ink-hover: color-mix(in srgb, var(--ng-text) 84%, var(--ng-panel));
   --st-rule: var(--ng-edge); --st-hair: var(--ng-line); --st-soft: color-mix(in srgb, var(--ng-text) 6%, transparent); --st-soft-hover: color-mix(in srgb, var(--ng-text) 12%, transparent);
   --st-dot: var(--ng-edge);
+  --st-inset: color-mix(in srgb, var(--ng-text) 4%, var(--ng-sheet));  /* 종이 위의 안쪽 면. --st-paper 는 종이와 같은 색 */
   --st-a: #9c4600; --st-b: #b8124f; --st-c: #0b6457; --st-t: #0055bd;
   --st-a-line: #d96300; --st-b-line: #e8275f; --st-c-line: #0e9a85; --st-t-line: #0a72f0;
   --st-a-mark: #ffd3a1; --st-b-mark: #ffc2d4; --st-c-mark: #b4ece1; --st-t-mark: #bfdcff;
@@ -19,6 +20,7 @@
 :root[data-theme="dark"] {
   --st-a: #ffb066; --st-b: #ff93b5; --st-c: #6fd6c3; --st-t: #8ac0ff;
   --st-a-line: #ff9a3d; --st-b-line: #ff6f98; --st-c-line: #3fc7ae; --st-t-line: #5ba7ff;
+  --st-inset: color-mix(in srgb, var(--ng-text) 6%, var(--ng-sheet));
   --st-right: #233a57; --st-goal: #8ac0ff; --st-on-goal: #10233c; --st-warn: #ffcf8f; --st-warn-bg: #43321b;
 }
 /* 유리는 내용 위에 떠 있는 조작 도구에만 쓴다 */
@@ -32,5 +34,10 @@
   .st-glass { -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--st-rule); }
 }
 @media (prefers-contrast: more) {
-  :root, :root[data-theme="dark"] { --st-ink2: var(--ng-text); --st-rule: var(--ng-text); --st-hair: var(--ng-edge); }
+  :root, :root[data-theme="dark"] { --st-ink2: var(--ng-text); --st-rule: var(--ng-text); --st-hair: var(--ng-edge); --st-inset: var(--ng-sheet); }
+  .st-strip, .st-term-note, .st-note.is-band { box-shadow: inset 0 0 0 1px var(--st-hair); }
+}
+@media (forced-colors: active) {
+  :root, :root[data-theme="dark"] { --st-inset: Canvas; }
+  .st-strip, .st-term-note, .st-note.is-band { border: 1px solid GrayText; }
 }

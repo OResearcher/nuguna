@@ -121,9 +121,7 @@ body.en-only:not(.web-inline) .ng-mode-caption { display: none; }
 #paper::before {
   content: ""; position: absolute; pointer-events: none; z-index: -1;
   inset: -28px calc(0px - var(--desk-sheet-edge)) -37px;
-  background: var(--ng-panel); border: 1px solid var(--ng-line);
-  border-radius: 5px; box-shadow: var(--ng-shadow);
-}
+}  /* 종이 모양은 nuguna-sheet.css */
 #paper .paper-head {
   position: relative; padding-top: .65em; margin-bottom: 2em;
 }
@@ -252,7 +250,7 @@ body.en-only:not(.web-inline) .ng-mode-caption { display: none; }
   .web-article #bar #webLayoutToggle { grid-area: layout; justify-self: center; }
   #stage { padding-top: calc(var(--bar-h) + 26px); }
   #paper { --desk-sheet-edge: 12px; }
-  #paper::before { inset-block-start: -14px; border-radius: 12px; box-shadow: none; }
+  #paper::before { inset-block-start: -14px; }
   #paper .paper-head { padding-top: 1em; margin-bottom: 1.8em; }
   #paper .paper-head h1 { font-size: 1.58em; }
 }

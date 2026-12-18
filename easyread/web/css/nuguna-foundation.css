@@ -15,6 +15,9 @@
   --ng-rail-text: #25262b;
   --ng-radius: 14px;
   --ng-shadow: 0 1px 3px #2025300d, 0 10px 30px #2025300a;
+  /* 책상 위의 종이（nuguna-sheet.css）. 색·그림자는 위 토큰의 별칭이라 어두움·forced-colors 를 따라간다. 책상 틈 = 막대와 종이 사이 */
+  --ng-sheet: var(--ng-panel); --ng-sheet-line: var(--ng-line); --ng-sheet-radius: 5px; --ng-sheet-shadow: var(--ng-shadow);
+  --ng-desk-gap: clamp(14px, calc(5vw - 28px), 47px);
   --ng-float: 0 1px 4px #20253014, 0 14px 36px #2025301f;
   --ng-focus: #0065d9;
   --ng-glass-tint: #fbfcffbf;
@@ -104,4 +107,7 @@
     --ng-on-accent: HighlightText; --ng-rail: Canvas; --ng-rail-text: CanvasText;
     --ng-shadow: none; --ng-float: none; --ng-focus: Highlight;
   }
+}
+@media screen and (max-width: 760px) {
+  :root { --ng-sheet-radius: 12px; --ng-sheet-shadow: none; --ng-desk-gap: 12px; }
 }

@@ -1,1 +1,8 @@
-/* 책상과 종이: 논문 본문과 문제집 화면이 함께 쓰는 흰 종이. 담당: W3. */
+/* 책상·종이 레이아웃 엔진. 바탕(--ng-canvas)이 책상이고, 읽는 내용은 그 위의 종이에 놓는다. 값은 nuguna-foundation.css 의 --ng-sheet*.
+   종이를 새로 쓰려면 .ng-sheet 를 붙인다. class 를 붙일 수 없는 곳（논문 #paper::before, JS 가 그리는 마크업）만 아래 목록에 더한다.
+   .ng-sheet-down: 화면 높이에 고정된 틀. 종이가 아래로 이어져서 아래 모서리가 각지고 아래 선이 없다. */
+.ng-sheet, #paper::before, #stFind > .sf, #studyStage > .st-fatal {
+  background: var(--ng-sheet); border: 1px solid var(--ng-sheet-line);
+  border-radius: var(--ng-sheet-radius); box-shadow: var(--ng-sheet-shadow);
+}
+.ng-sheet.ng-sheet-down { border-bottom: 0; border-end-start-radius: 0; border-end-end-radius: 0; }
