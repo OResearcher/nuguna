@@ -180,6 +180,23 @@ test("설명이 없으면 만들기 단추 하나, 작업 중이면 취소", asy
   assert.ok(failed.scene().includes("시간 초과") && failed.scene().includes("data-st-make"));
 });
 
+test("개념 영상: 접으면 short 대신 film, 영상은 제목 바로 아래, can.film 이면 만들기 단추", async () => {
+  const { L, S, scene } = boot();
+  const lesson = fixture("lesson.json"), concept = fixture("concept.json");
+  concept.scenes.unshift({ id: "film", title: "영상", body: [] });
+  const shut = L.expand(lesson, concept, true);
+  assert.deepEqual(Array.from(shut.filter((s) => s.fromConcept).map((s) => s.id)), ["concept/film"]);
+
+  const plain = S.lesson;
+  S.lesson = async (id) => Object.assign(await plain(id), { concept, can: { film: true } });
+  S.go({ problem: "p012-01" }); await tick();
+  S.go({ scene: "concept/film" });
+  const html = scene();
+  assert.ok(html.includes("data-st-film"));
+  assert.ok(html.indexOf('class="st-title"') < html.indexOf('class="st-fig"'));
+  assert.ok(html.indexOf('class="st-fig"') < (html.indexOf('class="st-terms"') + 1 || Infinity));
+});
+
 test("마지막 장면에서 검은 단추 글은 다음 문제가 된다", () => {
   const { L, PR } = boot();
   assert.equal(L.mainText(false, true), PR.t("下一步"));

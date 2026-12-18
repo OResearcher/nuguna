@@ -9,22 +9,30 @@ const read = (f) => fs.readFileSync(path.join(root, "easyread/web/js/study", f),
 
 function stub(extra) {
   const on = {};
-  return Object.assign({
-    on, attrs: {}, style: {}, classes: new Set(), innerHTML: "", textContent: "",
-    addEventListener: (n, fn) => { on[n] = fn; }, setAttribute(k, v) { this.attrs[k] = v; },
+  const self = Object.assign({
+    on, attrs: {}, style: {}, classes: new Set(), dataset: {}, innerHTML: "", textContent: "", hidden: false,
+    addEventListener: (n, fn) => { (on[n] = on[n] || []).push(fn); },
+    setAttribute(k, v) { this.attrs[k] = String(v); }, removeAttribute(k) { delete this.attrs[k]; },
+    focus() {},
   }, extra);
+  self.classList = { add: (c) => self.classes.add(c), remove: (c) => self.classes.delete(c) };
+  self.fire = (n, e) => (on[n] || []).forEach((fn) => fn(e || {}));
+  return self;
 }
 function element() {
   const parts = {};
-  const el = stub({ className: "", dataset: {}, querySelectorAll: () => [] });
-  el.classList = { add: (c) => el.classes.add(c) };
-  el.querySelector = (sel) => parts[sel] || (parts[sel] = sel === "video" ? video() : sel === "iframe" ? stub({ contentWindow: frameWindow() }) : stub());
-  return el;
+  const part = (sel) => parts[sel] || (parts[sel] = sel === "video" ? video() : sel === "iframe" ? stub({ contentWindow: frameWindow() }) : stub());
+  const marks = [0, 1, 2].map((i) => part('mark' + i));
+  marks.forEach((m, i) => { m.dataset.v = "chapter"; m.dataset.i = String(i); });
+  const fills = [0, 1, 2].map((i) => part("fill" + i));
+  return stub({ className: "", querySelector: part, querySelectorAll: (sel) => (sel === ".st-film-track i" ? fills : sel === '[data-v="chapter"]' ? marks : []) });
 }
 function video() {
   return stub({
-    paused: true, ended: false, currentTime: 0, duration: 4, playbackRate: 1, plays: 0, src: "",
-    play() { this.paused = false; this.plays++; return Promise.resolve(); }, pause() { this.paused = true; },
+    paused: true, ended: false, currentTime: 0, duration: 30, playbackRate: 1, plays: 0, loads: 0,
+    play() { this.paused = false; this.plays++; this.fire("play"); return Promise.resolve(); },
+    pause() { this.paused = true; this.fire("pause"); },
+    load() { this.loads++; this.currentTime = 0; this.ended = false; },
   });
 }
 function frameWindow() { const got = []; return { got, postMessage: (m) => got.push(m) }; }
@@ -33,21 +41,31 @@ function load({ reduced = false } = {}) {
   const ctx = vm.createContext({});
   const listeners = {}, emitted = [], shown = [];
   ctx.window = ctx;
+  ctx.setTimeout = setTimeout; ctx.clearTimeout = clearTimeout;
   ctx.addEventListener = (n, fn) => { listeners[n] = fn; };
   ctx.matchMedia = () => ({ matches: reduced });
   ctx.document = { createElement: element, documentElement: { dataset: { theme: "dark" } }, querySelectorAll: () => shown };
+  const data = { jobs: [] };
   ctx.PR = {
     esc: (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"),
     t: (s) => s,
     emit: (n, d) => emitted.push([n, d]),
-    study: { media: (f) => "/media/" + f, rich: (s) => s, tex: (s) => s },
+    study: { media: (f) => "/media/" + f, rich: (s) => s, tex: (s) => s, data, jobStatus: () => "1 分" },
   };
   ["figures.js", "fig-video.js", "fig-diagram.js"].forEach((f) => vm.runInContext(read(f), ctx));
-  return { F: ctx.PR.studyFigures, listeners, emitted, shown };
+  return { F: ctx.PR.studyFigures, listeners, emitted, shown, data };
 }
 
-const MANIM = { kind: "manim", code: "x", alt: "설명", render: { state: "done", file: "all.mp4", sections: [{ file: "s1.mp4" }, { file: "s2.mp4" }, { file: "s3.mp4" }] } };
-const loaded = (el) => { const v = el.querySelector("video"); if (v.onloadedmetadata) v.onloadedmetadata(); v.onloadedmetadata = null; return v; };
+const MANIM = { kind: "manim", code: "x", alt: "설명", render: { state: "done", file: "all.mp4", poster: "p.jpg", dur: 30,
+  sections: [{ name: "가", at: 0, dur: 10 }, { name: "나", at: 10, dur: 12 }, { name: "다", at: 22, dur: 8 }],
+  cues: [{ at: 0, text: "첫 자막" }, { at: 10, text: "둘째 자막" }] } };
+const OLD = { kind: "manim", code: "x", render: { state: "done", file: "old.mp4", sections: [{ name: "가", file: "s1.mp4", dur: 4 }, { name: "나", file: "s2.mp4", dur: 6 }, { name: "다", file: "s3.mp4", dur: 2 }] } };
+const press = (el, data) => el.fire("click", { target: { closest: () => ({ dataset: data }) } });
+function key(el, k, target) {
+  const e = { key: k, target, prevented: false, stopped: false, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } };
+  el.querySelector(".st-film").fire("keydown", e);
+  return e;
+}
 
 test("엔진 종류는 done 이 아니면 공통 틀: 상태와 만들기 단추", () => {
   const { F } = load();
@@ -78,38 +96,74 @@ test("새 종류를 표에 더하면 draw·steps·reveal 이 그것을 부른다
   assert.equal(F.reveal(el, 3), 6);
 });
 
-test("동영상: 걸음마다 그 section, 앞으로 가면 재생하고 되돌아오면 끝 프레임", () => {
+test("동영상: 걸음은 하나. 들어올 때는 재생하지 않고, [다음]에 재생, 되돌리면 poster", () => {
   const { F } = load();
   const el = F.draw(MANIM, {});
-  const v = loaded(el);
-  assert.equal(F.steps(el), 3);
-  assert.equal(v.src, "/media/s1.mp4");
-  assert.equal(v.plays, 0);
+  const v = el.querySelector("video");
+  assert.match(el.innerHTML, /poster="\/media\/p\.jpg" src="\/media\/all\.mp4"/);
+  assert.match(el.innerHTML, /3 章|\{n\} 章/);
+  assert.equal(F.steps(el), 1);
   F.reveal(el, 0);
-  F.reveal(el, 1); loaded(el);
+  assert.equal(v.plays, 0);
+  assert.equal(F.reveal(el, 1), 1);
   assert.equal(v.plays, 1);
-  F.reveal(el, 2); loaded(el);
-  assert.equal(v.src, "/media/s2.mp4");
-  assert.equal(v.plays, 2);
-  F.reveal(el, 1); loaded(el);
-  assert.equal(v.src, "/media/s1.mp4");
-  assert.equal(v.currentTime, 4);
-  assert.equal(v.plays, 2);
+  F.reveal(el, 0);
+  assert.equal(v.paused, true);
+  assert.equal(v.loads, 1);
+  const back = F.draw(MANIM, {});
+  F.reveal(back, 1e9); F.reveal(back, 1);
+  assert.equal(back.querySelector("video").plays, 0);
 });
 
-test("동영상: 뒤에서 들어오면 마지막 section 의 끝, 움직임 줄이기면 자동 재생 없음, section 이 없으면 전체 파일", () => {
-  const { F } = load({ reduced: true });
-  const back = F.draw(MANIM, {});
-  F.reveal(back, 1e9);
-  const v = loaded(back);
-  assert.equal(v.src, "/media/s3.mp4");
-  assert.equal(v.currentTime, 4);
+test("동영상: 직접 재생하면 걸음이 없어져 [다음]이 넘어가고, 장·자막·스페이스·←/→", () => {
+  const { F, emitted } = load();
   const el = F.draw(MANIM, {});
-  F.reveal(el, 1); loaded(el);
-  assert.equal(el.querySelector("video").plays, 0);
-  const whole = F.draw({ kind: "manim", render: { state: "done", file: "all.mp4" } }, {});
-  assert.equal(F.steps(whole), 1);
-  assert.equal(whole.querySelector("video").src, "/media/all.mp4");
+  F.reveal(el, 0);
+  const v = el.querySelector("video"), cue = el.querySelector(".st-film-cue p"), range = el.querySelector("input");
+  assert.equal(cue.textContent, "");
+  press(el, { v: "chapter", i: "1" });
+  assert.equal(v.currentTime, 10);
+  assert.equal(v.plays, 1);
+  assert.equal(cue.textContent, "둘째 자막");
+  assert.equal(el.querySelector("mark1").attrs["aria-current"], "true");
+  assert.equal(el.querySelector("fill0").style.width, "100%");
+  assert.equal(emitted[0][0], "study-fig");
+  assert.equal(emitted[0][1].steps, 0);
+  assert.equal(F.steps(el), 0);
+  F.reveal(el, 0);
+  assert.equal(v.paused, false);
+  assert.equal(key(el, " ", v).stopped, true);
+  assert.equal(v.paused, true);
+  const right = key(el, "ArrowRight", range);
+  assert.equal(right.stopped && right.prevented, true);
+  assert.equal(v.currentTime, 15);
+  assert.equal(key(el, "ArrowRight", v).stopped, false);
+});
+
+test("예전 동영상: at 은 dur 를 더해 구하고 자막 줄이 없다", () => {
+  const { F } = load();
+  const el = F.draw(OLD, {});
+  assert.match(el.innerHTML, /src="\/media\/old\.mp4"/);
+  assert.doesNotMatch(el.innerHTML, /st-film-cue|poster=/);
+  const v = el.querySelector("video");
+  press(el, { v: "chapter", i: "1" });
+  assert.equal(v.currentTime, 4);
+});
+
+test("새로 만들기: 문제가 있을 때만, 확인 단추는 fresh 로 render", () => {
+  const { F } = load();
+  assert.doesNotMatch(F.draw(MANIM, {}).innerHTML, /data-fresh/);
+  assert.match(F.draw(MANIM, { problem: "p1", scene: "concept/film" }).innerHTML, /data-st-render data-fresh data-problem="p1" data-scene="concept\/film"/);
+});
+
+test("만드는 중: 네 단계, 개념 영상은 다른 문제의 작업도 같은 것", () => {
+  const { F, data } = load();
+  data.jobs = [{ id: "j7", kind: "render", state: "running", stage: "code", key: "p9/concept/film", concept: "c1" }];
+  const html = F.draw({ kind: "manim", render: { state: "running" } }, { problem: "p1", scene: "concept/film", concept: "c1" }).innerHTML;
+  assert.match(html, /class="done"><span aria-hidden="true">✓ <\/span>写脚本/);
+  assert.match(html, /aria-current="step">画场景/);
+  assert.match(html, /data-clock="j7" data-bare/);
+  assert.doesNotMatch(F.draw({ kind: "manim", render: { state: "queued" } }, { problem: "p1", scene: "s1" }).innerHTML, /data-clock|aria-current/);
 });
 
 test("다이어그램: 그 iframe 에서 온 메시지만 받고, 걸음과 밝기를 보낸다", () => {

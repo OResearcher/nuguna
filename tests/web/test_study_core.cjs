@@ -34,6 +34,7 @@ test("작업 목록의 서명은 id와 상태만 본다", () => {
   assert.equal(S.jobsSig(a), S.jobsSig([{ id: "j1", state: "queued", at: "2" }, a[1]]));
   assert.notEqual(S.jobsSig(a), S.jobsSig([{ id: "j1", state: "running" }, a[1]]));
   assert.equal(S.jobsSig(undefined), "");
+  assert.notEqual(S.jobsSig([{ id: "j1", state: "running", stage: "plan" }]), S.jobsSig([{ id: "j1", state: "running", stage: "code" }]));
 });
 
 test("걸린 시간: 초·분·시간, 어림하면 분（90초 아래는 10초 단위）", () => {

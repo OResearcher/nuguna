@@ -10,7 +10,7 @@
   const svg = (p) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + p + "</svg>";
   const $ = (sel) => document.querySelector("#stLesson " + sel);
   let cur = blank(""), seq = 0, lastMode = "";
-  function blank(id) { return { id, state: "idle", lesson: null, concept: null, scenes: [], idx: 0, rev: 0, max: 0, back: false, shown: "", figEl: null, menu: false }; }
+  function blank(id) { return { id, state: "idle", lesson: null, concept: null, scenes: [], idx: 0, can: {}, rev: 0, max: 0, back: false, shown: "", figEl: null, menu: false }; }
 
   /* ---------- 장면 목록 ---------- */
   function expand(lesson, concept, folded) {
@@ -18,7 +18,9 @@
     ((lesson && lesson.scenes) || []).forEach((sc) => {
       if (sc.use !== "concept") return out.push(sc);
       if (!concept) return;
-      const list = folded && concept.short ? [concept.short] : concept.scenes || [];
+      /* 접으면 개념 영상이 있을 때는 영상, 없으면 short */
+      const film = (concept.scenes || []).find((c) => c.id === "film");
+      const list = folded && (film || concept.short) ? [film || concept.short] : concept.scenes || [];
       list.forEach((c) => out.push(Object.assign({}, c, { id: "concept/" + c.id, at: sc.at, fromConcept: true })));
     });
     return out;
@@ -82,13 +84,16 @@
     const chips = terms.map((x, i) => '<button type="button" class="st-chip' + (x.key ? " st-c" + x.key : "") + '" data-st-term="' + i + '" aria-expanded="false">' +
       (x.sym && x.sym.length <= 4 && !/[\uac00-\ud7a3]/.test(x.sym) ? "<i>" + S().tex(x.sym, false) + "</i>" : "") + "<b>" + esc(x.name) + "</b></button>").join("");
     const concept = sc.fromConcept && cur.concept
-      ? '<p class="st-eyebrow"><span>' + esc(t("公共概念")) + " · " + esc(cur.concept.name) + "</span>" + (conceptCount() > 1 ? "<span>" + esc(t("用到这个概念的题 {n} 道", { n: conceptCount() })) + "</span>" : "") + "</p>" : "";
+      ? '<p class="st-eyebrow"><span>' + esc(t("公共概念")) + " · " + esc(cur.concept.name) + "</span>" + (conceptCount() > 1 ? "<span>" + esc(t("用到这个概念的题 {n} 道", { n: conceptCount() })) + "</span>" : "") +
+        (cur.can.film ? '<button type="button" class="st-quiet" data-st-film>' + esc(t("制作概念视频")) + "</button>" : "") + "</p>" : "";
     /* lines 그림이 이미 식 목록이라 식 띠를 또 그리지 않는다 */
     const eq = sc.eq && !(sc.fig && sc.fig.kind === "lines") ? '<div class="st-strip"><div class="st-eq" data-st-text>' + S().tex(sc.eq, true) + "</div></div>" : "";
     /* [data-st-text]: 고르고 칠할 수 있는 글（study/surface.js） */
+    const words = chips ? '<div class="st-terms">' + chips + '</div><p class="st-term-note" hidden></p>' : "";
+    /* 개념 영상 장면은 제목 → 영상 → 글: 낱말 칩은 영상 아래로 */
+    const film = sc.id === "concept/film", fig = '<div class="st-fig"></div>';
     return bandHtml(sc) + concept + '<h1 class="st-title" data-st-text aria-live="polite">' + esc(sc.title) + "</h1>" +
-      (chips ? '<div class="st-terms">' + chips + '</div><p class="st-term-note" hidden></p>' : "") +
-      '<div class="st-fig"></div>' + eq + '<div class="st-body" data-st-text>' + S().paras(sc.body) + "</div>";
+      (film ? fig + words : words + fig) + eq + '<div class="st-body" data-st-text>' + S().paras(sc.body) + "</div>";
   }
   const anchorOf = (sc) => PR.studyAnchor.encode(sc.fromConcept && cur.concept
     ? { concept: cur.concept.id, scene: sc.id.replace(/^concept\//, "") } : { problem: cur.id, scene: sc.id });
@@ -108,7 +113,7 @@
   }
   function paintFig() {
     const sc = cur.scenes[cur.idx], box = $(".st-fig");
-    const el = sc.fig && F().draw(sc.fig, { steps: cur.lesson.steps, goal: goalText(cur.lesson.goal), problem: cur.id, scene: sc.id });
+    const el = sc.fig && F().draw(sc.fig, { steps: cur.lesson.steps, goal: goalText(cur.lesson.goal), problem: cur.id, scene: sc.id, concept: sc.fromConcept && cur.concept ? cur.concept.id : "" });
     box.innerHTML = "";
     cur.max = 0; cur.figEl = el || null;
     if (el) { box.appendChild(el); cur.max = F().steps(el); F().reveal(el, cur.rev); }
@@ -168,7 +173,7 @@
     try { d = await S().lesson(id, again); } catch (e) { if (token === seq) paintEmpty(e.message); return; }
     if (token !== seq) return;
     if (!d || !d.lesson) return paintEmpty();
-    cur.lesson = d.lesson; cur.concept = d.concept || null;
+    cur.lesson = d.lesson; cur.concept = d.concept || null; cur.can = d.can || {};
     cur.scenes = expand(cur.lesson, cur.concept, folded(cur.concept)); cur.state = "ready";
     if (!cur.scenes.length) return paintEmpty();
     renderScene();
@@ -218,8 +223,23 @@
       const x = termsOf(cur.scenes[cur.idx])[+d.stTerm], note = $(".st-term-note"), open = b.getAttribute("aria-expanded") !== "true";
       document.querySelectorAll("#stLesson .st-chip").forEach((c) => c.setAttribute("aria-expanded", "false"));
       b.setAttribute("aria-expanded", String(open)); note.hidden = !open; note.innerHTML = open ? "<b>" + esc(x.name) + "</b> " + S().rich(x.note || "") : "";
-    } else if ("stMake" in d) { S().run("lesson", { problems: [cur.id] }).then(() => paintEmpty()).catch((err) => paintEmpty(err.message)); }
+    } else if ("stFilm" in d) { makeFilm(b); }
+    else if ("stMake" in d) { S().run("lesson", { problems: [cur.id] }).then(() => paintEmpty()).catch((err) => paintEmpty(err.message)); }
     else if (d.stCancel) S().cancel(d.stCancel).then(paintEmpty);
+  }
+  async function makeFilm(b) {
+    const problem = cur.id;
+    b.disabled = true;
+    try {
+      await S().api("film", { problem });
+      await S().load();  // 새 작업을 받고 지켜본다
+      await S().relesson(problem, true);
+    } catch (err) {
+      b.disabled = false;
+      const p = document.createElement("p");
+      p.className = "st-err"; p.setAttribute("role", "alert"); p.textContent = err.message;
+      b.parentNode.appendChild(p);
+    }
   }
   function onKey(e) {
     if (S().now.mode !== "learn" || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || "")) return;
@@ -268,12 +288,12 @@
   function onLesson(d) {
     if (cur.state !== "ready" || d.problem !== cur.id) return;
     const text = (s) => JSON.stringify(Object.assign({}, s, { fig: null })), fig = (s) => JSON.stringify((s && s.fig) || null);
-    const old = cur.scenes[cur.idx];
-    cur.lesson = d.lesson; cur.concept = d.concept;
+    const old = cur.scenes[cur.idx], film = !!cur.can.film;
+    cur.lesson = d.lesson; cur.concept = d.concept; cur.can = d.can || {};
     cur.scenes = expand(cur.lesson, cur.concept, folded(cur.concept));
     if (!cur.scenes.length) return paintEmpty();
     const now = cur.scenes.find((s) => s.id === old.id);
-    if (!now || text(now) !== text(old)) cur.shown = "";
+    if (!now || text(now) !== text(old) || film !== !!cur.can.film) cur.shown = "";
     if (S().now.mode !== "learn") { if (fig(now) !== fig(old)) cur.shown = ""; return; }
     if (cur.shown && fig(now) !== fig(old)) { cur.idx = cur.scenes.indexOf(now); paintFig(); cur.rev = Math.min(cur.rev, cur.max); }
     renderScene();
