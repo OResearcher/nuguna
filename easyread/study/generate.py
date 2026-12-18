@@ -8,7 +8,7 @@ from pathlib import Path
 from ..app.i18n import tr
 from ..engines import engines
 from ..translate import langs
-from . import files, normalize, pictures, prompts
+from . import files, normalize, pictures, prompts, visuals
 
 def _now() -> str:
     return datetime.now().astimezone().isoformat(timespec="milliseconds")
@@ -61,7 +61,9 @@ def make_lesson(ws, pid: str, ecfg: dict, by: dict, cancel, meter=None) -> None:
     look, images = _look(ws, ecfg, path, problem["page"])
     known = files.concepts(ws)
     brief = [{"id": c["id"], "name": c.get("name", ""), "one": c.get("one", ""), "terms": c.get("terms", [])} for c in known.values()]
-    raw = _ask(ws, ecfg, prompts.lesson(problem, brief, look, _lang(ws)), images, cancel, meter)
+    lang = _lang(ws)
+    guide = visuals.guide((files.load_state(ws) or {}).get("settings"), lang)
+    raw = _ask(ws, ecfg, prompts.lesson(problem, brief, look, lang, guide), images, cancel, meter)
     body, new = normalize.lesson(raw, problem, crop, known)
     at = _now()
     lesson = {"schema": 1, "id": pid, "at": at, "by": by, **body}

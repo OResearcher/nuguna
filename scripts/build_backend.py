@@ -13,7 +13,10 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "build" / "backend"
 WORK = ROOT / "build" / "pyinstaller"
 REQUIRED = ("easyread", "pypdfium2", "pypdfium2_raw", "pdfplumber", "PIL", "pypdf", "truststore", "certifi", "bs4",
-            "ziamath", "ziafont", "latex2mathml")
+            "ziamath", "ziafont", "latex2mathml",
+            # 문제집 동영상（visuals/manim_run.py）: AI 코드가 실행 때 불러서 PyInstaller 가 놓치는 것까지
+            "manim", "manimpango", "cairo", "av", "pathops", "moderngl", "moderngl_window", "glcontext",
+            "mapbox_earcut", "isosurfaces", "svgelements", "scipy", "rich")
 
 
 def python_with_pyinstaller() -> list[str]:

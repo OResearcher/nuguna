@@ -120,8 +120,8 @@ LESSON_FORMAT = """\
 }"""
 
 
-def lesson(problem: dict, concepts: list[dict], see: str, lang: str) -> str:
-    """문제 하나의 설명. concepts는 이미 만든 공통 개념 [{id, name, one, terms}]."""
+def lesson(problem: dict, concepts: list[dict], see: str, lang: str, visuals: str = "") -> str:
+    """문제 하나의 설명. concepts는 이미 만든 공통 개념 [{id, name, one, terms}], visuals는 켜진 시각화 종류의 안내."""
     known = {k: problem.get(k) for k in ("no", "text", "choices", "answer", "kind", "topic", "source")}
     answer = problem.get("answer") or {}
     goal = ("책의 답을 알고 있습니다. 그래도 먼저 스스로 풀어서 mine에 적고, 책의 답과 같은지 same에 적습니다. 다르면 책의 답에 억지로 맞추지 말고 note에 알립니다. 설명은 맞다고 판단한 답으로 씁니다."
@@ -143,7 +143,7 @@ def lesson(problem: dict, concepts: list[dict], see: str, lang: str) -> str:
 
 {MARKUP}
 
-{FIGURES}
+{FIGURES}{chr(10) * 2 + visuals if visuals else ""}
 
 # 만들 것
 1. 답 확인. {goal}

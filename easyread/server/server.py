@@ -25,6 +25,7 @@ from ..app.log import log, tail
 from ..bulk import api as bulk_api
 from ..bulk.folder_watch import FolderWatch
 from .jobs import Jobs
+from ..study import files as study_files
 from ..study.jobs import StudyJobs
 from ..library.library import Library, sha256_bytes
 from ..app.i18n import tr
@@ -83,6 +84,46 @@ class Handler(BaseHTTPRequestHandler):
         if ctype.startswith("text/") or ctype.endswith("javascript"):
             ctype += "; charset=utf-8"
         self._send(200, path.read_bytes(), ctype, cache)
+
+    def _study_media(self, ws, name: str):
+        """만든 동영상·다이어그램（study/media）. 동영상은 Range 로 잘라 주고, AI 가 만든 html 은 sandbox 로 가둔다."""
+        folder = study_files.media_dir(ws).resolve()
+        path = (folder / name).resolve() if re.fullmatch(r"[A-Za-z0-9._-]+", name) else None
+        if not path or path.parent != folder or not path.is_file():
+            return self._json(404, {"error": "not found"})
+        size = path.stat().st_size
+        start, end, code = 0, size - 1, 200
+        m = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range") or "")
+        if m and any(m.groups()):
+            a, b = m.groups()
+            start = int(a) if a else max(0, size - int(b))
+            end = min(int(b), size - 1) if a and b else size - 1
+            code = 206
+        if code == 206 and start > end:
+            self.send_response(416)
+            self.send_header("Content-Range", f"bytes */{size}")
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
+        ctype = mimetypes.guess_type(name)[0] or "application/octet-stream"
+        self.send_response(code)
+        self.send_header("Content-Type", ctype + ("; charset=utf-8" if ctype.startswith("text/") else ""))
+        self.send_header("Content-Length", str(end - start + 1))
+        self.send_header("Accept-Ranges", "bytes")
+        if code == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        if name.lower().endswith((".html", ".htm", ".svg")):
+            self.send_header("Content-Security-Policy", "sandbox allow-scripts")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-cache")  # 같은 이름으로 다시 만들 수 있다
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        with path.open("rb") as f:
+            f.seek(start)
+            left = end - start + 1
+            while left > 0 and (chunk := f.read(min(left, 1 << 16))):
+                self.wfile.write(chunk)
+                left -= len(chunk)
 
     def _redirect(self, location: str):
         self.send_response(302)
@@ -234,6 +275,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._file(app.babeldoc.file(ws, parts[5], parts[6]), ctype="application/pdf")
             if action == "citations":
                 return self._json(200, citations.graph_for(lib, ws.id))
+            if action == "study" and len(parts) == 7 and parts[5] == "media":
+                return self._study_media(ws, parts[6])
             if action == "study":
                 res = study_api.get(app, ws, parts[5:])
                 if res is not None:

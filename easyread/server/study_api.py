@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from ..app.i18n import tr
-from ..study import files, whys
+from ..study import files, visuals, whys
 from ..study.jobs import MAX_KEYS
 
 
@@ -46,6 +46,12 @@ def post(app, ws, rest: list[str], body: dict) -> dict | None:
         ids = _list(body, "problems", "lesson")
         return _submit(app, ws, "lesson", [i for i in ids if again or files.load_lesson(ws, i) is None], body,
                        ahead=body.get("ahead") is True)
+    if action == "render":  # 다시 만들기: scene 이 없으면 문제의 모든 그림
+        pid = str(body.get("problem") or "")
+        if not files.problem(ws, pid):
+            raise ValueError(tr("没有这道题：{id}", id=pid[:40]))
+        visuals.reset(ws, pid, str(body.get("scene") or "")[:90])
+        return {"jobs": app.study.render_pending(ws, pid, str(body.get("model") or ""), str(body.get("effort") or ""))}
     if action == "cancel":
         return {"jobs": app.study.cancel(ws.id, str(body.get("job") or ""))}
     if action == "clear":  # 끝난 작업 지우기（job을 주면 그 하나만）

@@ -1,4 +1,4 @@
-"""문제집 모드의 작업 줄: 문제 찾기(scan)·해설 만들기(lesson). 문서마다 최근 30개를 메모리에만 둔다.
+"""문제집 모드의 작업 줄: 문제 찾기(scan)·해설 만들기(lesson)·그림 만들기(render, visuals 엔진). 문서마다 최근 30개를 메모리에만 둔다.
 기존 server/jobs.py의 작은 작업 줄(_small_loop, cancels)과 같은 방식이고, 모델을 부르는 일은 generate.py가 한다."""
 from __future__ import annotations
 
@@ -11,14 +11,14 @@ from ..app.log import log
 from ..chat import chat_models, chat_options
 from ..engines import engines
 from ..library.store import now_iso
-from . import files
+from . import files, visuals
 
-KINDS = ("scan", "lesson")
-MAX_KEYS = {"scan": 5, "lesson": 5}
+KINDS = ("scan", "lesson", "render")
+MAX_KEYS = {"scan": 5, "lesson": 5, "render": 50}
 KEEP = 30
-ROLE = {"scan": "scan", "lesson": "lesson"}  # 작업 종류 → 문제집 AI 역할
+ROLE = {"scan": "scan", "lesson": "lesson", "render": "lesson"}  # render 의 모델은 원본을 고칠 때만 쓴다  # 작업 종류 → 문제집 AI 역할
 # 작을수록 먼저 꺼낸다. 미리 만드는 해설(ahead)은 지금 보는 것들 뒤에 선다
-PRIO = {"lesson": 1, "scan": 2}
+PRIO = {"lesson": 1, "scan": 2, "render": 2}
 PRIO_AHEAD = 3
 ACTIVE = ("queued", "running")
 
@@ -68,10 +68,15 @@ class StudyJobs:
             pages = len(((ws.load("paper") or {}).get("meta") or {}).get("pages") or [])
             if not key.isdigit() or not 1 <= int(key) <= pages:
                 raise ValueError(tr("页码不对：{page}", page=key[:20]))
+        elif kind == "render":  # "<문제 id>/<장면 id>"
+            pid, _, sid = key.partition("/")
+            if not files.problem(ws, pid) or sid not in visuals.scene_ids(ws, pid):
+                raise ValueError(tr("没有这道题：{id}", id=key[:40]))
         elif not files.problem(ws, key):
             raise ValueError(tr("没有这道题：{id}", id=key[:40]))
 
-    def submit(self, ws, kind: str, keys: list, model: str = "", effort: str = "", ahead: bool = False) -> list[dict]:
+    def submit(self, ws, kind: str, keys: list, model: str = "", effort: str = "", ahead: bool = False,
+               engine: tuple[dict, dict] | None = None) -> list[dict]:
         if kind not in KINDS:
             raise ValueError(tr("不认识的任务：{kind}", kind=str(kind)[:20]))
         if not isinstance(keys, list) or not keys or len(keys) > MAX_KEYS[kind]:
@@ -81,14 +86,16 @@ class StudyJobs:
         for key in keys:
             self._check(ws, kind, key)
         role = ROLE[kind]
-        ecfg, by = self._engine(role, model, effort)
+        ecfg, by = engine or self._engine(role, model, effort)
         label = by["model"] + (" · " + by["effort"] if by["effort"] else "")
         prio = PRIO_AHEAD if ahead and kind == "lesson" else PRIO[kind]
         out = []
         with self.lock:
             rows = self.jobs.setdefault(ws.id, [])
             for key in keys:
-                same = next((j for j in rows if j["kind"] == kind and j["key"] == key and j["state"] in ACTIVE), None)
+                # 하는 중인 render 는 옛 원본일 수 있다: 대기 중인 것만 같은 작업으로 친다
+                live = ("queued",) if kind == "render" else ACTIVE
+                same = next((j for j in rows if j["kind"] == kind and j["key"] == key and j["state"] in live), None)
                 if same:
                     if same["state"] == "queued" and prio < same["prio"]:  # 미리 만들던 해설을 지금 열었다
                         same["prio"] = prio
@@ -107,6 +114,22 @@ class StudyJobs:
             self._trim(rows)
         return out
 
+    def render_pending(self, ws, pid: str, model: str = "", effort: str = "",
+                       engine: tuple[dict, dict] | None = None) -> list[dict]:
+        """문제의 설명·공통 개념 그림 중 만들어야 하는 것마다 render 작업을 쌓는다."""
+        busy = {j["key"].split("/", 1)[1] for j in self.list(ws.id) if j["kind"] == "render" and j["state"] in ACTIVE}
+        claimed = visuals.claim(ws, pid, busy)
+        out: list[dict] = []
+        try:
+            for i in range(0, len(claimed), MAX_KEYS["render"]):
+                keys = [f"{pid}/{sid}" for sid in claimed[i:i + MAX_KEYS["render"]]]
+                out += self.submit(ws, "render", keys, model, effort, engine=engine)
+        except Exception as e:
+            for sid in claimed:
+                visuals.fail(ws, pid, sid, str(e)[:500])
+            raise
+        return out
+
     def _trim(self, rows: list[dict]) -> None:
         for job in [j for j in rows if j["state"] not in ACTIVE][:max(0, len(rows) - KEEP)]:
             rows.remove(job)
@@ -117,6 +140,7 @@ class StudyJobs:
             return [dict(j) for j in self.jobs.get(pid, [])]
 
     def cancel(self, pid: str, job_id: str) -> list[dict]:
+        dropped = ""
         with self.lock:
             job = next((j for j in self.jobs.get(pid, []) if j["id"] == job_id), None)
             if not job or job["state"] not in ACTIVE:
@@ -126,7 +150,13 @@ class StudyJobs:
                 ev.set()
             if job["state"] == "queued":  # 대기 중이면 바로 멈춘 것으로 친다. 큐에서 꺼낼 때 건너뛴다
                 self._finish(job, "cancelled")
-            return [dict(j) for j in self.jobs.get(pid, [])]
+                if job["kind"] == "render":
+                    dropped = job["key"]
+            rows = [dict(j) for j in self.jobs.get(pid, [])]
+        ws = self.lib.ws(pid) if dropped else None
+        if ws:  # 안 돌 작업이라 그림이 queued 로 남지 않게
+            visuals.fail(ws, *dropped.split("/", 1), tr("已取消"))
+        return rows
 
     def clear(self, pid: str, job_id: str = "") -> list[dict]:
         """끝난 작업을 목록에서 뺀다. job_id를 주면 그 하나（하는 중이 아니면）, 안 주면 완료·취소된 것 모두.
@@ -163,8 +193,16 @@ class StudyJobs:
                 from . import generate  # 실행할 때 불러 온다(모델 쪽 코드는 W2)
                 if job["kind"] == "scan":
                     generate.scan_page(ws, int(job["key"]), ecfg, by, cancel)
-                else:
+                elif job["kind"] == "lesson":
                     generate.make_lesson(ws, job["key"], ecfg, by, cancel)
+                    # 끝났다고 알리기 전에 쌓는다: 화면이 작업이 없다고 보고 그만 묻지 않게
+                    try:
+                        self.render_pending(ws, job["key"], engine=(ecfg, by))
+                    except Exception:  # noqa: BLE001  해설은 만들어졌다
+                        log.exception("동영상·다이어그램 접수 실패 %s", job["key"])
+                else:
+                    ask = lambda prompt: engines.run(ecfg, prompt, ws.root, [], cancel, None)  # noqa: E731
+                    visuals.run(ws, *job["key"].split("/", 1), {"cancel": cancel, "ask": ask})
                 state, error = "done", ""
             except engines.Cancelled:
                 state, error = "cancelled", ""
