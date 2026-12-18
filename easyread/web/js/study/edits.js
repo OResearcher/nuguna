@@ -29,6 +29,8 @@
   }
   const figName = (fig) => (!fig ? "" : fig.kind === "manim" ? t("视频") : fig.kind === "archify" ? t("图解") : t("图"));
   const drawn = (spec) => spec.ops.some((o) => ["manim", "archify"].includes((o.op === "add" ? o.scene : o).fig?.kind));
+  const making = (pid) => ((PR.study && PR.study.data && PR.study.data.jobs) || [])
+    .some((j) => j.kind === "render" && String(j.key).startsWith(pid + "/") && (j.state === "queued" || j.state === "running"));
 
   function lineOf(op, before) {
     const old = before.get(op.scene);
@@ -78,7 +80,7 @@
       (detail ? '<details data-key="' + esc(ctx.key) + '"' + (u.open ? " open" : "") + "><summary>" + esc(t("查看改动的文字")) + "</summary>" + detail + "</details>" : "") +
       (missing ? note(t("找不到这道题"), "err") : "") +
       (p && !done && S.now.problem !== spec.problem ? note(t("这是第 {page} 页 {no} 题的建议，应用时会跳到那道题", { page: p.page, no: p.no })) : "") +
-      (done && drawn(spec) ? note(t("图还在生成中")) : "") +
+      (done && drawn(spec) && making(spec.problem) ? note(t("图还在生成中")) : "") +
       (u.error ? note(u.error, "err") : "") +
       '<div class="ch-edit-acts">' + (done ? '<span class="ch-edit-done">' + PR.icon("check", "sm") + esc(t("已应用")) + "</span>" + btn("undo", u.busy ? t("撤销中…") : t("撤销这次修改"), "")
         : (u.undone ? '<span class="ch-edit-done">' + esc(t("已撤销")) + "</span>" : "") + btn("apply", u.busy ? t("应用中…") : t("应用"), "accent")) + "</div>");
@@ -160,5 +162,6 @@
   let problem = "";
   PR.on("study-now", (now) => { if (now.problem !== problem) { problem = now.problem; PR.chatBlocks.repaint(); } });
 
+  PR.on("study-jobs", () => PR.chatBlocks.repaint());  // 그림이 다 만들어지면 '만드는 중'을 걷는다
   PR.chatBlocks.add("nuguna-edit", { render, bind });
 })(window.PR);

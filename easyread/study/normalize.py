@@ -63,6 +63,14 @@ def _s(v, limit: int | None = None) -> str:
     return s[:limit] if limit else s
 
 
+_BOLD = re.compile(r"\*\*(.+?)\*\*")
+
+
+def _prose(v) -> str:
+    """장면의 제목·글. 설명 화면은 마크다운을 그리지 않으므로 AI 가 습관처럼 쓴 **굵게** 는 글자만 남긴다."""
+    return _BOLD.sub(r"\1", _s(v))
+
+
 def _int(v, default: int = 0) -> int:
     if isinstance(v, bool):
         return default
@@ -218,13 +226,13 @@ def _scene(raw, ids: set[str], keys: set[str], steps: int | None) -> dict | None
             return None
         ids.add("concept")
         return {"id": "concept", "at": at, "use": "concept"}
-    body = [_s(b) for b in (raw.get("body") if isinstance(raw.get("body"), list) else [raw.get("body")]) if _s(b)][:2]
+    body = [_prose(b) for b in (raw.get("body") if isinstance(raw.get("body"), list) else [raw.get("body")]) if _s(b)][:2]
     fig = figure(raw.get("fig"))
     if steps is None and fig and fig["kind"] == "road":
         fig = None
     if not (_s(raw.get("title")) or body or fig):
         return None
-    out = {"id": sid, "title": _s(raw.get("title")), "body": body, "eq": _s(raw.get("eq")), "fig": fig,
+    out = {"id": sid, "title": _prose(raw.get("title")), "body": body, "eq": _s(raw.get("eq")), "fig": fig,
            "spots": [k for k in (raw.get("spots") if isinstance(raw.get("spots"), list) else []) if isinstance(k, str) and k in keys]}
     if steps is not None:
         at = _at(raw.get("at"), steps)
