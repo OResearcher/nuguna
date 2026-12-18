@@ -15,8 +15,8 @@ from easyread.app import config
 from easyread.library.store import Workspace
 from easyread.server import server
 from easyread.study import files, generate, prompts, visuals
-from easyread.study.jobs import StudyJobs
-from easyread.study.visuals import manim
+from easyread.study.jobs import StudyJobs, film_engine
+from easyread.study.visuals import manim, manim_run
 from tests.study import sample
 from tests.study.test_study_jobs import MODEL, FakeLib, wait_for
 
@@ -91,16 +91,16 @@ class KindTest(Base):
         self.assertNotIn('"manim"', prompts.lesson(problem, [], "", "한국어"))
 
     def test_render_fixes_old_code(self):
-        def run_scene(code, out_dir, name, cancel=None, timeout=0):
-            if code == CODE:
+        def run_scene(code, out_dir, name, cancel=None, timeout=0, mode=()):
+            if manim_run.split_note(code)[0].strip() == CODE.strip():
                 raise RuntimeError("NameError: x")
-            return dict(DONE)
+            return {"dur": 1.0, "sections": [], "nudges": {}, "issues": []} if mode else dict(DONE)
 
         asked = []
         ctx = {"ask": lambda p: asked.append(p) or f"```python\n{CODE2}```"}
         with patch.object(manim, "run_scene", run_scene):
             out = manim.render(self.ws, fig(), Path(self.tmp.name), ctx)
-            self.assertEqual(out["code"].strip(), CODE2.strip())
+            self.assertEqual(manim_run.split_note(out["code"])[0].strip(), CODE2.strip())
             self.assertIn("NameError: x", asked[0])
             with self.assertRaisesRegex(RuntimeError, "NameError"):
                 manim.render(self.ws, fig(), Path(self.tmp.name), {})
@@ -186,6 +186,12 @@ class JobsTest(Base):
         files.update_lesson(self.ws, PID, stale)
         (again,) = self.jobs.render_pending(self.ws, PID)
         wait_for(self.jobs, self.ws.id, again["id"])
+
+    def test_film_effort_only_when_not_chosen(self):
+        self.assertEqual(film_engine({"engine": "claude", "claude": {"model": "x"}})["claude"]["reasoning_effort"], "medium")
+        for kept in ({"engine": "claude", "claude": {"model": "x", "reasoning_effort": "high"}},
+                     {"engine": "claude", "claude": {"model": "haiku"}}, {"engine": "claude"}):
+            self.assertIs(film_engine(kept), kept)
 
     def test_cancel_queued_marks_error(self):
         visuals.claim(self.ws, PID)

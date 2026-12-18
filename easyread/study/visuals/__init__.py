@@ -18,8 +18,12 @@
   media 파일은 files.media_dir(ws) 에 두고 GET /api/p/<id>/study/media/<이름> 으로 내보낸다.
 
 개념 영상: 공통 개념의 scenes 맨 앞에 id "film" 장면으로 둔다（장면 id "concept/film"）. 개념을 쓰는 모든 문제가 같이 본다.
-실행기（manim_run）의 결과 = {"file", "dur", "sections", "cues", "poster", "sheet": "<살펴볼 그림 파일 이름>", "warns": [{"beat": n, "what": "…"}]}.
-sheet·warns 는 저장하지 않고 살펴보기에만 쓴다.
+영상 만들기（manim.render）: 대본（plan）→ 코드（code）→ 예행연습과 고치기（check）→ 렌더 한 번（render）.
+실행기（manim_run）는 두 가지로 돈다.
+  --check : 그리지 않고 끝까지 돌린다 = {"dur", "sections", "nudges": {글자: [[몇 번째 play 부터, dx, dy], …]},
+            "issues": [{"beat", "at", "dur", "what"}], "sheet": "<살펴볼 그림 파일 이름>"}. 겹친 글자는 nudges 만큼 비켜 그리고, 못 비킨 것만 issues 다.
+  그냥    : 장을 나눠 함께 그리고 잇는다 = {"file", "dur", "sections", "cues", "poster"}.
+nudges 와 장 길이는 code 끝의 `# nuguna: {…}` 한 줄에 남는다. AI 는 manual/（Manim 공식 설명서에서 뽑은 것）을 보고 코드를 쓴다.
 
 설정（문서의 study state settings）: "visuals": {"manim": bool, "archify": bool}. 없으면 둘 다 True.
 켜진 종류만 설명 생성 프롬프트에 guide() 가 들어간다. 꺼져도 이미 있는 그림은 그대로 보인다.

@@ -37,6 +37,13 @@ test("작업 목록의 서명은 id와 상태만 본다", () => {
   assert.notEqual(S.jobsSig([{ id: "j1", state: "running", stage: "plan" }]), S.jobsSig([{ id: "j1", state: "running", stage: "code" }]));
 });
 
+test("화면 낭독기에 넣을 글은 수식 표시를 벗긴다", () => {
+  const { S } = load();
+  assert.equal(S.plain("$s$에 따라 $\\frac{1}{s+7}$이 **왜** [[a|분수]]인가"), "s에 따라 (1)/(s+7)이 왜 분수인가");
+  assert.equal(S.plain("$2 \\times \\sqrt{3}$"), "2 × √(3)");
+  assert.equal(S.plain(undefined), "");
+});
+
 test("걸린 시간: 초·분·시간, 어림하면 분（90초 아래는 10초 단위）", () => {
   const { S } = load();
   assert.deepEqual([0, 4400, 59000, 160000, 3725000].map((ms) => S.dur(ms)), ["0 秒", "4 秒", "59 秒", "2 分 40 秒", "1 小时 2 分"]);

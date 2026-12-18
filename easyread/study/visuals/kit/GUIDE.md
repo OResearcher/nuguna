@@ -27,6 +27,9 @@ class Lesson(Film):          # 입체가 필요하면 Film3D
   `tag = Tag(line, lambda: f"{x.get_value():.2f} A", LEFT)`
 - `T("글자", font_size=32, color=INK)` 보통 글자.
 
+## 다가가서 보기
+- `self.zoom(물체나 점, width=5)` 카메라가 다가간다. `self.zoom()` 처음 화면으로. 작은 조각을 볼 때 크게 다시 그리지 않는다（Film 에서만）.
+
 ## 도는 화살표（교류·위상）
 - `Rotor(중심, 반지름, arms=[(각도, 색, 이름), …])` 화살표들이 `rotor.turn` 하나로 같이 돈다. 이름이 필요 없으면 "".
   `rotor = Rotor([-4.5, 0.5, 0], 2.1, arms=[(0, A, "가"), (-120 * DEGREES, B, "나")])`
@@ -43,6 +46,8 @@ class Lesson(Film):          # 입체가 필요하면 Film3D
 - `plot.curve(함수, 색, a, b)` 곡선. 값이 변하면 다시 그린다.
   `line = always_redraw(lambda: plot.curve(lambda t: np.exp(-s.get_value() * t), A))`
 - `plot.area(함수, a, b, 색)` 곡선과 가로축 사이의 넓이.
+- `plot.slices(함수, a, b, n, 색)` 그 넓이를 얇은 네모 n 개로 자른 묶음. 넓이를 다른 모양으로 옮길 때는 통째로 변형하지 말고 하나씩 옮긴다.
+  `bars = plot.slices(f, 0, 2, 10, G); self.play(LaggedStart(*[m.animate.shift(DOWN) for m in bars], lag_ratio=0.1))`
 - `plot.dot(tracker, 함수, 색)` 곡선을 따라가는 점과 두 축까지의 점선. `self.add(plot.dot(x, np.sin, G))`
 - `plot.stack(x, [(값, 색), …])` 한 시각의 값들을 위아래로 쌓는다. 꼭대기가 합. `self.play(Create(plot.stack(2, [(0.8, A), (0.5, B)])))`
 - `plot.resize(0.5, [-6.4, -1.9, 0])` 줄이면서 원점을 옮긴다（글자 크기는 그대로）. 옆에 다른 그림을 놓을 때. `self.play(plot.resize(0.5, [-6.4, -1.9, 0]))`
@@ -65,5 +70,6 @@ class Lesson(Film):          # 입체가 필요하면 Film3D
 - 값을 따라 변하는 것은 `ValueTracker` 와 `always_redraw(lambda: …)` 로 만들고, 처음 한 번 `self.add` 한다. 매 프레임 `Formula` 를 새로 만들지 않는다（느리다）.
 - `always_redraw` 로 만든 것의 색·자리를 `.animate` 로 바꿔도 다음 프레임에 되돌아간다. 멈춰 둘 때는 `.clear_updaters()`.
 - `Film3D` 에서 화면에 붙어 있어야 하는 글자·그래프는 `self.add_fixed_in_frame_mobjects(물체)` 를 부른 다음에 play 한다.
-- 화면은 가로 14.2（-7.1 ~ 7.1）, 세로 8（-4 ~ 4）. 글자와 그림은 x -6.7 ~ 6.7, y -2.9 ~ 3.7 안에 둔다. 그 아래는 자막 자리다.
+- 화면은 가로 14.2（-7.1 ~ 7.1）, 세로 8（-4 ~ 4）. 글자와 그림은 x -6.7 ~ 6.7, y -3.6 ~ 3.7 안에 둔다. 자막은 영상 밖 아래에 나온다.
+- 글자끼리 조금 겹치면 앱이 가까운 빈자리로 옮긴다. 하지만 한 자리에 두 가지를 두면 옮길 곳이 없다. 새 식이나 이름표가 들어올 자리의 것은 먼저 FadeOut 하거나 Morph 로 바꾼다.
 - 그림이 화면의 60% 이상을 채우게 크게 그린다. 한 번에 하나만 움직이고 `self.wait(0.8~1.5)` 로 쉰다. 앞 장의 물체를 지우고 새로 그리지 말고 옮겨서 이어 쓴다.

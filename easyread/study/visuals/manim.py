@@ -16,11 +16,13 @@ from pathlib import Path
 from ...app.i18n import tr
 from ...app.log import log
 from ...engines import engines
-from . import RENDER, Kind, add, director, fingerprint
+from . import RENDER, Kind, add, director, fingerprint, manim_run
 
-MAX_CODE = 20_000  # 바이트
+MAX_CODE = 60_000  # 바이트
 TIMEOUT = 600  # 초
-FIXES = 2  # 렌더가 실패했을 때 고쳐 달라고 하는 횟수
+CHECK_TIMEOUT = 180
+FIXES = 3  # 실행이 실패했을 때 고쳐 달라고 하는 횟수
+TIDIES = 2  # 자리 문제가 남았을 때 고쳐 달라고 하는 횟수
 BRIEF = {"question": 200, "show": 400, "goal": 200}  # brief 의 칸과 길이
 _TAIL = 1500
 _HAS_LESSON = re.compile(r"^class\s+Lesson\b", re.M)
@@ -65,12 +67,6 @@ def key(fig: dict) -> str:
     return fingerprint("manim", "brief", fig.get("brief") or {})
 
 
-def _command() -> list[str]:
-    if getattr(sys, "frozen", False):
-        return [sys.executable, "--manim-render"]
-    return [sys.executable, "-m", "easyread.study.visuals.manim_run"]
-
-
 def _kill(proc: subprocess.Popen) -> None:
     """프로세스 트리째 끝낸다."""
     if os.name == "nt":
@@ -86,18 +82,20 @@ def _kill(proc: subprocess.Popen) -> None:
     proc.wait()
 
 
-def run_scene(code: str, out_dir: Path, name: str, cancel=None, timeout: float = TIMEOUT) -> dict:
-    """code 를 별도 프로세스에서 렌더해 실행기의 결과. 코드 탓의 실패는 RuntimeError（메시지 = 출력 꼬리）."""
+def run_scene(code: str, out_dir: Path, name: str, cancel=None, timeout: float = TIMEOUT, mode: tuple = ()) -> dict:
+    """code 를 별도 프로세스에서 렌더（mode 가 ("--check",) 면 예행연습）해 실행기의 결과. 코드 탓의 실패는 RuntimeError（메시지 = 출력 꼬리）."""
     env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
     if not getattr(sys, "frozen", False):
         root = str(Path(__file__).resolve().parents[3])
         env["PYTHONPATH"] = os.pathsep.join(p for p in (root, env.get("PYTHONPATH")) if p)
+    # 물체의 셈은 작은 행렬이라 수학 라이브러리가 스레드를 여럿 띄우면 오히려 느리다
+    env.update({n: "1" for n in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS")})
     flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
     with tempfile.TemporaryDirectory(prefix="nuguna-manim-", ignore_cleanup_errors=True) as tmp:
         work = Path(tmp)
         (work / "lesson.py").write_text(code, encoding="utf-8")
         with open(work / "out.log", "wb") as out, open(work / "err.log", "wb") as err:
-            proc = subprocess.Popen(_command() + [str(work / "lesson.py"), str(Path(out_dir).resolve()), name],
+            proc = subprocess.Popen([*manim_run._command(), *mode, str(work / "lesson.py"), str(Path(out_dir).resolve()), name],
                                     cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err, **flags)
             end = time.monotonic() + timeout
             try:
@@ -130,42 +128,95 @@ def _drop_sheet(result: dict, out_dir: Path) -> None:
         (Path(out_dir) / result["sheet"]).unlink(missing_ok=True)
 
 
-def render(ws, fig: dict, out_dir: Path, ctx: dict) -> dict:
-    """code 가 없으면 brief 로 만든다（director.py）. 실패하면 고쳐 다시, brief 로 만든 것은 화면을 한 번 살핀다.
-    돌려주는 값은 Render 칸과 원본（plan, code）."""
-    if not available():
-        raise RuntimeError(tr("这台电脑没有安装视频工具 Manim。请安装：pip install \".[video]\""))
-    cancel = ctx.get("cancel")
-    code, plan, made = fig.get("code"), fig.get("plan"), False
-    if not code:
-        if not ctx.get("ask"):
-            raise RuntimeError(tr("画图的内容不对，没法用"))
-        source = director.make(fig, ctx)
-        code, plan, made = source["code"], source["plan"], True
-    stage = ctx.get("stage") or (lambda name: None)
-    stage("render")
+def check(code: str, out_dir: Path, cancel=None) -> dict:
+    """예행연습: 그리지 않고 끝까지 돌려 오류와 겹치는 글자를 찾는다 → {"dur", "sections", "nudges", "issues", "sheet"}."""
+    return run_scene(code, out_dir, key({"code": code}), cancel, CHECK_TIMEOUT, ("--check",))
+
+
+def _weight(seen: dict) -> float:
+    """남은 문제가 보이는 시간（초）."""
+    return sum(i.get("dur") or 1 for i in seen.get("issues") or [])
+
+
+def _rehearse(code: str, out_dir: Path, ctx: dict) -> tuple[str, dict]:
+    """끝까지 도는 코드가 될 때까지 고친다."""
     for attempt in range(FIXES + 1):
         try:
-            result = run_scene(code, out_dir, key({"code": code}), cancel)
-            break
+            return code, check(code, out_dir, ctx.get("cancel"))
         except RuntimeError as e:
             fixed = director.fix(code, str(e), ctx) if attempt < FIXES and ctx.get("ask") else None
             if not fixed:
                 raise
             code = fixed
-    if made:
-        stage("check")
+    raise AssertionError
+
+
+def _improve(code: str, plan: dict, seen: dict, out_dir: Path, ctx: dict) -> tuple[str, dict]:
+    """화면을 한 번 살펴 고치고, 자리 문제가 남으면 그것만 더 고친다. 고친 것이 나빠지면 앞의 것을 쓴다."""
+    for turn in range(1 + TIDIES):
+        if turn and not seen.get("issues"):
+            break
+        fixed = director.tidy(code, seen["issues"], ctx) if turn else director.review(code, plan, seen, out_dir, ctx)
+        if not fixed:
+            if turn:
+                break
+            continue
         try:
-            fixed = director.review(code, plan, result, out_dir, ctx)
-            if fixed:
-                better = run_scene(fixed, out_dir, key({"code": fixed}), cancel)
-                _drop_sheet(better, out_dir)
-                result, code = better, fixed
-        except engines.Cancelled:
-            raise
-        except Exception:  # noqa: BLE001  살펴보기가 실패하면 처음 성공한 영상을 쓴다
-            log.exception("동영상 살펴보기 실패")
-    _drop_sheet(result, out_dir)
+            better_code, better = _rehearse(fixed, out_dir, ctx)
+        except RuntimeError as e:
+            log.warning("고친 동영상이 돌지 않아 앞의 것을 씁니다: %s", str(e)[-300:])
+            break
+        _drop_sheet(better, out_dir)
+        if turn and _weight(better) >= _weight(seen):
+            break
+        code, seen = better_code, better
+    return code, seen
+
+
+def render(ws, fig: dict, out_dir: Path, ctx: dict) -> dict:
+    """code 가 없으면 brief 로 만든다（director.py）. 그리지 않는 예행연습으로 오류와 겹침을 없앤 다음 한 번만 렌더한다.
+    돌려주는 값은 Render 칸과 원본（plan, code）. code 끝의 한 줄에 예행연습에서 안 것을 남긴다（manim_run.NOTE）."""
+    if not available():
+        raise RuntimeError(tr("这台电脑没有安装视频工具 Manim。请安装：pip install \".[video]\""))
+    cancel, t0 = ctx.get("cancel"), time.monotonic()
+    code, plan, made = fig.get("code"), fig.get("plan"), False
+    tell = ctx.get("stage") or (lambda name: None)
+    took: dict[str, float] = {}
+    last = [None, t0]
+
+    def stage(name):
+        now = time.monotonic()
+        if last[0]:
+            took[last[0]] = round(now - last[1], 1)
+        last[:] = [name, now]
+        if name:
+            tell(name)
+
+    if not code:
+        if not ctx.get("ask"):
+            raise RuntimeError(tr("画图的内容不对，没法用"))
+        source = director.make(fig, {**ctx, "stage": stage})
+        code, plan, made = source["code"], source["plan"], True
+    stage("check")
+    code, _ = manim_run.split_note(code)
+    seen = None
+    try:
+        code, seen = _rehearse(code, out_dir, ctx)
+        if made:
+            try:
+                code, seen = _improve(code, plan, seen, out_dir, ctx)
+            except engines.Cancelled:
+                raise
+            except Exception:  # noqa: BLE001  살펴보기가 실패하면 끝까지 돈 코드를 쓴다
+                log.exception("동영상 살펴보기 실패")
+    finally:
+        _drop_sheet(seen or {}, out_dir)
+    code = manim_run.with_note(code, {"nudges": seen["nudges"], "beats": [s["dur"] for s in seen["sections"]]})
+    stage("render")
+    result = run_scene(code, out_dir, key({"code": code}), cancel)
+    stage(None)
+    log.info("동영상 %s %.0f초: %s, 영상 %.0f초, 남은 자리 문제 %d", ctx.get("scene") or "", time.monotonic() - t0,
+             " ".join(f"{k} {v:.0f}" for k, v in took.items()), result.get("dur") or 0, len(seen.get("issues") or []))
     out = {k: result[k] for k in RENDER if k in result}
     out["code"] = code
     if plan:

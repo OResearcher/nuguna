@@ -22,6 +22,7 @@ ROLE = {"scan": "scan", "lesson": "lesson", "render": "lesson"}  # render 의 �
 PRIO = {"lesson": 1, "scan": 2, "render": 2}
 PRIO_DIAGRAM = 1
 PRIO_AHEAD = 3
+FILM_EFFORT = "medium"  # 추론 레벨을 고르지 않았을 때 영상 대본·코드에 쓸 단계. 더 높이면 몇 배 오래 걸리고 그림은 비슷하다
 ACTIVE = ("queued", "running")
 
 
@@ -33,6 +34,19 @@ def pick(cfg: dict, role: str, model: str = "", effort: str = "") -> tuple[str, 
     row = chat_models.study_of(cfg)[role]  # 목록에서 사라진 설정 id는 여기서 ""가 된다
     mid = row["model"] or chat_models.find(cfg, None).get("id") or ""
     return mid, effort or row["effort"], "settings" if row["model"] else "default"
+
+
+def film_engine(ecfg: dict) -> dict:
+    """추론 레벨을 고르지 않았으면 FILM_EFFORT 로. 고른 레벨은 그대로 두고, 그 단계를 안 받는 엔진은 기본값으로 둔다."""
+    name = ecfg.get("engine")
+    if not isinstance(ecfg.get(name), dict) or ecfg[name].get("reasoning_effort"):
+        return ecfg
+    out = {**ecfg, name: dict(ecfg[name])}
+    try:
+        chat_options.apply(out, {"reasoning_effort": FILM_EFFORT})
+    except ValueError:
+        return ecfg
+    return out
 
 
 class StudyJobs:
@@ -218,6 +232,8 @@ class StudyJobs:
     def _render_ctx(self, ws, job: dict, ecfg: dict, cancel) -> dict:
         from . import generate
         pid, sid = job["key"].split("/", 1)
+        if visuals.kind_of(ws, pid, sid) == "manim":
+            ecfg = film_engine(ecfg)
 
         def ask(prompt, images=()):
             return engines.run(generate.vision(ecfg) if images else ecfg, prompt, ws.root, list(images), cancel, None)

@@ -31,7 +31,7 @@ function load(data) {
   ctx.PR = {
     esc: (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"),
     t: (s, v) => (v ? s.replace(/\{(\w+)\}/g, (m, k) => v[k]) : s),
-    study: { pid: "doc 1", data: data || null, rich: (s) => "<r>" + s + "</r>", tex: (s) => "<k>" + s + "</k>" },
+    study: { pid: "doc 1", data: data || null, rich: (s) => "<r>" + s + "</r>", plain: (s) => String(s || "").replace(/[$]/g, ""), tex: (s) => "<k>" + s + "</k>" },
   };
   vm.runInContext(source, ctx);
   return ctx.PR.studyFigures;

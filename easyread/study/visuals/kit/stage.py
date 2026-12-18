@@ -10,8 +10,6 @@ from __future__ import annotations
 
 import manim
 
-from . import lint
-
 __all__ = ["Film", "Film3D"]
 
 
@@ -20,17 +18,19 @@ class _Stage:
         super().setup()
         self.beats: list[dict] = []   # {"name", "at"}
         self.cues: list[dict] = []    # {"at", "text"}
-        self.warns: list[dict] = []   # {"beat", "what"}（lint.py）
 
     def _now(self) -> float:
         return round(float(self.renderer.time or 0), 2)
 
     def beat(self, name: str, say: str = "") -> None:
         """새 장을 연다."""
-        self._close()
+        self.on_beat()
         self.beats.append({"name": str(name).strip()[:40], "at": self._now()})
         if say:
             self.say(say)
+
+    def on_beat(self) -> None:
+        """장이 바뀌기 직전. 실행기（manim_run）가 끼어드는 자리."""
 
     def say(self, text: str) -> None:
         """지금부터 보일 자막. ""는 자막을 지운다."""
@@ -39,22 +39,21 @@ class _Stage:
             self.cues.pop()
         self.cues.append(cue)
 
+    def get_time_progression(self, run_time, description, n_iterations=None, override_skip_animations=False):
+        """건너뛰는 장（나눠 그릴 때 남의 장）에서도 자취는 프레임마다 쌓는다. 그래야 이어 그린 모양이 같다."""
+        trace = self.renderer.skip_animations and any(isinstance(m, manim.TracedPath) for m in self.get_mobject_family_members())
+        return super().get_time_progression(run_time, description, n_iterations, override_skip_animations or trace)
+
     def next_section(self, name: str = "", *_, **__) -> None:
         self.beat("" if name in ("autocreated", "unnamed") else name)
 
-    def tear_down(self):
-        self._close()
-        super().tear_down()
 
-    def _close(self) -> None:
-        """장이 끝난 화면을 살핀다."""
-        if self.beats:
-            n = len(self.beats)
-            self.warns += [{"beat": n, "what": w} for w in lint.look(self)]
-
-
-class Film(_Stage, manim.Scene):
-    pass
+class Film(_Stage, manim.MovingCameraScene):
+    def zoom(self, at=None, width: float = 6, run_time: float = 1.5) -> None:
+        """카메라가 at（물체나 점）으로 다가가 가로 width 만큼만 보인다. 인수 없이 부르면 처음 화면으로."""
+        frame = self.camera.frame
+        goal = frame.animate.set(width=manim.config.frame_width if at is None else width)
+        self.play(goal.move_to(manim.ORIGIN if at is None else at), run_time=run_time)
 
 
 class Film3D(_Stage, manim.ThreeDScene):

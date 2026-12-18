@@ -38,7 +38,7 @@ def probe_pdf() -> bytes:
 
 
 def probe_film(exe: Path, home: Path) -> None:
-    """설명 영상: 본보기와 도구 안내가 담겼고, 그중 한 편이 담긴 Manim 으로 끝까지 렌더되는가（Windows 설치 파일에만 있다）."""
+    """설명 영상: 본보기와 도구 안내가 담겼고, 그중 한 편이 예행연습을 거쳐 담긴 Manim 으로 나눠 렌더되는가（Windows 설치 파일에만 있다）."""
     visuals = exe.parent / "_internal" / "easyread" / "study" / "visuals"
     films, guides = sorted((visuals / "films").glob("*.film")), sorted((visuals / "kit").glob("GUIDE*.md"))
     assert len(films) >= 5 and len(guides) >= 2, f"본보기 {len(films)}편, 안내 {len(guides)}개만 담겼다: {visuals}"
@@ -46,12 +46,24 @@ def probe_film(exe: Path, home: Path) -> None:
     work.mkdir()
     out.mkdir()
     code = next(f for f in films if f.stem == "tau").read_text(encoding="utf-8")
-    (work / "lesson.py").write_text(code, encoding="utf-8")
-    done = subprocess.run([str(exe), "--manim-render", str(work / "lesson.py"), str(out), "probe"], cwd=work,
-                          env=dict(os.environ, PYTHONUTF8="1"), capture_output=True, text=True, encoding="utf-8", timeout=600)
-    if done.returncode:
-        raise RuntimeError(done.stderr[-3000:] or done.stdout[-3000:])
-    result = json.loads(done.stdout.strip().splitlines()[-1])
+    lesson = work / "lesson.py"
+    lesson.write_text(code, encoding="utf-8")
+
+    def run(*args):
+        done = subprocess.run([str(exe), "--manim-render", *map(str, args)], cwd=work, env=dict(os.environ, PYTHONUTF8="1"),
+                              capture_output=True, text=True, encoding="utf-8", timeout=600)
+        if done.returncode:
+            raise RuntimeError(done.stderr[-3000:] or done.stdout[-3000:])
+        assert "parts:" not in done.stderr, done.stderr[-3000:]  # 나눠 그리지 못해 혼자 그렸다
+        return done.stdout
+
+    page = run("--manual", "Brace")
+    assert "class BraceExample" in page and "basics" in page, f"Manim 공식 설명이 담기지 않았다: {page[:500]}"
+    seen = json.loads(run("--check", lesson, out, "check").strip().splitlines()[-1])
+    assert (out / seen["sheet"]).is_file() and len(seen["sections"]) >= 5, seen
+    note = {"nudges": seen["nudges"], "beats": [s["dur"] for s in seen["sections"]]}
+    lesson.write_text(f"{code}\n# nuguna: {json.dumps(note, ensure_ascii=False)}\n", encoding="utf-8")
+    result = json.loads(run(lesson, out, "probe").strip().splitlines()[-1])
     assert (out / result["file"]).stat().st_size > 100_000 and (out / result["poster"]).is_file(), result
     assert len(result["sections"]) >= 5 and len(result["cues"]) >= 5 and result["dur"] > 30, result
     print(f"PASS: frozen Manim film, {result['dur']}s, {len(result['sections'])} chapters")

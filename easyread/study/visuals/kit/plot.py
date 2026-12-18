@@ -10,6 +10,18 @@ from .theme import INK, MUTED
 __all__ = ["Plot"]
 
 
+def _values(fn, xs):
+    """fn 을 xs 전체에. 배열을 받는 함수면 한 번에, 아니면 하나씩."""
+    with np.errstate(all="ignore"):
+        try:
+            ys = np.asarray(fn(xs), dtype=float)
+            if ys.shape == xs.shape:
+                return ys
+        except Exception:  # noqa: BLE001  if 나 max 를 쓰는 함수
+            pass
+        return np.array([fn(v) for v in xs], dtype=float)
+
+
 class Plot(manim.VGroup):
     def __init__(self, x=(0, 6, 1), y=(0, 2, 1), width: float = 11, height: float = 4.6, at=manim.ORIGIN,
                  x_name: str = "", y_name: str = "", x_marks: dict | None = None, y_marks: dict | None = None):
@@ -18,6 +30,7 @@ class Plot(manim.VGroup):
         self.axes = manim.Axes(x_range=list(x), y_range=list(y), x_length=width, y_length=height, tips=False,
                                axis_config={"color": MUTED, "stroke_width": 3, "tick_size": 0.06, "include_numbers": False})
         self.texts = manim.VGroup()
+        self.texts.axis_text = True  # 눈금 글자는 제자리가 있다（watch.py）
         self.add(self.axes, self.texts)
         self._marks(self._numbers(x) if x_marks is None else x_marks, lambda v: (v, 0), manim.DOWN)
         self._marks({v: s for v, s in self._numbers(y).items() if v} if y_marks is None else y_marks,
@@ -65,27 +78,37 @@ class Plot(manim.VGroup):
         """그래프의 값 → 화면의 점."""
         return self.axes.c2p(x, y)
 
+    def _points(self, xs, ys):
+        """값의 배열 → 화면 점의 배열. 축은 곧으므로 세 점만 재서 한꺼번에 옮긴다（점마다 c2p 를 부르면 렌더의 대부분이 된다）."""
+        zero = self.p(0, 0)
+        return zero + np.outer(xs, self.p(1, 0) - zero) + np.outer(ys, self.p(0, 1) - zero)
+
     def curve(self, fn, color=INK, a: float | None = None, b: float | None = None, width: float = 6):
         """곡선. 위아래 끝을 벗어난 곳은 그리지 않는다."""
         xs = np.linspace(self.x[0] if a is None else a, self.x[1] if b is None else b, 320)
-        with np.errstate(all="ignore"):
-            ys = np.array([fn(v) for v in xs], dtype=float)
+        ys = _values(fn, xs)
         ok = np.isfinite(ys) & (ys >= self.y[0] - 1e-6) & (ys <= self.y[1] + 1e-6)
         line = manim.VMobject(color=color, stroke_width=width, joint_type=manim.LineJointType.ROUND)
-        pen = False
-        for v, h, good in zip(xs, ys, ok):
-            if good and pen:
-                line.add_line_to(self.p(v, h))
-            elif good:
-                line.start_new_path(self.p(v, h))
-            pen = bool(good)
+        at = self._points(xs, np.where(ok, ys, 0))
+        on = ok[:-1] & ok[1:]  # 양 끝이 다 보이는 토막만
+        start, step = at[:-1][on], (at[1:] - at[:-1])[on]
+        if len(start):
+            line.set_points(np.stack([start, start + step / 3, start + step * 2 / 3, start + step], axis=1).reshape(-1, 3))
         return line
 
     def area(self, fn, a: float, b: float, color=INK, opacity: float = 0.4):
         """a~b 에서 곡선과 가로축 사이."""
         xs = np.linspace(a, max(b, a + 1e-4), 80)
-        top = [self.p(v, float(np.clip(fn(v), self.y[0], self.y[1]))) for v in xs]
-        return manim.Polygon(self.p(xs[0], 0), *top, self.p(xs[-1], 0), color=color, stroke_width=0, fill_opacity=opacity)
+        ys = np.clip(np.nan_to_num(_values(fn, xs), posinf=self.y[1], neginf=self.y[0]), self.y[0], self.y[1])
+        edge = self._points(np.r_[xs[0], xs, xs[-1]], np.r_[0, ys, 0])
+        return manim.Polygon(*edge, color=color, stroke_width=0, fill_opacity=opacity)
+
+    def slices(self, fn, a: float, b: float, n: int = 12, color=INK, opacity: float = 0.6) -> manim.VGroup:
+        """곡선 아래를 얇은 네모 n 개로 자른 것. 하나씩 떼어 옮기며 넓이를 센다."""
+        edges = np.linspace(a, b, n + 1)
+        return manim.VGroup(*[manim.Polygon(self.p(x, 0), self.p(y, 0), self.p(y, h), self.p(x, h), color=color,
+                                            stroke_width=1.5, fill_opacity=opacity)
+                              for x, y, h in zip(edges, edges[1:], _values(fn, (edges[1:] + edges[:-1]) / 2))])
 
     def dot(self, tracker, fn, color=INK):
         """곡선 위를 따라가는 점과 두 축까지의 점선."""

@@ -46,7 +46,7 @@ function boot(opts = {}) {
   const data = { id: "doc", pages: [{ n: 12, w: 1000, h: 1400, img: "pages/p12.webp" }], problems, state, answers: fixture("answers.json").answers || {}, jobs: opts.jobs || [] };
   const S = PR.study = {
     pid: "doc", data, now: { mode: "learn", problem: "", scene: "", page: 12 }, ops: [],
-    rich: (s) => "<r>" + s + "</r>", tex: (s) => "<k>" + s + "</k>", paras: (l) => [].concat(l || []).map((p) => "<p>" + p + "</p>").join(""),
+    rich: (s) => "<r>" + s + "</r>", plain: (s) => String(s || ""), tex: (s) => "<k>" + s + "</k>", paras: (l) => [].concat(l || []).map((p) => "<p>" + p + "</p>").join(""),
     problem: (id) => problems.find((p) => p.id === id) || null,
     setting: (k, f) => { const v = state.settings[k]; return v === undefined ? f : v; },
     set: (o) => { Object.assign(state.settings, o); PR.emit("study-data", data); },

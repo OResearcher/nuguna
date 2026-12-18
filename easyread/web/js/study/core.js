@@ -41,6 +41,10 @@
         .replace(/\n/g, "<br>");
     }).join("");
   };
+  /* 화면 낭독기와 title 에 넣을 글: 수식 표시를 벗긴다 */
+  S.plain = (text) => String(text == null ? "" : text)
+    .replace(/\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g, "($1)/($2)").replace(/\\sqrt\{([^{}]*)\}/g, "√($1)")
+    .replace(/\\times/g, "×").replace(/\\([a-zA-Z]+)/g, "$1").replace(/\[\[[abct]\|([^\]\n]+)\]\]/g, "$1").replace(/\*\*|[${}\\]/g, "");
   S.paras = (list) => [].concat(list || []).filter(Boolean).map((p) => "<p>" + S.rich(p) + "</p>").join("");
 
   /* ---------- 자료 ---------- */

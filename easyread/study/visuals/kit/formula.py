@@ -8,6 +8,7 @@ Formula 는 조각마다 따로 그려 기준선에 맞춰 놓는다: 조각을 
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from itertools import count
 from pathlib import Path
 
@@ -16,6 +17,7 @@ import numpy as np
 import ziamath
 
 from .theme import BG, INK
+from .watch import word_key
 
 __all__ = ["Formula", "Morph", "ReplacementTransform", "T", "Tag", "Transform", "TransformFromCopy"]
 
@@ -43,10 +45,12 @@ class Formula(manim.VGroup):
     def __init__(self, *parts: str, color=INK, colors: dict | None = None, scale: float = 1, height=None, width=None):
         super().__init__()
         self.parts = [str(p) for p in parts]
+        self.tex = " ".join(self.parts)
+        self.word = word_key(self, self.tex)
         x = 0.0
         for i, part in enumerate(self.parts):
             mob, base = _glyphs(part)
-            mob.tex = part
+            mob.tex, mob.word = part, self.word
             wide = part in _WIDE and i > 0
             if i:
                 x += 0.17 if wide or self.parts[i - 1] in _WIDE and i > 1 else 0.06
@@ -141,6 +145,10 @@ class Morph(manim.AnimationGroup):
         if isinstance(a, dict):
             a, fly = None, a
         self.old, self.new = a, b
+        if a is not None:  # 같은 식이 바뀌어 가는 것이다（watch.py 가 하나로 본다）
+            b.word = a.word
+            for piece in b.submobjects:
+                piece.word = a.word
         anims, taken = [], set()
         for key, mob in (fly or {}).items():
             taken.add(id(b[key]))
@@ -170,6 +178,12 @@ def T(text: str, **kw):
     return manim.Text(str(text), **kw)
 
 
+@lru_cache(maxsize=256)
+def _outlined(text: str, font_size: int, color: str):
+    """글자 둘레에 무대색 테두리: 선 위를 지나도 읽힌다. 값이 변하는 이름표는 같은 글이 되풀이되므로 남겨 둔다（모양만 가져다 쓴다）."""
+    return T(text, font_size=font_size, color=color).set_stroke(BG, width=6, background=True)
+
+
 class Tag(manim.VGroup):
     """대상을 따라다니는 이름표（12자 이하）. 선·화살표에는 가운데 옆에 붙는다. 글 자리에 함수를 주면 값이 바뀐다."""
 
@@ -186,12 +200,12 @@ class Tag(manim.VGroup):
     def _write(self, text: str) -> None:
         if text != self._shown:
             self._shown = text
-            # 글자 둘레의 무대색 테두리: 선 위를 지나도 읽힌다
-            new = T(text, **self._style).set_stroke(BG, width=6, background=True)
+            new = _outlined(text, self._style["font_size"], manim.ManimColor(self._style["color"]).to_hex())
             if self.submobjects:  # 갈아 끼우면 재생 중인 장면에 옛 글자가 남는다. 같은 물체의 모양만 바꾼다
                 self.submobjects[0].become(new)
             else:
-                self.add(new)
+                self.add(new.copy())
+            self.submobjects[0].original_text, self.submobjects[0].made = text, getattr(self, "made", 0)
 
     def _follow(self) -> None:
         if self._text:

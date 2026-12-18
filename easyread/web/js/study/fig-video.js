@@ -5,6 +5,7 @@
 (function (PR) {
   "use strict";
   const esc = (s) => PR.esc(s), t = (s, v) => PR.t(s, v);
+  const rich = (s) => PR.study.rich(s), plain = (s) => PR.study.plain(s);  // AI 가 쓴 글에는 $수식$ 이 섞여 있다
   const SPEEDS = [0.75, 1, 1.5], IDLE = 2500, SEEK = 5;
   let speed = 1;  // 그림을 다시 그려도 고른 속도를 잇는다
 
@@ -30,7 +31,7 @@
   const svg = (p) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + p + "</svg>";
 
   function html(fig, chapters, cues, total, opts) {
-    const r = fig.render, alt = fig.alt || t("讲解视频");
+    const r = fig.render, alt = plain(fig.alt) || t("讲解视频");
     const btn = (act, label, inner, cls) => '<button type="button" class="st-film-btn' + (cls || "") + '" data-v="' + act + '" aria-label="' + esc(label) + '" title="' + esc(label) + '">' + inner + "</button>";
     const meta = (total ? long(total) + " · " : "") + t("{n} 章", { n: chapters.length });
     return '<div class="st-film">' +
@@ -46,10 +47,10 @@
       '<span class="st-film-track" aria-hidden="true">' + chapters.map((c) => '<span style="flex-grow:' + (c.dur || 1) + '"><i></i></span>').join("") + "</span></span>" +
       btn("speed", t("播放速度"), speed + "×", " st-film-rate") + btn("full", t("全屏"), svg(ICON.full)) + "</div>" +
       '<div class="st-film-chapters" role="group" aria-label="' + esc(t("章节")) + '">' + chapters.map((c, i) =>
-        '<button type="button" data-v="chapter" data-i="' + i + '"><b>' + (i + 1) + "</b> " + esc(c.name) + "</button>").join("") + "</div></div>" +
-      (fig.alt ? '<p class="st-cap">' + esc(fig.alt) + "</p>" : "") +
+        '<button type="button" data-v="chapter" data-i="' + i + '"><b>' + (i + 1) + "</b> " + rich(c.name) + "</button>").join("") + "</div></div>" +
+      (fig.alt ? '<p class="st-cap">' + rich(fig.alt) + "</p>" : "") +
       (opts && opts.problem ? '<div class="st-film-redo"><button type="button" class="st-quiet" data-v="ask">' + esc(t("做个新的")) + "</button>" +
-        '<div class="st-film-sure" hidden><span>' + esc(t("现在的视频会消失，重做大约需要 10～15 分钟。")) + "</span>" +
+        '<div class="st-film-sure" hidden><span>' + esc(t("现在的视频会消失，重做大约需要 3～6 分钟。")) + "</span>" +
         '<button type="button" class="st-quiet" data-st-render data-fresh data-problem="' + esc(opts.problem) + '" data-scene="' + esc(opts.scene || "") + '">' + esc(t("做个新的")) + "</button>" +
         '<button type="button" class="st-quiet" data-v="keep">' + esc(t("取消")) + "</button></div></div>" : "");
   }
@@ -70,12 +71,12 @@
     const st = el._video = { video, n: -1, own: false, started: false };
     video.muted = true;
 
-    let chapter = -1;
+    let chapter = -1, said = "";
     function paint() {
       const now = video.currentTime || 0, i = lastAt(chapters, now);
       time.textContent = clock(now) + " / " + clock(total);
       range.value = String(now);
-      range.setAttribute("aria-valuetext", t("第 {n} 章 {name}，{t}", { n: i + 1, name: chapters[i].name, t: long(now) }));
+      range.setAttribute("aria-valuetext", t("第 {n} 章 {name}，{t}", { n: i + 1, name: plain(chapters[i].name), t: long(now) }));
       fills.forEach((f, k) => { const c = chapters[k]; f.style.width = 100 * Math.max(0, Math.min(1, c.dur ? (now - c.at) / c.dur : +(now > c.at))) + "%"; });
       if (i !== chapter) {
         chapter = i;
@@ -85,8 +86,9 @@
       }
       if (cue) {
         const text = st.started ? (cues[lastAt(cues, now)] || {}).text || "" : "";
-        if (cue.textContent !== text) {
-          cue.textContent = text;
+        if (said !== text) {
+          said = text;
+          cue.innerHTML = rich(text);
           cue.classList.remove("st-in"); void cue.offsetWidth; cue.classList.add("st-in");
         }
       }

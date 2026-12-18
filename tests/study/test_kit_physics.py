@@ -35,9 +35,9 @@ class KitTest(unittest.TestCase):
     def setUpClass(cls):
         import manim
 
-        from easyread.study.visuals.kit import circuit, field, lint, stage, tape, theme
+        from easyread.study.visuals.kit import circuit, field, stage, tape, theme
 
-        cls.manim, cls.circuit, cls.field, cls.lint, cls.stage, cls.tape = manim, circuit, field, lint, stage, tape
+        cls.manim, cls.circuit, cls.field, cls.stage, cls.tape = manim, circuit, field, stage, tape
         cls.tmp = tempfile.mkdtemp()
         cls.old_config = {k: manim.config[k] for k in ("media_dir", "pixel_width", "pixel_height", "frame_rate",
                                                        "disable_caching", "verbosity", "progress_bar")}
@@ -89,52 +89,6 @@ class KitTest(unittest.TestCase):
         self.assertLess(len(self.field.Flux(one, 0.3)), len(flux))
         self.assertGreater(flux.through(two, 0.9).get_right()[0], two.get_right()[0])
         self.assertEqual(len(flux.through(two, 0)), 0)
-
-    def test_lint(self):
-        m = self.manim
-
-        def look(*mobs):
-            scene = m.Scene()
-            scene.add(*mobs)
-            return self.lint.look(scene)
-
-        self.assertEqual(look(m.Text("5.77 A").shift(m.UP), m.Text("3.33 A").shift(m.DOWN)), [])
-        self.assertEqual(look(m.Text("5.77 A"), m.Text("3.33 A")), ["‘5.77 A’와 ‘3.33 A’가 겹칩니다"])
-        self.assertEqual(look(m.Text("밖").shift(m.RIGHT * 7)), ["‘밖’이 화면 밖으로 나갑니다"])
-        self.assertEqual(look(m.Text("abc").scale(0.2)), ["‘abc’ 글자가 너무 작습니다"])
-        self.assertEqual(look(m.Text("겹침"), m.Text("투명").set_opacity(0)), [])
-        self.assertEqual(look(m.VGroup(m.Text("같은"), m.Text("묶음"))), [])
-        self.assertEqual(self.lint.look(None), [])
-        three = self.stage.Film3D()
-        three.add(m.Text("가"), m.Text("나"))
-        self.assertEqual(self.lint.look(three), [])
-        fixed = m.Text("다"), m.Text("라")
-        three.add_fixed_in_frame_mobjects(*fixed)
-        self.assertEqual(self.lint.look(three), ["‘다’와 ‘라’가 겹칩니다"])
-
-    def test_sheet_from_a_short_scene(self):
-        from PIL import Image
-
-        from easyread.study.visuals.sheet import make
-
-        m = self.manim
-
-        class Short(self.stage.Film):
-            def construct(self):
-                self.beat("하나")
-                self.play(m.FadeIn(m.Square()), run_time=0.5)
-                self.beat("둘")
-                self.wait(0.5)
-
-        scene = Short()
-        scene.render()
-        sheet, poster = Path(self.tmp) / "sheet.png", Path(self.tmp) / "poster.jpg"
-        make(Path(scene.renderer.file_writer.movie_file_path),
-             [{"at": 0, "dur": 0.5}, {"at": 0.5, "dur": 0.5}], sheet, poster)
-        with Image.open(sheet) as image:
-            self.assertEqual(image.size, (1120, 686))
-        with Image.open(poster) as image:
-            self.assertEqual(image.size, (1280, 720))
 
 
 if __name__ == "__main__":

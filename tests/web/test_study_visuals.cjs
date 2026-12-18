@@ -50,7 +50,7 @@ function load({ reduced = false } = {}) {
     esc: (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"),
     t: (s) => s,
     emit: (n, d) => emitted.push([n, d]),
-    study: { media: (f) => "/media/" + f, rich: (s) => s, tex: (s) => s, data, jobStatus: () => "1 分" },
+    study: { media: (f) => "/media/" + f, rich: (s) => s, plain: (s) => String(s || ""), tex: (s) => s, data, jobStatus: () => "1 分" },
   };
   ["figures.js", "fig-video.js", "fig-diagram.js"].forEach((f) => vm.runInContext(read(f), ctx));
   return { F: ctx.PR.studyFigures, listeners, emitted, shown, data };
@@ -120,11 +120,11 @@ test("동영상: 직접 재생하면 걸음이 없어져 [다음]이 넘어가�
   const el = F.draw(MANIM, {});
   F.reveal(el, 0);
   const v = el.querySelector("video"), cue = el.querySelector(".st-film-cue p"), range = el.querySelector("input");
-  assert.equal(cue.textContent, "");
+  assert.equal(cue.innerHTML, "");
   press(el, { v: "chapter", i: "1" });
   assert.equal(v.currentTime, 10);
   assert.equal(v.plays, 1);
-  assert.equal(cue.textContent, "둘째 자막");
+  assert.equal(cue.innerHTML, "둘째 자막");
   assert.equal(el.querySelector("mark1").attrs["aria-current"], "true");
   assert.equal(el.querySelector("fill0").style.width, "100%");
   assert.equal(emitted[0][0], "study-fig");

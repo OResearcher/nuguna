@@ -138,7 +138,7 @@
       const h = render(fig, opts);
       if (!h) return null;
       const el = wrap(fig);
-      if (fig.alt) { el.setAttribute("role", "img"); el.setAttribute("aria-label", fig.alt); }
+      if (fig.alt) { el.setAttribute("role", "img"); el.setAttribute("aria-label", S().plain(fig.alt)); }
       el.innerHTML = h;
       return el;
     },
@@ -152,7 +152,7 @@
 
   /* 아직 볼 것이 없는 상태. opts.problem 이 있어야 만들기 단추를 낸다 */
   /* ---------- 동영상을 만드는 중: 네 단계와 흐른 시간 ---------- */
-  const stages = () => [["plan", PR.t("写脚本")], ["code", PR.t("画场景")], ["render", PR.t("生成视频")], ["check", PR.t("检查画面")]];
+  const stages = () => [["plan", PR.t("写脚本")], ["code", PR.t("画场景")], ["check", PR.t("检查画面")], ["render", PR.t("生成视频")]];
   /* 개념 장면은 다른 문제에서 만들고 있을 수 있다: 개념 id 와 장면 부분이 같으면 같은 작업 */
   function renderJob(problem, scene, concept) {
     const jobs = (S() && S().data && S().data.jobs) || [];
@@ -174,7 +174,7 @@
     const o = opts || {}, job = renderJob(o.problem, o.scene, o.concept);
     return '<div class="st-making"><p role="status">' + esc(k.busy()) + '</p><div class="st-making-now" data-problem="' + esc(o.problem || "") + '" data-scene="' + esc(o.scene || "") +
       '" data-concept="' + esc(o.concept || "") + '" data-sig="' + esc(jobSig(job)) + '">' + stagesHtml(job) + "</div>" +
-      '<p class="st-made-alt">' + esc(PR.t("大约需要 10～15 分钟。可以先看下一个场景。")) + "</p></div>";
+      '<p class="st-made-alt">' + esc(PR.t("大约需要 3～6 分钟。可以先看下一个场景。")) + "</p></div>";
   }
   /* 작업이 바뀌면 카드 안만 고친다 */
   if (PR.on) PR.on("study-jobs", () => {
@@ -200,7 +200,7 @@
     if (state === "queued" || state === "running") inner = '<p role="status">' + esc(k.busy()) + '</p><span class="st-made-bar" aria-hidden="true"></span>';
     else if (state === "error") inner = '<p class="st-err" role="alert">' + esc(String(r.error || "").split("\n")[0].slice(0, 160) || PR.t("出错了")) + "</p>" + make(PR.t("重新制作"));
     else inner = "<p>" + esc(PR.t("还没有制作")) + "</p>" + make(PR.t("制作"));
-    el.innerHTML = '<div class="st-made-box">' + inner + (fig.alt ? '<p class="st-made-alt">' + esc(fig.alt) + "</p>" : "") + "</div>";
+    el.innerHTML = '<div class="st-made-box">' + inner + (fig.alt ? '<p class="st-made-alt">' + S().rich(fig.alt) + "</p>" : "") + "</div>";
     return el;
   }
   const kindOf = (el) => (el && el.dataset && table.get(el.dataset.kind)) || null;

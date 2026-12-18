@@ -1,4 +1,4 @@
-"""brief → 대본 → 코드 → 렌더 → 살펴보기（visuals/director.py, manim.render）와 개념 영상. AI 와 실행기는 가짜다."""
+"""brief → 대본 → 코드 → 예행연습·고치기 → 렌더（visuals/director.py, manim.render）와 개념 영상. AI 와 실행기는 가짜다."""
 import json
 import threading
 import unittest
@@ -9,13 +9,18 @@ from easyread.engines.engines import Cancelled
 from easyread.library import store
 from easyread.study import edits, files, generate, normalize, prompts, visuals
 from easyread.study.jobs import StudyJobs
-from easyread.study.visuals import director, manim
+from easyread.study.visuals import director, manim, manim_run
 from tests.study.test_study_jobs import MODEL, FakeLib, wait_for
 from tests.study.test_visuals_manim import CODE, CODE2, DOC, PID, Base, fake_kind, fig
 
 BRIEF = {"question": "왜 63% 인가", "show": "곡선", "goal": "시정수"}
 PLAN = {"question": "왜", "picture": "곡선", "tools": ["plot", "nope"], "beats": [{"name": "하나", "say": "봐요"}]}
 CODE3 = CODE.replace("wait(1)", "wait(3)")
+EDIT = "고쳤습니다.\n<<<<\n{}\n====\n{}\n>>>>"
+
+
+def plain(code):
+    return manim_run.split_note(code)[0].strip()
 
 
 def brief_fig():
@@ -38,15 +43,17 @@ class FlowTest(Base):
     def setUp(self):
         super().setUp()
         self.out = files.media_dir(self.ws)
-        self.ran, self.stages, self.bad = [], [], set()
+        self.ran, self.stages, self.bad, self.issues = [], [], set(), {}
 
-        def run_scene(code, out_dir, name, cancel=None, timeout=0):
-            self.ran.append(code.strip())
-            if code.strip() in self.bad:
+        def run_scene(code, out_dir, name, cancel=None, timeout=0, mode=()):
+            self.ran.append((mode, code))
+            if plain(code) in self.bad:
                 raise RuntimeError("boom")
-            (Path(out_dir) / f"{name}.png").write_bytes(b"x")
-            return {"file": f"{name}.mp4", "poster": "p.jpg", "dur": 3.0, "sections": [], "cues": [], "sheet": f"{name}.png",
-                    "warns": []}
+            if mode:
+                (Path(out_dir) / f"{name}.png").write_bytes(b"x")
+                return {"dur": 3.0, "sections": [{"name": "하나", "at": 0, "dur": 3.0}], "nudges": {"3:가": [[0, 0.1, 0.0]]},
+                        "issues": self.issues.get(plain(code), []), "sheet": f"{name}.png"}
+            return {"file": f"{name}.mp4", "poster": "p.jpg", "dur": 3.0, "sections": [], "cues": []}
 
         p = patch.object(manim, "run_scene", run_scene)
         p.start()
@@ -70,10 +77,12 @@ class FlowTest(Base):
     def test_brief_to_done_and_ok(self):
         ask = Ask(PLAN, f"```python\n{CODE}```", "OK")
         out = self.render(ask)
-        self.assertEqual(self.stages, ["plan", "code", "render", "check"])
-        self.assertEqual((out["code"].strip(), out["plan"]["tools"], out["dur"]), (CODE.strip(), ["plot"], 3.0))
+        self.assertEqual(self.stages, ["plan", "code", "check", "render"])
+        self.assertEqual([m for m, _ in self.ran], [("--check",), ()])  # 렌더는 한 번만
+        self.assertEqual(manim_run.split_note(self.ran[-1][1])[1], {"nudges": {"3:가": [[0, 0.1, 0.0]]}, "beats": [3.0]})
+        self.assertEqual((plain(out["code"]), out["plan"]["tools"], out["dur"]), (CODE.strip(), ["plot"], 3.0))
         self.assertEqual(set(out), {"file", "poster", "dur", "sections", "cues", "code", "plan"})
-        self.assertIn("개념 영상: 5~7장", ask.calls[0][0])
+        self.assertIn("개념 영상: 4~6장", ask.calls[0][0])
         self.assertIn("설명 글", ask.calls[0][0])
         self.assertIn("class Lesson(Film)", ask.calls[1][0])
         self.assertEqual(ask.calls[2][1], self.seen)
@@ -81,36 +90,60 @@ class FlowTest(Base):
 
     def test_review_fixes(self):
         out = self.render(Ask(PLAN, CODE, CODE2))
-        self.assertEqual((out["code"], out["file"]), (CODE2.strip(), manim.key(fig(CODE2.strip())) + ".mp4"))
+        self.assertEqual((plain(out["code"]), out["file"]), (CODE2.strip(), manim.key(fig(out["code"])) + ".mp4"))
         self.no_sheets()
+        self.assertEqual(plain(self.render(Ask(PLAN, CODE, EDIT.format("self.wait(1)", "self.wait(3)")))["code"]), CODE3.strip())
 
-    def test_failed_review_fix_keeps_first_movie(self):
+    def test_broken_review_fix_keeps_the_first_code(self):
         self.bad = {CODE2.strip()}
-        out = self.render(Ask(PLAN, CODE, CODE2))
-        self.assertEqual(out["code"], CODE.strip())
-        self.assertEqual(out["file"], manim.key(fig(CODE.strip())) + ".mp4")
+        out = self.render(Ask(PLAN, CODE, CODE2, "?"))
+        self.assertEqual(plain(out["code"]), CODE.strip())
         self.no_sheets()
 
-    def test_blind_model_reviews_only_with_warns(self):
+    def test_left_issues_are_tidied_until_better(self):
+        self.issues = {CODE.strip(): [{"beat": 1, "dur": 9, "what": "겹침"}], CODE2.strip(): [{"beat": 1, "dur": 2, "what": "겹침"}]}
+        ask = Ask(PLAN, CODE, "OK", CODE2, CODE3)
+        self.assertEqual(plain(self.render(ask)["code"]), CODE3.strip())
+        self.assertEqual(ask.calls[3][1], [])  # 자리 문제만 고칠 때는 그림을 다시 보내지 않는다
+        self.issues[CODE3.strip()] = [{"beat": 1, "dur": 5, "what": "겹침"}]
+        self.assertEqual(plain(self.render(Ask(PLAN, CODE, "OK", CODE2, CODE3))["code"]), CODE2.strip())
+
+    def test_apply_edits(self):
+        code = "class Lesson(Film):\n    def construct(self):\n        a = 1\n        self.wait(1)\n        self.wait(1)\n"
+        got = director.apply(code, EDIT.format("  3|         a = 1", "        a = 2\n        b = 3"))
+        self.assertIn("        a = 2\n        b = 3\n        self.wait(1)", got)
+        self.assertIn("        a = 5\n", director.apply(code, EDIT.format("a = 1", "a = 5")))  # 들여쓰기를 빠뜨린 답
+        self.assertNotIn("a = 1", director.apply(code, EDIT.format("        a = 1", "")))
+        for lost in ("        self.wait(1)", "        없는 줄"):  # 두 곳이거나 없으면 손대지 않는다
+            self.assertIsNone(director.apply(code, EDIT.format(lost, "x")))
+        self.assertIsNone(director.apply(code, "OK"))
+
+    def test_blind_model_reviews_only_with_issues(self):
         ask = Ask(PLAN, CODE)
         self.render(ask, see=False)
         self.assertEqual(len(ask.calls), 2)
         asked = Ask("OK")
-        result = {"warns": [{"beat": 1, "what": "겹침"}]}
+        result = {"issues": [{"beat": 1, "what": "겹침"}]}
         self.assertIsNone(director.review(CODE, PLAN, result, self.out, {"ask": asked, "see": lambda p: None}))
         self.assertIn("겹침", asked.calls[0][0])
 
-    def test_render_fixes_twice_then_fails(self):
+    def test_fixes_three_times_then_fails(self):
         self.bad = {CODE.strip(), CODE2.strip()}
-        self.assertEqual(self.render(Ask(PLAN, CODE, CODE2, CODE3, "OK"))["code"], CODE3.strip())
+        self.assertEqual(plain(self.render(Ask(PLAN, CODE, CODE2, CODE3, "OK"))["code"]), CODE3.strip())
         self.bad.add(CODE3.strip())
         with self.assertRaisesRegex(RuntimeError, "boom"):
-            self.render(Ask(PLAN, CODE, CODE2, CODE3))
+            self.render(Ask(PLAN, CODE, CODE2, CODE3, CODE2))
+
+    def test_unusable_code_is_asked_once_more(self):
+        self.assertEqual(plain(self.render(Ask(PLAN, "못 하겠습니다", CODE, "OK"))["code"]), CODE.strip())
+        long = CODE + "#" * manim.MAX_CODE
+        with self.assertRaises(RuntimeError):
+            self.render(Ask(PLAN, long, long))
 
     def test_old_code_is_not_planned_or_reviewed(self):
         ask = Ask()
         out = self.render(ask, fig())
-        self.assertEqual((ask.calls, self.stages, out["code"]), ([], ["render"], CODE))
+        self.assertEqual((ask.calls, self.stages, plain(out["code"])), ([], ["check", "render"], CODE.strip()))
         self.assertNotIn("plan", out)
         self.no_sheets()
 
@@ -134,7 +167,7 @@ class SourceTest(Base):
     def test_brief_scene_saves_plan_code_and_render(self):
         files.update_lesson(self.ws, PID, lambda d: (
             next(s for s in d["scenes"] if s["id"] == self.sid).update(fig=brief_fig()), d)[1])
-        done = {"file": "m.mp4", "dur": 2.0, "sections": [], "cues": [], "code": CODE, "plan": PLAN, "warns": [], "sheet": "s.png"}
+        done = {"file": "m.mp4", "dur": 2.0, "sections": [], "cues": [], "code": CODE, "plan": PLAN, "sheet": "s.png"}
         with fake_kind(lambda *a: dict(done)):
             visuals.run(self.ws, PID, self.sid, {})
         got = self.get()
