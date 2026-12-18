@@ -45,6 +45,8 @@
 
   /* ---------- 자료 ---------- */
   S.api = (path, body) => PR.api(base + (path ? "/" + path : ""), body === undefined ? undefined : { method: "POST", body });
+  /* 만든 동영상·다이어그램의 주소 */
+  S.media = (name) => base + "/media/" + encodeURIComponent(name);
   S.problem = (id) => ((S.data && S.data.problems) || []).find((p) => p.id === id) || null;
   S.load = async function () {
     const d = await S.api("");
@@ -67,6 +69,14 @@
     }).finally(() => { if (inflight.get(id) === p) inflight.delete(id); });
     inflight.set(id, p);
     return p;
+  };
+
+  /* 저장된 설명이 바뀌었을 때（그림을 다 만듦）: 다시 받아 study-lesson 으로 알린다. 공통 개념이 바뀌면 다른 설명의 기억도 버린다 */
+  S.relesson = async function (id, shared) {
+    if (shared) S.lessons = {}; else delete S.lessons[id];
+    inflight.delete(id);
+    const d = await S.lesson(id, true).catch(() => null);
+    if (d && d.lesson) PR.emit("study-lesson", { problem: id, lesson: d.lesson, concept: d.concept || null });
   };
 
   /* 다음 문제의 이미 만든 설명을 쉬는 시간에 미리 받는다. list는 공부하는 차례대로 */
@@ -201,6 +211,9 @@
         const done = jobs.filter((j) => before.get(j.id) !== j.state && j.state === "done");
         done.forEach((j) => { if (j.kind === "lesson") { delete S.lessons[j.key]; inflight.delete(j.key); } });
         finished = done.length > 0;
+        /* 그림 작업은 실패해도 설명에 적히니 다시 읽는다. key = "<문제>/<장면>" 또는 "<문제>/concept/<장면>" */
+        jobs.filter((j) => j.kind === "render" && before.get(j.id) !== j.state && (j.state === "done" || j.state === "error"))
+          .forEach((j) => { const [id, part] = String(j.key).split("/"); S.relesson(id, part === "concept"); });
       }
     } finally { watching = false; }
     if (finished) await S.load(); // load가 남은 작업의 감시를 이어 받는다

@@ -106,29 +106,22 @@
     return '<ol class="st-road">' + li + (goal ? '<li class="end"><span class="st-goal">' + S().rich(goal) + "</span></li>" : "") + "</ol>";
   }
 
-  /* 그림 하나 → 화면 조각의 글자 */
-  function html(fig, opts) {
-    if (!fig || typeof fig !== "object") return "";
-    if (fig.kind === "svg") return cleanSvg(fig.svg);
-    if (fig.kind === "graph") return graphSvg(fig);
-    if (fig.kind === "table") return tableHtml(fig);
-    if (fig.kind === "lines") return linesHtml(fig);
-    if (fig.kind === "road") return roadHtml(fig, opts);
-    return "";
-  }
-  function draw(fig, opts) {
-    const h = html(fig, opts);
-    if (!h) return null;
+  /* ---------- 그림 엔진: 종류마다 { draw(fig, opts) → Element|null, steps(el) → n, reveal(el, n) } ----------
+     made: true 인 종류（manim, archify）는 서버가 만든다. render 가 done 일 때만 그 종류의 draw 를 부르고,
+     그 밖에는 여기의 공통 틀（만드는 중·오류·아직 없음）을 그린다. 그 종류는 busy() 로 "만드는 중" 글을 준다. */
+  const table = new Map();
+  const kinds = { add: (name, k) => { table.set(name, k); }, get: (name) => table.get(name) || null };
+
+  /* 모든 종류의 감싸개: dataset.kind 로 reveal·steps 가 같은 종류를 다시 찾는다 */
+  function wrap(fig) {
     const el = document.createElement("div");
     el.className = "st-fig-in";
     el.dataset.kind = fig.kind;
-    if (fig.alt) { el.setAttribute("role", "img"); el.setAttribute("aria-label", fig.alt); }
-    el.innerHTML = h;
     return el;
   }
 
-  /* ---------- 조각 하나씩 보이기 ---------- */
-  function reveal(el, n) {
+  /* 화면이 직접 그리는 종류: step 이 있는 조각을 n 번째까지 보인다 */
+  function revealParts(el, n) {
     let max = 0;
     el.querySelectorAll("[data-step]").forEach((g) => {
       const k = +g.getAttribute("data-step") || 0;
@@ -138,7 +131,82 @@
     });
     return max;
   }
-  const steps = (el) => reveal(el, 1e9);
+  const stepParts = (el) => revealParts(el, 1e9);
+  const drawn = (render) => ({
+    html: render,
+    draw(fig, opts) {
+      const h = render(fig, opts);
+      if (!h) return null;
+      const el = wrap(fig);
+      if (fig.alt) { el.setAttribute("role", "img"); el.setAttribute("aria-label", fig.alt); }
+      el.innerHTML = h;
+      return el;
+    },
+    steps: stepParts, reveal: revealParts,
+  });
+  kinds.add("svg", drawn((f) => cleanSvg(f.svg)));
+  kinds.add("graph", drawn(graphSvg));
+  kinds.add("table", drawn(tableHtml));
+  kinds.add("lines", drawn(linesHtml));
+  kinds.add("road", drawn(roadHtml));
+
+  /* 아직 볼 것이 없는 상태. opts.problem 이 있어야 만들기 단추를 낸다 */
+  function pending(k, fig, opts) {
+    const el = wrap(fig), r = fig.render || {}, state = r.state === "queued" || r.state === "running" || r.state === "error" ? r.state : "none";
+    el.className += " st-made";
+    el.dataset.state = state;
+    const make = (text) => (opts && opts.problem
+      ? '<button type="button" class="st-quiet" data-st-render data-problem="' + esc(opts.problem) + '" data-scene="' + esc(opts.scene || "") + '">' + esc(text) + "</button>" : "");
+    let inner;
+    if (state === "queued" || state === "running") inner = '<p role="status">' + esc(k.busy()) + '</p><span class="st-made-bar" aria-hidden="true"></span>';
+    else if (state === "error") inner = '<p class="st-err" role="alert">' + esc(String(r.error || "").split("\n")[0].slice(0, 160) || PR.t("出错了")) + "</p>" + make(PR.t("重新制作"));
+    else inner = "<p>" + esc(PR.t("还没有制作")) + "</p>" + make(PR.t("制作"));
+    el.innerHTML = '<div class="st-made-box">' + inner + (fig.alt ? '<p class="st-made-alt">' + esc(fig.alt) + "</p>" : "") + "</div>";
+    return el;
+  }
+  const kindOf = (el) => (el && el.dataset && table.get(el.dataset.kind)) || null;
+  const isPending = (el) => !!(el.dataset && el.dataset.state);
+
+  /* 그림 하나 → 화면 조각의 글자（화면이 직접 그리는 종류만） */
+  function html(fig, opts) {
+    const k = fig && typeof fig === "object" ? table.get(fig.kind) : null;
+    return k && k.html ? k.html(fig, opts) : "";
+  }
+  function draw(fig, opts) {
+    const k = fig && typeof fig === "object" ? table.get(fig.kind) : null;
+    if (!k) return null;
+    if (k.made && !(fig.render && fig.render.state === "done" && fig.render.file)) return pending(k, fig, opts);
+    return k.draw(fig, opts);
+  }
+  function reveal(el, n) {
+    if (isPending(el)) return 0;
+    const k = kindOf(el);
+    return k ? k.reveal(el, n) : revealParts(el, n);
+  }
+  function steps(el) {
+    if (isPending(el)) return 0;
+    const k = kindOf(el);
+    return k ? k.steps(el) : stepParts(el);
+  }
+
+  /* [만들기]·[다시 만들기] */
+  async function onRender(e) {
+    const b = e.target.closest && e.target.closest("[data-st-render]");
+    if (!b) return;
+    const problem = b.dataset.problem, scene = b.dataset.scene;
+    b.disabled = true;
+    try {
+      await S().api("render", scene ? { problem, scene } : { problem });
+      await S().load();  // 새 작업을 받고 지켜본다
+      await S().relesson(problem, /^concept\//.test(scene));
+    } catch (err) {
+      b.disabled = false;
+      const p = document.createElement("p");
+      p.className = "st-err"; p.setAttribute("role", "alert"); p.textContent = err.message;
+      b.parentNode.appendChild(p);
+    }
+  }
+  if (document.addEventListener) document.addEventListener("click", onRender);
 
   /* ---------- 책 쪽 그림에서 문제 상자만 잘라 내기（훑기·꺼내기가 같이 쓴다） ---------- */
   function clip(p) {
@@ -157,5 +225,5 @@
     return cuts ? '<div class="st-clip" style="--r:' + (1 / inv).toFixed(4) + '">' + cuts + "</div>" : "";
   }
 
-  PR.studyFigures = { draw, html, reveal, steps, clip, cleanSvg, plot };
+  PR.studyFigures = { kinds, draw, html, reveal, steps, clip, cleanSvg, plot };
 })(window.PR);

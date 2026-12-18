@@ -69,9 +69,17 @@
       '<div class="se-list" role="radiogroup" aria-labelledby="seH-' + role + '">' + list + "</div>" + eff + "</div>";
   }
 
+  /* 설명에 넣을 그림 종류（study/visuals）. 없으면 둘 다 켬 */
+  E.visuals = () => Object.assign({ manim: true, archify: true }, PR.study.setting("visuals", {}));
+  const toggle = (key, text, on) => '<button type="button" role="switch" class="se-switch" data-visual="' + key + '" aria-checked="' + on + '"><span>' + esc(text) + '</span><i aria-hidden="true"></i></button>';
+  function visualsHtml() {
+    const v = E.visuals();
+    return '<div class="se-group"><div class="se-title" id="seH-visuals">' + esc(PR.t("讲解里的图")) + '</div><p class="se-hint">' + esc(PR.t("开启后，AI 会在需要的场景做出来放进去。制作会多花一些时间。")) + "</p>" +
+      '<div role="group" aria-labelledby="seH-visuals">' + toggle("manim", PR.t("讲解里加入视频（Manim）"), v.manim) + toggle("archify", PR.t("讲解里加入图解"), v.archify) + "</div></div>";
+  }
   const popHtml = () =>
     '<div class="se-pop" id="sePop" role="group" aria-label="' + PR.t("模型和思考强度") + '">' +
-    groupHtml("scan", PR.t("找题用的模型")) + groupHtml("lesson", PR.t("讲解用的模型"), PR.t("讲解和“为什么”的回答都用它")) +
+    groupHtml("scan", PR.t("找题用的模型")) + groupHtml("lesson", PR.t("讲解用的模型"), PR.t("讲解和“为什么”的回答都用它")) + visualsHtml() +
     '<p class="se-note">' + PR.t("强度越高越慢，用量越多。") + "</p>" +
     (PR.openSettings ? '<button type="button" class="se-link" data-act="settings">' + PR.t("默认值在设置里改") + "</button>" : "") + "</div>";
 
@@ -98,7 +106,7 @@
     if (next) next.scrollTop = scrolled;
     if (at) {
       const d = at.dataset, role = '[data-role="' + d.role + '"]';
-      const again = d.model !== undefined ? role + '[data-model="' + d.model + '"]' : d.effort !== undefined ? role + '[data-effort="' + d.effort + '"]' : d.act ? '[data-act="' + d.act + '"]' : ".se-btn";
+      const again = d.model !== undefined ? role + '[data-model="' + d.model + '"]' : d.effort !== undefined ? role + '[data-effort="' + d.effort + '"]' : d.visual ? '[data-visual="' + d.visual + '"]' : d.act ? '[data-act="' + d.act + '"]' : ".se-btn";
       const el = root.querySelector(again); if (el) el.focus();
     }
     announce();
@@ -115,6 +123,7 @@
     if (t.classList.contains("se-btn")) return setOpen(!open);
     if (t.dataset.model !== undefined) { if (t.getAttribute("aria-disabled") !== "true") { E.chooseModel(t.dataset.role, t.dataset.model); render(); } return; }
     if (t.dataset.effort !== undefined) { E.chooseEffort(t.dataset.role, t.dataset.effort); render(); return; }
+    if (t.dataset.visual) { const v = E.visuals(), k = t.dataset.visual; PR.study.set({ visuals: Object.assign(v, { [k]: !v[k] }) }); render(); return; }
     if (t.dataset.act === "settings") { setOpen(false); PR.openSettings("chat"); }
   });
   root.addEventListener("keydown", (e) => {
