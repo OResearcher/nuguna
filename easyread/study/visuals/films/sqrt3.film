@@ -6,6 +6,7 @@ from nuguna_manim import *
 
 class Lesson(Film):
     def construct(self):
+        self.slot("sum", (0.0, 1.0, 6.6, 2.2))   # 더하기 식의 자리
         # 갈래 그림. 첫 장과 마지막 장이 같은 그림을 쓴다
         N = np.array([-3.4, 0.5, 0])
         la = Line(N, N + [-2.7, -3.1, 0], color=A, stroke_width=10)
@@ -25,7 +26,7 @@ class Lesson(Film):
         self.say("그냥 더하면 6.67 A 일 것 같지요.")
         add = Formula("3.33", "+", "3.33", "=", "6.67", scale=1.5).move_to([3.3, 1.6, 0])
         add[0].set_color(A), add[2].set_color(B)
-        self.play(Morph({0: ta, 2: tb}, add), run_time=1.4)
+        self.play(self.put("sum", add, lambda f: Morph({0: ta, 2: tb}, f)), run_time=1.4)
         self.wait(1)
         self.say("그런데 재 보면 5.77 A 예요. 0.9 A 는 어디로 갔을까요?")
         wrong = Line(add[4].get_corner(DL), add[4].get_corner(UR), color=GOLD, stroke_width=8)
@@ -33,7 +34,7 @@ class Lesson(Film):
         self.play(FadeOut(ask), FadeIn(real))
         fact = Formula("3.33", "+", "3.33", r"\neq", "5.77", scale=1.5, colors={"5.77": G}).move_to(add)
         fact[0].set_color(A), fact[2].set_color(B)
-        self.play(FadeOut(wrong), Morph(add, fact))
+        self.play(FadeOut(wrong), self.put("sum", fact))
         self.wait(1.5)
 
         self.beat("박자", "교류는 도는 화살표예요. 화살표 끝의 높이가 그 순간의 전류예요.")
@@ -68,6 +69,7 @@ class Lesson(Film):
         self.play(b.animate.shift(K - O), run_time=1.2)
         g = Vec(O, E, G, 12)
         self.play(GrowArrow(g), run_time=1.2)
+        self.measure("line", g.get_length() / L * 3.33)
         self.wait(0.8)
         self.say("곧게 펴면 6.67, 꺾인 채로 재면 5.77 이에요. 꺾인 만큼 짧아져요.")
         ghost = b.copy()

@@ -75,6 +75,7 @@ class Lesson(Film):
         ten = Formula(r"0.9^{10} = 0.35", scale=1.1).set_color(G).next_to(rest, LEFT, buff=0.2)
         self.say("남은 것은 0.9 를 열 번 곱한 0.35 예요.")
         self.play(GrowFromCenter(rest), FadeOut(circuit))
+        self.measure("left", rest.get_length() / H)
         self.play(FadeIn(ten))
         self.wait(1.2)
         self.say("더 잘게, 100 토막으로 나누면 남는 것은 0.37 에 멈춰 서요.")
@@ -85,6 +86,7 @@ class Lesson(Film):
         self.play(Transform(steps, first), level.animate.set_value(1 - np.exp(-1)), FadeOut(ten),
                   FadeIn(hundred), rest.animate.put_start_and_end_on(
                       base + LEFT * 0.85 + UP * (1 - np.exp(-1)) * H, base + LEFT * 0.85 + UP * H), run_time=1.5)
+        self.measure("filled", water.height / H)
         mark = T("63%", font_size=44).set_color(A).next_to(base + LEFT * 0.7 + UP * 0.63 * H / 2, LEFT, buff=0.2)
         self.play(FadeIn(mark))
         self.say("그러니까 τ 만에 채워지는 63% 는 정해 놓은 게 아니라 계산으로 나와요.")
@@ -103,18 +105,18 @@ class Lesson(Film):
             return dot, guide, tick
 
         # 98 · 99 는 위에 몰려서 값 이름표를 왼쪽 큰 글자 하나로 바꿔 보여 준다
-        big = T("63%", font_size=64).set_color(GOLD).move_to([-2.8, -0.3, 0])
+        self.slot("big", (-4.6, -1.0, -1.0, 0.4))
+        big = T("63%", font_size=64).set_color(GOLD)
         d, g, _ = stamp(1)
-        self.play(FadeIn(d), Create(g), FadeIn(big))
+        self.play(FadeIn(d), Create(g), self.put("big", big))
         self.wait(0.8)
         for n in range(2, 6):
             d, g, tick = stamp(n)
             seg = curve(n - 1, n)
-            new = T(names[n], font_size=64).set_color(GOLD).move_to(big)
+            new = T(names[n], font_size=64).set_color(GOLD)
             self.play(Create(seg), level.animate.set_value(1 - np.exp(-n)), FadeIn(tick), run_time=1.2,
                       rate_func=linear)
-            self.play(FadeIn(d), Create(g), FadeOut(big), FadeIn(new), run_time=0.5)
-            big = new
+            self.play(FadeIn(d), Create(g), self.put("big", new), run_time=0.5)
             self.wait(0.8)
         self.say("5τ 면 99%. 남은 것이 1% 도 안 되니 다 끝났다고 해요.")
         self.wait(3)

@@ -50,6 +50,8 @@ class Lesson(Film3D):
         graph.shift(UP * (0.41 - graph.p(0, 0)[1]))      # 평면의 가로축과 높이를 맞춘다
         self.add_fixed_in_frame_mobjects(graph)
         self.play(FadeIn(graph), FadeIn(poles), FadeOut(discs))
+        self.measure("re", poles[0].get_x())
+        self.measure("im", poles[0].get_y())
 
         def wave(t):
             return np.exp(p.get_value() * t / 2) * np.cos(q.get_value() * PI * t / 2)
