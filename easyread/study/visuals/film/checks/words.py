@@ -44,7 +44,11 @@ def words(s: Subject):
     chapters = script.chapters()
     for word in HARD:
         covering = [n for n in script.nodes if word in n.title or word in n.swap]
-        if any(n.how in ("floor", "film") for n in covering):
+        floor = next((n for n in covering if n.how == "floor"), None)
+        if floor:
+            yield Issue("words", f"‘{floor.title}’ 는 배우는 사람이 아는 바닥이 아닙니다. 그림이나 숫자로 바꿔치기(swap)하거나 빼세요", node=floor.id)
+            continue
+        if any(n.how == "film" for n in covering):
             continue
         covered = min((at[n.id] for n in covering if n.id in at), default=None)
         for i, chapter in enumerate(chapters):

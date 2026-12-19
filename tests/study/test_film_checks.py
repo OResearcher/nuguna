@@ -80,6 +80,8 @@ class ScriptTest(unittest.TestCase):
         # 장이 아닌 swap 은 그것을 needs 로 가진 장에서 다룬 것
         swapped = [early[0] | {"needs": ["c"]}, early[1] | {"title": "곡선"}, {"id": "c", "title": "지수", "how": "swap"}]
         self.assertNotIn("‘지수’", whats(nodes=swapped))
+        # 모르는 말을 아는 바닥이라고 적어 지나가지 못한다
+        self.assertIn("바닥이 아닙니다", whats(nodes=[swapped[0], swapped[1], swapped[2] | {"how": "floor"}]))
 
 
 class CodeTest(unittest.TestCase):
