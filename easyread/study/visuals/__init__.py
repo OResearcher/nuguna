@@ -9,7 +9,7 @@
   {"kind": "archify", "type": "workflow|sequence|tree|timeline|lifecycle|dataflow|architecture|class|erd|waterfall",
                       "ir": {…archify candidate…}, "alt": "…", "render": Render?}
   Brief  = {"question": "왜 …인가", "show": "화면에서 무엇이 무엇으로 변하나", "goal": "보고 나면 알게 되는 것"}
-           설명을 만드는 AI 는 brief 만 쓴다. 대본（plan）과 code 는 render 작업이 만든다（director.py）. code 만 있는 예전 그림도 된다.
+           설명을 만드는 AI 는 brief 만 쓴다. 대본（plan）과 code 는 render 작업이 만든다（film/）. code 만 있는 예전 그림도 된다.
   Render = {"state": "queued|running|done|error", "key": <원본의 지문>, "file": "<media 파일 이름>", "error": "…", "at": ISO 시각,
             （manim）"poster": "<media 파일 이름>", "dur": 초, "sections": [{"name": "장 이름", "at": 초, "dur": 초}],
                      "cues": [{"at": 초, "text": "자막"}],
@@ -56,7 +56,7 @@ class Kind:
     # 원본의 지문
     key: Callable[[dict], str]
     # 만든다: (ws, fig, out_dir, ctx) → Render 의 나머지 칸 {"file", "sections"?}. 실패는 예외（메시지가 error 가 된다）.
-    # ctx = {"cancel": threading.Event, "fix": Callable[[str, str], str] | None（오류와 원본을 주면 AI 가 고친 원본）, …director.py 의 칸}
+    # ctx = {"cancel": threading.Event, "fix": Callable[[str, str], str] | None（오류와 원본을 주면 AI 가 고친 원본）, …film/__init__.py 의 칸}
     render: Callable[..., dict]
     # (오류, 원본) → AI 에게 고쳐 달라고 할 프롬프트. 없으면 일반 문구
     fix_prompt: Callable[[str, str], str] | None = None

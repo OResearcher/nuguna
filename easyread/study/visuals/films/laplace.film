@@ -6,6 +6,7 @@ from nuguna_manim import *
 
 class Lesson(Film):
     def construct(self):
+        self.slot("both", (-5.7, 0.6, -0.7, 1.8))   # 곱하기 식의 자리
         # 가로 1 칸과 세로 1 칸의 길이가 같다. 그래야 넓이 1 이 정사각형으로 보인다
         U = 3.0
         time = Plot(x=(0, 4.2, 1), y=(0, 1.35, 1), width=4.2 * U, height=1.35 * U, at=[0, -0.4, 0], x_name="시간 t")
@@ -45,6 +46,7 @@ class Lesson(Film):
         square = box()
         self.remove(fill)
         self.play(ReplacementTransform(time.area(fade, 0, 4.2, G), square), run_time=2.2)
+        self.measure("area", square.width / U)
         self.wait(1.5)
 
         self.beat("눌리는 폭", "s 를 키우면 막이 s 배 빨리 흐려져요. 그림이 가로로만 눌려요.")
@@ -88,11 +90,11 @@ class Lesson(Film):
         self.play(FadeOut(live), FadeOut(foot), s.animate.set_value(0))
         self.play(a.animate.set_value(7), run_time=2)
         both = Formula(r"e^{-7t}", r"\times", r"e^{-st}", scale=1.5, colors={r"e^{-7t}": A, r"e^{-st}": C}).move_to([-3.2, 1.2, 0])
-        sum7 = Formula(r"e^{-(s+7)t}", scale=1.5, color=A).move_to(both)
-        self.play(FadeIn(both))
+        sum7 = Formula(r"e^{-(s+7)t}", scale=1.5, color=A)
+        self.play(self.put("both", both))
         self.say("막까지 씌우면 줄어드는 빠르기가 더해져요. s 자리에 s+7 이 들어가요.")
         self.play(s.animate.set_value(1), run_time=1.2)
-        self.play(Morph(both, sum7))
+        self.play(self.put("both", sum7))
         self.wait(1.4)
         self.say("그래서 1/s 곡선이 통째로 왼쪽으로 7 칸 밀려요.")
         a.set_value(0)
@@ -107,6 +109,7 @@ class Lesson(Film):
         self.play(FadeIn(wall))
         seven = Formula(r"\frac{1}{s+7}", scale=1.7, color=G).move_to([-2.4, 1.7, 0])
         self.play(a.animate.set_value(7), run_time=2.5)
+        self.measure("pole", (wall.get_x() - wide.p(0, 0)[0]) / (wide.p(1, 0)[0] - wide.p(0, 0)[0]))
         self.play(Morph(one, seven))
         self.wait(1.5)
 
