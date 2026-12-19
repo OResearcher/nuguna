@@ -1,13 +1,14 @@
-"""Manim 장면 하나를 별도 프로세스에서 다룬다. 얼린 앱에서는 easyread-backend --manim-render 로 같은 main 을 부른다（scripts/backend_entry.py）.
+"""Manim 장면 하나를 별도 프로세스에서 다룬다. 얼린 앱에서는 easyread-backend --manim-render 로 같은 main 을 부른다(scripts/backend_entry.py).
 
-  manim_run --check <장면.py> <out_dir> <key>       예행연습: 그리지 않고 끝까지 돌려 글자 자리를 살핀다（kit/watch.py）. 몇 초.
-      → {"dur", "sections", "nudges", "issues", "sheet"}
-  manim_run <장면.py> <out_dir> <key>               동영상. 장을 나눠 여러 프로세스가 함께 그린다.
-      → {"file", "dur", "sections", "cues", "poster"}
-  manim_run --part <처음 장> <끝 장> …              위가 부르는 것. 맡은 장만 그린다.
+  manim_run --dry <장면.py> <out_dir> <key>     시운전: 그리지 않고 움직임마다 끝 상태로 건너뛰며 끝까지 돈다. 몇 초.
+      → {"dur", "sections", "issues", "sheet"}
+  manim_run <장면.py> <out_dir> <key>           동영상. 장마다 한 프로세스가 앞 장을 건너뛰고 자기 장만 그린 뒤 잇는다.
+      → {"file", "dur", "sections", "cues", "poster", "issues"}
+  manim_run --part <장 번호> …                  위가 부르는 것
 
-예행연습에서 안 것（글자를 옮길 만큼, 장의 길이）은 장면.py 끝의 한 줄（NOTE）로 남겨 렌더가 쓴다.
-stdout 마지막 줄에 JSON. 작업 폴더는 부른 쪽이 만든 임시 폴더다."""
+작업 폴더(부른 쪽이 만든 임시 폴더)에 있으면 읽는 것: script.json(film/model.py 의 Script), dry.json(시운전의 결과. 장의 수와 길이).
+issues 는 film/model.py 의 Issue.to_json() 목록(checks.run("seen", …)), sheet 는 장의 경계 화면을 모은 out_dir 안의 PNG 이름.
+stdout 마지막 줄에 JSON. 장면 코드가 틀리면 종료 코드가 0 이 아니고 stderr 끝에 lesson.py 의 줄 번호가 있는 오류가 남는다."""
 from __future__ import annotations
 
 import json

@@ -243,7 +243,8 @@ class StudyJobs:
                 job["stage"] = name
 
         return {"cancel": cancel, "ask": ask, "stage": stage, "see": lambda path: generate.see(ws, ecfg, path),
-                "about": generate.about(ws, pid, sid), "lang": generate.reply_lang(ws)}
+                "about": generate.about(ws, pid, sid), "lang": generate.reply_lang(ws),
+                **generate.film_context(ws, pid, sid)}
 
     def _loop(self, line: queue.PriorityQueue | None = None) -> None:
         line = self.queue if line is None else line

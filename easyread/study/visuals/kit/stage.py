@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import manim
 
+from .slots import Slots
+
 __all__ = ["Film", "Film3D"]
 
 
@@ -48,7 +50,7 @@ class _Stage:
         self.beat("" if name in ("autocreated", "unnamed") else name)
 
 
-class Film(_Stage, manim.MovingCameraScene):
+class Film(_Stage, Slots, manim.MovingCameraScene):
     def zoom(self, at=None, width: float = 6, run_time: float = 1.5) -> None:
         """카메라가 at（물체나 점）으로 다가가 가로 width 만큼만 보인다. 인수 없이 부르면 처음 화면으로."""
         frame = self.camera.frame
@@ -56,5 +58,5 @@ class Film(_Stage, manim.MovingCameraScene):
         self.play(goal.move_to(manim.ORIGIN if at is None else at), run_time=run_time)
 
 
-class Film3D(_Stage, manim.ThreeDScene):
+class Film3D(_Stage, Slots, manim.ThreeDScene):
     pass
