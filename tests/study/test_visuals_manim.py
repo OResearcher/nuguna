@@ -16,7 +16,8 @@ from easyread.library.store import Workspace
 from easyread.server import server
 from easyread.study import files, generate, prompts, visuals
 from easyread.study.jobs import StudyJobs, film_engine
-from easyread.study.visuals import manim, manim_run
+from easyread.study.visuals import manim
+from easyread.study.visuals.film import coding
 from tests.study import sample
 from tests.study.test_study_jobs import MODEL, FakeLib, wait_for
 
@@ -91,16 +92,16 @@ class KindTest(Base):
         self.assertNotIn('"manim"', prompts.lesson(problem, [], "", "한국어"))
 
     def test_render_fixes_old_code(self):
-        def run_scene(code, out_dir, name, cancel=None, timeout=0, mode=()):
-            if manim_run.split_note(code)[0].strip() == CODE.strip():
+        def run_scene(code, out_dir, name, cancel=None, timeout=0, mode=(), files=None):
+            if code == CODE:
                 raise RuntimeError("NameError: x")
-            return {"dur": 1.0, "sections": [], "nudges": {}, "issues": []} if mode else dict(DONE)
+            return {"dur": 1.0, "sections": [], "issues": []} if mode else dict(DONE)
 
         asked = []
-        ctx = {"ask": lambda p: asked.append(p) or f"```python\n{CODE2}```"}
-        with patch.object(manim, "run_scene", run_scene):
+        ctx = {"ask": lambda p: ""}
+        with patch.object(manim, "run_scene", run_scene), patch.object(coding, "mend", lambda code, error, ctx: asked.append(error) or CODE2):
             out = manim.render(self.ws, fig(), Path(self.tmp.name), ctx)
-            self.assertEqual(manim_run.split_note(out["code"])[0].strip(), CODE2.strip())
+            self.assertEqual(out["code"], CODE2)
             self.assertIn("NameError: x", asked[0])
             with self.assertRaisesRegex(RuntimeError, "NameError"):
                 manim.render(self.ws, fig(), Path(self.tmp.name), {})
