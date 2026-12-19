@@ -45,7 +45,7 @@ class FormulaTest(unittest.TestCase):
             self.assertEqual(flaws(tex), [], tex)
 
     def test_formulas_made_while_running(self):
-        found = checks.run("seen", Subject(seen=SimpleNamespace(formulas=[("frac{1}{2}", 12), ("x", 13)])))
+        found = checks.run("seen", Subject(seen=SimpleNamespace(formulas=[("frac{1}{2}", 12), ("x", 13)], snaps=[], _find=lambda: [])))
         self.assertTrue(any("12번째 줄" in i.what for i in found if i.check == "formula"))
 
 
