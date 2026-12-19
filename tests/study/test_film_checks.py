@@ -14,9 +14,10 @@ FILMS = Path(__file__).parents[2] / "easyread/study/visuals/films"
 
 
 def script(**kw) -> Script:
-    raw = {"question": "코일 전류는 왜 늦게 차오를까?", "order": ["a", "b"],
-           "nodes": [{"id": "a", "title": "남은 거리", "say": "남은 만큼 채워요.", "change": "막대"},
-                     {"id": "b", "title": "지수", "say": "지수 모양으로 줄어요. 0.37배예요.", "change": "곡선"}],
+    raw = {"question": "코일 전류는 왜 늦게 차오를까?", "needs": ["b"], "order": ["a", "b"],
+           "nodes": [{"id": "a", "title": "남은 거리", "needs": ["len"], "say": "남은 만큼 채워요.", "change": "막대"},
+                     {"id": "b", "title": "지수", "needs": ["a"], "say": "지수 모양으로 줄어요. 0.37배예요.", "change": "곡선"},
+                     {"id": "len", "title": "길이", "how": "floor"}],
            "symbols": [{"tex": "I_{L}", "name": "코일 전류", "value": "0~2", "where": "막대", "node": "a"},
                        {"tex": "t", "name": "시간", "value": "0~5", "where": "가로축", "node": "a"},
                        {"tex": r"\tau", "name": "박자", "value": "1", "where": "눈금", "node": "b"}],
