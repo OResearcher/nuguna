@@ -1,17 +1,20 @@
-"""Manim 장면 하나를 별도 프로세스에서 다룬다. 얼린 앱에서는 easyread-backend --manim-render 로 같은 main 을 부른다（scripts/backend_entry.py）.
+"""Manim 장면 하나를 별도 프로세스에서 다룬다. 얼린 앱에서는 easyread-backend --manim-render 로 같은 main 을 부른다(scripts/backend_entry.py).
 
-  manim_run --check <장면.py> <out_dir> <key>       예행연습: 그리지 않고 끝까지 돌려 글자 자리를 살핀다（kit/watch.py）. 몇 초.
-      → {"dur", "sections", "nudges", "issues", "sheet"}
-  manim_run <장면.py> <out_dir> <key>               동영상. 장을 나눠 여러 프로세스가 함께 그린다.
-      → {"file", "dur", "sections", "cues", "poster"}
-  manim_run --part <처음 장> <끝 장> …              위가 부르는 것. 맡은 장만 그린다.
+  manim_run --dry <장면.py> <out_dir> <key>     시운전: 그리지 않고 움직임마다 끝 상태로 건너뛰며 끝까지 돈다. 몇 초.
+      → {"dur", "sections", "beats", "issues", "sheet"}
+  manim_run <장면.py> <out_dir> <key>           동영상. 장마다 한 프로세스가 앞 장을 건너뛰고 자기 장만 그린 뒤 잇는다.
+      → {"file", "dur", "sections", "cues", "poster", "issues"}
+  manim_run --part <처음 장> <끝 장> …          위가 부르는 것. 그리며 본 것과 잰 값은 out_dir/seen.pickle 에 둔다
 
-예행연습에서 안 것（글자를 옮길 만큼, 장의 길이）은 장면.py 끝의 한 줄（NOTE）로 남겨 렌더가 쓴다.
-stdout 마지막 줄에 JSON. 작업 폴더는 부른 쪽이 만든 임시 폴더다."""
+작업 폴더(부른 쪽이 만든 임시 폴더)에 있으면 읽는 것: script.json(film/model.py 의 Script), dry.json(시운전의 결과. 장의 수와 길이).
+issues 는 film/model.py 의 Issue.to_json() 목록(checks.run("seen", …)), sheet 는 장의 끝 화면을 모은 out_dir 안의 PNG 이름,
+beats 는 움직임이 없는 장까지 모든 장의 길이.
+stdout 마지막 줄에 JSON. 장면 코드가 틀리면 종료 코드가 0 이 아니고 stderr 끝에 lesson.py 의 줄 번호가 있는 오류가 남는다."""
 from __future__ import annotations
 
 import json
 import os
+import pickle
 import random
 import shutil
 import subprocess
@@ -20,40 +23,26 @@ import time
 from pathlib import Path
 
 SCENE = "Lesson"  # 장면 클래스 이름（고정）
-NOTE = "# nuguna: "
 FPS = 30
-CHECK_FPS = 4
-WORKERS = 4
+CHECK_FPS = 4  # 그리는 동안 화면을 적는 빈도
+WORKERS = 8
 SIZE = (1280, 720)
 
 
-def split_note(code: str) -> tuple[str, dict]:
-    """(장면 코드, 예행연습에서 안 것)"""
-    body, mark, tail = code.rpartition("\n" + NOTE)
-    if not mark:
-        return code, {}
-    try:
-        note = json.loads(tail)
-    except ValueError:
-        return code, {}
-    return body.rstrip() + "\n", note if isinstance(note, dict) else {}
-
-
-def with_note(code: str, note: dict) -> str:
-    return f"{split_note(code)[0].rstrip()}\n\n{NOTE}{json.dumps(note, ensure_ascii=False)}\n"
+def _lengths(beats: list[dict], total: float) -> list[float]:
+    return [round(end - b["at"], 2) for b, end in zip(beats, [b["at"] for b in beats[1:]] + [total])]
 
 
 def _chapters(beats: list[dict], total: float) -> list[dict]:
     """장마다 {"name", "at", "dur"}. 움직임이 없던 장은 뺀다."""
-    ends = [b["at"] for b in beats[1:]] + [total]
-    return [{**b, "dur": round(end - b["at"], 2)} for b, end in zip(beats, ends) if end - b["at"] > 0.05]
+    return [{**b, "dur": d} for b, d in zip(beats, _lengths(beats, total)) if d > 0.05]
 
 
-def _scene(code_file: Path, fps: int):
+def _scene(code_file: Path):
     import manim
     import numpy as np
 
-    manim.config.update({"pixel_width": SIZE[0], "pixel_height": SIZE[1], "frame_rate": fps,
+    manim.config.update({"pixel_width": SIZE[0], "pixel_height": SIZE[1], "frame_rate": FPS,
                          "media_dir": str(Path.cwd() / "media"), "disable_caching": True, "verbosity": "ERROR",
                          "progress_bar": "none", "format": "mp4"})
     from .kit import api, theme, watch
@@ -72,73 +61,60 @@ def _scene(code_file: Path, fps: int):
     return cls()
 
 
-# ---------- 예행연습 ----------
+def _issues(look, measures: list[dict], cues: list[dict]) -> list[dict]:
+    """본 것과 잰 값의 검사. 작업 폴더에 대본이 있으면 대본과도 견준다."""
+    from .film import checks
+    from .film.model import Script
 
-def check(code_file: Path, out_dir: Path, key: str) -> dict:
+    try:
+        script = Script.from_json(json.loads(Path("script.json").read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        script = None
+    return [i.to_json() for i in checks.run("seen", checks.Subject(script=script, seen=look, measures=measures, cues=cues))]
+
+
+# ---------- 시운전 ----------
+
+def dry(code_file: Path, out_dir: Path, key: str) -> dict:
     import numpy as np
 
-    scene = _scene(code_file, CHECK_FPS)
+    scene = _scene(code_file)
     from .kit import watch
 
     look, renderer = watch.Watch(), scene.renderer
-    draw, blank = renderer.update_frame, np.zeros((1, 1, 4), dtype=np.uint8)
-    shots: list[tuple] = []  # (장, 몇 번째 play, 그 순간의 물체들). 글자를 옮길 만큼을 안 다음에 그린다
-    rests: list[list] = []              # 지금 장에서 쉬던 순간들
-    clock = [0.0]
+    draw, play, blank = renderer.update_frame, renderer.play, np.zeros((1, 1, 4), dtype=np.uint8)
+    shots: list[tuple] = []  # (장, 이름, 끝 화면)
 
-    def step(_frame, num_frames=1):
-        dur = num_frames / CHECK_FPS
-        look.see(scene, dur)
-        renderer.time += dur
+    def see(scene_, *a, **k):
+        before = float(renderer.time or 0)
+        play(scene_, *a, **k)
+        look.see(scene_, float(renderer.time) - before, at=before)
 
-    def keep():
-        frame = getattr(scene.camera, "frame", None)
-        rests.append((renderer.num_plays, [m.copy().clear_updaters() for m in scene.mobjects], frame and frame.copy()))
+    def edge():
+        if scene.beats:
+            renderer.static_image = None
+            draw(scene)
+            shots.append((len(scene.beats), scene.beats[-1]["name"], renderer.camera.get_image().copy()))
 
-    def close():
-        n = len(scene.beats)
-        if n and scene.mobjects:
-            keep()
-            picks = rests if len(rests) < 3 else [rests[(len(rests) - 1) // 2], rests[-1]]
-            shots.extend((n, *pick) for pick in picks[-2:])
-        rests.clear()
-
-    frozen = renderer.freeze_current_frame
-
-    def rest(duration):
-        if duration >= 0.5 and renderer.time - clock[0] > 2:  # 물체를 베끼는 값이 있어 성기게
-            clock[0] = renderer.time
-            keep()
-        frozen(duration)
-
+    renderer.play = see
+    renderer._original_skipping_status = True
     renderer.update_frame = lambda *a, **k: None
     renderer.get_frame = lambda: blank
-    renderer.add_frame = step
-    renderer.freeze_current_frame = rest
     renderer.file_writer.begin_animation = renderer.file_writer.end_animation = lambda *a, **k: None
     renderer.file_writer.finish = lambda *a, **k: None
-    scene.on_beat = close
+    scene.on_beat = edge
     scene.render()
-    close()
+    edge()
     total = round(float(renderer.time or 0), 2)
     if total <= 0:
         raise RuntimeError("동영상이 만들어지지 않습니다（self.play 나 self.wait 가 필요합니다）")
-    nudges, issues = look.settle()
-    sections = _chapters(scene.beats, total)
-    result = {"dur": total, "sections": sections, "nudges": nudges, "issues": issues}
+    beats = _lengths(scene.beats, total)
+    result = {"dur": total, "sections": _chapters(scene.beats, total), "beats": beats, "issues": _issues(look, scene.measures, scene.cues)}
     try:  # 살펴볼 그림은 없어도 된다
         from .sheet import make
 
-        images, renderer.static_image = [], None
-        for n, play, mobs, frame in shots:
-            if frame:
-                scene.camera.frame.become(frame)
-            with watch.moved(mobs, nudges, play):
-                draw(scene, mobs)
-            images.append((n, renderer.camera.get_image().copy()))
         out_dir.mkdir(parents=True, exist_ok=True)
-        names = {i: b["name"] for i, b in enumerate(scene.beats, 1)}
-        make([(n, names.get(n, ""), image) for n, image in images], out_dir / f"{key}-sheet.png")
+        make([s for s in shots if beats[s[0] - 1] > 0.05], out_dir / f"{key}-sheet.png")
         result["sheet"] = f"{key}-sheet.png"
     except Exception as err:  # noqa: BLE001
         print(f"sheet: {err!r}", file=sys.stderr)
@@ -147,33 +123,46 @@ def check(code_file: Path, out_dir: Path, key: str) -> dict:
 
 # ---------- 렌더 ----------
 
-def part(code_file: Path, out_dir: Path, key: str, first: int = 0, last: int = 10 ** 6) -> dict:
-    """first~last 장（1부터. 첫 장 앞은 첫 장에 넣는다）만 그린다. 나머지는 셈만 하고 건너뛴다."""
-    _, note = split_note(code_file.read_text(encoding="utf-8"))
-    scene = _scene(code_file, FPS)
+class _Enough(Exception):
+    pass
+
+
+def part(code_file: Path, out_dir: Path, key: str, first: int = 1, last: int = 10 ** 6) -> dict:
+    """first~last 장（1부터. 첫 장 앞은 첫 장에 넣는다）만 그린다. 나머지는 끝 상태로 건너뛴다."""
+    scene = _scene(code_file)
     from .kit import watch
 
-    renderer, nudges = scene.renderer, note.get("nudges") or {}
-    if nudges:
-        draw = renderer.update_frame
+    look, renderer = watch.Watch(), scene.renderer
+    clock = {"start": 0.0, "end": None, "seen": 0.0}  # seen: 여기까지 적었다
 
-        def update_frame(scene_, mobjects=None, *a, **k):
-            alpha = min(1.0, float(scene_.last_t or 0) / scene_.duration) if getattr(scene_, "duration", 0) else 1.0
-            with watch.moved(mobjects or [*scene_.mobjects, *scene_.foreground_mobjects], nudges, renderer.num_plays, alpha):
-                draw(scene_, mobjects, *a, **k)
-        renderer.update_frame = update_frame
-    clock = {"start": 0.0, "end": None}
+    def now() -> float:
+        return float(renderer.time or 0)
+
+    def see():
+        if now() - clock["seen"] > 1e-6:
+            look.see(scene, now() - clock["seen"], at=clock["seen"])
+            clock["seen"] = now()
+
+    add = renderer.add_frame
+
+    def add_frame(frame, num_frames=1):
+        add(frame, num_frames)
+        if not renderer.skip_animations and now() - clock["seen"] >= 1 / CHECK_FPS - 1e-6:
+            see()
 
     def on_beat():
         n = len(scene.beats) + 1  # 이제 여는 장
-        skip = not (max(first, 1) <= n <= last)
+        if first <= max(n - 1, 1) <= last:
+            see()
         if n == first and first > 1:
-            clock["start"] = float(renderer.time or 0)
-        if skip and n > last and clock["end"] is None:
-            clock["end"] = float(renderer.time or 0)
+            clock["start"] = now()
+        if n > last:
+            clock["end"] = now()
             raise _Enough
-        renderer._original_skipping_status = skip
+        clock["seen"] = now()
+        renderer._original_skipping_status = n < first
 
+    renderer.add_frame = add_frame
     scene.on_beat = on_beat
     renderer._original_skipping_status = first > 1
     construct = scene.construct
@@ -185,34 +174,22 @@ def part(code_file: Path, out_dir: Path, key: str, first: int = 0, last: int = 1
             pass
     scene.construct = until_enough
     scene.render()
+    if clock["end"] is None:
+        see()
     movie = Path(renderer.file_writer.movie_file_path)
     if not movie.is_file():
         raise RuntimeError("동영상이 만들어지지 않았습니다（self.play 나 self.wait 가 필요합니다）")
     out_dir.mkdir(parents=True, exist_ok=True)
     shutil.move(str(movie), out_dir / f"{key}.mp4")
     start = clock["start"]
-    end = float(renderer.time or 0) if clock["end"] is None else clock["end"]
+    end = now() if clock["end"] is None else clock["end"]
     mine = lambda xs: [{**x, "at": round(x["at"] - start, 2)} for x in xs if start - 1e-6 <= x["at"] < end]  # noqa: E731
+    for snap in look.snaps:
+        snap.at = round(snap.at - start, 2)
+    # 잰 값은 장 번호로 고른다: 영상 맨 끝에서 잰 것은 시각으로는 빠진다
+    measures = [{**m, "at": round(m["at"] - start, 2)} for m in scene.measures if first <= m["beat"] <= last]
+    (out_dir / "seen.pickle").write_bytes(pickle.dumps((look, measures)))
     return {"file": f"{key}.mp4", "dur": round(end - start, 2), "beats": mine(scene.beats), "cues": mine(scene.cues)}
-
-
-class _Enough(Exception):
-    pass
-
-
-def _shares(durs: list[float], n: int) -> list[tuple[int, int]]:
-    """장들을 이어진 n 묶음으로. 가장 긴 묶음이 가장 짧게 → [(처음, 끝)]."""
-    best: dict[tuple[int, int], tuple[float, list]] = {}
-
-    def solve(start: int, k: int):
-        if (start, k) not in best:
-            if k == 1 or start == len(durs) - 1:
-                best[start, k] = sum(durs[start:]), [(start + 1, len(durs))]
-            else:
-                best[start, k] = min(((max(sum(durs[start:cut]), rest[0]), [(start + 1, cut), *rest[1]])
-                                      for cut in range(start + 1, len(durs)) for rest in [solve(cut, k - 1)]), key=lambda x: x[0])
-        return best[start, k]
-    return solve(0, min(n, len(durs)))[1]
 
 
 def _join(files: list[Path], out: Path) -> None:
@@ -239,23 +216,78 @@ def _command() -> list[str]:
     return [sys.executable, "-m", "easyread.study.visuals.manim_run"]
 
 
-def _spawn(code_file: Path, work: Path, n: int, first: int, last: int) -> subprocess.Popen:
-    home = work / f"part{n}"
+def _spawn(home: Path, *args) -> subprocess.Popen:
+    """home 을 작업 폴더로 실행기를 하나 더 띄운다. 출력은 home 의 out.log·err.log."""
     home.mkdir()
     flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
     with open(home / "out.log", "wb") as out, open(home / "err.log", "wb") as err:
-        return subprocess.Popen([*_command(), "--part", str(first), str(last), str(code_file.resolve()), str(home), "part"],
-                                cwd=home, stdin=subprocess.DEVNULL, stdout=out, stderr=err, **flags)
+        return subprocess.Popen([*_command(), *map(str, args)], cwd=home, stdin=subprocess.DEVNULL, stdout=out, stderr=err, **flags)
+
+
+def _result(proc: subprocess.Popen, home: Path) -> dict:
+    if proc.returncode:
+        raise RuntimeError((home / "err.log").read_text(encoding="utf-8", errors="replace").strip()[-1500:] or f"exit {proc.returncode}")
+    return json.loads((home / "out.log").read_text(encoding="utf-8").strip().splitlines()[-1])
+
+
+def _beats(code_file: Path) -> list[float]:
+    """장마다의 길이. 부른 쪽이 시운전 결과를 주지 않았으면 직접 한 번 돌린다. 모르면 [](혼자 그린다)."""
+    try:
+        return [float(d) for d in json.loads(Path("dry.json").read_text(encoding="utf-8"))["beats"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    home = Path.cwd() / "dry"
+    try:
+        proc = _spawn(home, "--dry", code_file.resolve(), home, "dry")
+        proc.wait()
+        return _result(proc, home)["beats"]
+    except Exception as err:  # noqa: BLE001  코드 탓이면 혼자 그리다가 같은 오류가 난다
+        print(f"dry: {err}", file=sys.stderr)
+        return []
+
+
+def _jobs(durs: list[float]) -> list[tuple[int, int, float]]:
+    """(처음 장, 끝 장, 길이). 장 하나가 일 하나. 움직임이 없는 장은 옆의 일에 붙인다."""
+    jobs, first = [], 1
+    for n, dur in enumerate(durs, 1):
+        if dur > 0.05:
+            jobs.append((first, n, dur))
+            first = n + 1
+    if jobs:
+        jobs[-1] = (jobs[-1][0], 10 ** 6, jobs[-1][2])
+    return jobs
+
+
+def _together(code_file: Path, jobs: list[tuple], workers: int) -> list[tuple[Path, dict]]:
+    """긴 장부터 workers 개씩 함께 그린다 → 장의 차례대로 (폴더, 결과)."""
+    work = Path.cwd()
+    queue = sorted(jobs, key=lambda j: -j[2])
+    running: dict[subprocess.Popen, tuple] = {}
+    done: dict[int, tuple[Path, dict]] = {}
+    try:
+        while queue or running:
+            while queue and len(running) < workers:
+                first, last, _ = queue.pop(0)
+                home = work / f"part{first}"
+                running[_spawn(home, "--part", first, last, code_file.resolve(), home, "part")] = (first, home)
+            time.sleep(0.1)
+            for proc in [p for p in running if p.poll() is not None]:
+                first, home = running.pop(proc)
+                done[first] = home, _result(proc, home)
+    finally:
+        for proc in running:
+            proc.kill()
+            proc.wait()
+    return [done[first] for first, _, _ in jobs]
 
 
 def render(code_file: Path, out_dir: Path, key: str) -> dict:
-    code, note = split_note(code_file.read_text(encoding="utf-8"))
-    durs = [float(d) for d in note.get("beats") or []]
-    n = min(WORKERS, max(1, (os.cpu_count() or 2) // 2), len(durs))
     parts, work = None, Path.cwd()
-    if n > 1:
+    cores = min(WORKERS, max(1, (os.cpu_count() or 2) // 2))
+    jobs = _jobs(_beats(code_file)) if cores > 1 else []
+    if len(jobs) > 1:
         try:
-            parts = _together(code_file, _shares(durs, n))
+            parts = _together(code_file, jobs, min(cores, len(jobs)))
             _join([home / r["file"] for home, r in parts], work / "joined.mp4")
         except Exception as err:  # noqa: BLE001  나눠 그리지 못하면 혼자 그린다
             print(f"parts: {err}", file=sys.stderr)
@@ -263,18 +295,23 @@ def render(code_file: Path, out_dir: Path, key: str) -> dict:
     parts = parts or [(work / "whole", part(code_file, work / "whole", "part"))]
     out_dir.mkdir(parents=True, exist_ok=True)
     movie = out_dir / f"{key}.mp4"
-    if len(parts) == 1:
-        shutil.move(str(parts[0][0] / parts[0][1]["file"]), movie)
-    else:
-        shutil.move(str(work / "joined.mp4"), movie)
-    beats, cues, at = [], [], 0.0
-    for _, r in parts:
+    shutil.move(str(work / "joined.mp4" if len(parts) > 1 else parts[0][0] / parts[0][1]["file"]), movie)
+    from .kit import watch
+
+    look, measures, beats, cues, at = watch.Watch(), [], [], [], 0.0
+    for home, r in parts:  # 장의 시각을 이어 붙인 영상의 시각으로
+        seen, mine = pickle.loads((home / "seen.pickle").read_bytes())
+        for snap in seen.snaps:
+            snap.at = round(at + snap.at, 2)
+        look.snaps += seen.snaps
+        look.formulas += [f for f in seen.formulas if f not in look.formulas]
+        measures += [{**m, "at": round(at + m["at"], 2)} for m in mine]
         beats += [{**b, "at": round(at + b["at"], 2)} for b in r["beats"]]
         cues += [{**c, "at": round(at + c["at"], 2)} for c in r["cues"]]
         at += r["dur"]
     total = round(at, 2)
     sections = _chapters(beats, total)
-    result = {"file": movie.name, "dur": total, "sections": sections, "cues": cues}
+    result = {"file": movie.name, "dur": total, "sections": sections, "cues": cues, "issues": _issues(look, measures, cues)}
     try:  # 대표 그림은 없어도 영상은 성공이다
         from .sheet import poster
 
@@ -285,34 +322,12 @@ def render(code_file: Path, out_dir: Path, key: str) -> dict:
     return result
 
 
-def _together(code_file: Path, shares: list[tuple[int, int]]) -> list[tuple[Path, dict]]:
-    work = Path.cwd()
-    procs = [_spawn(code_file, work, i, a, b) for i, (a, b) in enumerate(shares)]
-    try:
-        while any(p.poll() is None for p in procs):
-            if any(p.poll() for p in procs):
-                break
-            time.sleep(0.1)
-    finally:
-        for p in procs:
-            if p.poll() is None:
-                p.kill()
-                p.wait()
-    out = []
-    for i, p in enumerate(procs):
-        home = work / f"part{i}"
-        if p.returncode:
-            raise RuntimeError((home / "err.log").read_text(encoding="utf-8", errors="replace").strip()[-1500:] or f"exit {p.returncode}")
-        out.append((home, json.loads((home / "out.log").read_text(encoding="utf-8").strip().splitlines()[-1])))
-    return out
-
-
 def main(argv: list[str]) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
-    if argv[0] == "--check":
-        result = check(Path(argv[1]), Path(argv[2]), argv[3])
+    if argv[0] == "--dry":
+        result = dry(Path(argv[1]), Path(argv[2]), argv[3])
     elif argv[0] == "--part":
         result = part(Path(argv[3]), Path(argv[4]), argv[5], int(argv[1]), int(argv[2]))
     elif argv[0] == "--manual":  # 설치 파일에 공식 설명서가 담겼는지 볼 때（scripts/smoke_backend.py）

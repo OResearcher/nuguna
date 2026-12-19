@@ -4,7 +4,7 @@ from __future__ import annotations
 import importlib
 import importlib.util
 
-MODULES = ("theme", "stage", "formula", "rotor", "plot", "space", "circuit", "tape", "field")
+MODULES = ("theme", "stage", "formula", "rotor", "plot", "space", "circuit", "tape", "field", "trail")
 
 __all__: list[str] = []
 for _name in MODULES:

@@ -51,6 +51,18 @@ def about(ws, pid: str, scene_id: str) -> str:
     return json.dumps(out, ensure_ascii=False)[:4000]
 
 
+def film_context(ws, pid: str, scene_id: str) -> dict:
+    """영상의 대본이 더 알아야 하는 것: 이미 영상이 있는 다른 개념(known)과 문제의 정답 글(answer. 개념 영상이면 "")."""
+    mine = (files.load_lesson(ws, pid) or {}).get("concept") or ""
+    known = [{k: c.get(k) or "" for k in ("id", "name", "one")} for cid, c in files.concepts(ws).items() if cid != mine and visuals.has_film(c)]
+    if scene_id.startswith("concept/"):
+        return {"known": known, "answer": ""}
+    problem = files.problem(ws, pid) or {}
+    answer, choices = problem.get("answer") or {}, problem.get("choices") or []
+    no = answer.get("no") or 0
+    return {"known": known, "answer": str(answer.get("text") or (choices[no - 1] if 0 < no <= len(choices) else ""))}
+
+
 def _look(ws, ecfg: dict, path: Path, page: int) -> tuple[str, list[Path]]:
     """(프롬프트에 넣을 '그림 보는 법', 붙일 그림 목록)"""
     mode = engines.image_mode(ecfg)

@@ -20,15 +20,24 @@ class Lesson(Film):          # 입체가 필요하면 Film3D
 - `Formula(*조각, color, colors={조각: 색}, scale)` 식을 조각으로 나눠 한 줄에 놓는다. 조각은 LaTeX 수식 문법. `f["I_L"]` 이나 `f[0]` 으로 꺼낸다.
   `f = Formula("I_L", "=", r"\sqrt{3}", r"\times", "I_P", colors={"I_L": G, "I_P": A}, scale=1.5).move_to([3.5, 0.5, 0])`
 - `Morph(식1, 식2)` 같은 조각은 새 자리로 옮겨 가고 나머지만 바뀐다. 식은 늘 이렇게 한 걸음씩 바꾼다.
-  `self.play(Morph(f1, f2))`
 - `Morph({조각: 이름표}, 식)` 그림의 이름표가 날아가서 식의 조각이 된다. 앞 식도 있으면 `Morph(f1, f2, fly={"3.33": tag})`. 같은 조각이 둘이면 번호로 적는다.
-  `self.play(Morph({0: tag_a, 2: tag_b}, Formula("3", "+", "3", "=", "6")))`
+  `Morph({0: tag_a, 2: tag_b}, Formula("3", "+", "3", "=", "6"))`
 - `Tag(대상, "이름표", side=UP, color, font_size)` 대상을 따라다니는 이름표. 12자 이하. 선에는 가운데 옆에 붙는다. 글 자리에 함수를 주면 값이 바뀐다.
   `tag = Tag(line, lambda: f"{x.get_value():.2f} A", LEFT)`
 - `T("글자", font_size=32, color=INK)` 보통 글자.
 
+## 자리（한 자리에 하나）
+- `self.put("자리", 물체)` 를 `self.play` 에 넣으면 자리 가운데에（크면 줄여）놓고, 앞의 것은 함께 사라진다. 식끼리는 Morph. 자리: `law`（맨 위 한 줄）`left` `right` `stage`（left+right）`note`（아래 한 줄）, 더할 때 `self.slot("sum", (x0, y0, x1, y1))`. put 한 것은 put 으로 바꾼다. 둘째 인수 뒤에 `Create` 같은 등장 방식을 줄 수 있고, 물체 None 은 비우기.
+  `self.play(self.put("law", f1)); self.play(self.put("law", f2))`
+
+## 재기와 자취
+- `self.measure("id", 값)` 그림에 그 값이 나타난 순간, 화면의 물체에서 잰 값을 남긴다.
+  `self.measure("width", bar.width / K)`
+- `TracedPath(점의 함수, stroke_color)` 지나간 길. add 하고 점을 움직인다.
+  `self.add(TracedPath(dot.get_center, stroke_color=G))`
+
 ## 다가가서 보기
-- `self.zoom(물체나 점, width=5)` 카메라가 다가간다. `self.zoom()` 처음 화면으로. 작은 조각을 볼 때 크게 다시 그리지 않는다（Film 에서만）.
+- `self.zoom(물체나 점, width=5)` 카메라가 다가간다. `self.zoom()` 처음 화면으로. （Film 에서만）
 
 ## 도는 화살표（교류·위상）
 - `Rotor(중심, 반지름, arms=[(각도, 색, 이름), …])` 화살표들이 `rotor.turn` 하나로 같이 돈다. 이름이 필요 없으면 "".
@@ -36,7 +45,6 @@ class Lesson(Film):          # 입체가 필요하면 Film3D
 - `rotor.wave(번호, 시작 x, 한 바퀴의 너비)` 화살표 끝의 높이를 오른쪽에 파형으로 그린다. add 한 뒤 turn 을 돌리면 자란다.
   `self.add(rotor.wave(0, -1.9, 8.4)); self.play(rotor.turn.animate.set_value(TAU), run_time=6, rate_func=linear)`
 - `rotor.arm(번호)` 지금 각도의 보통 화살표. 떼어서 뒤집거나 이을 때.
-  `a = rotor.arm(0); self.add(a); self.play(a.animate.shift(RIGHT))`
 - `Vec(시작, 끝, 색)` 굵기가 맞는 화살표.
 
 ## 그래프
@@ -48,20 +56,20 @@ class Lesson(Film):          # 입체가 필요하면 Film3D
 - `plot.area(함수, a, b, 색)` 곡선과 가로축 사이의 넓이.
 - `plot.slices(함수, a, b, n, 색)` 그 넓이를 얇은 네모 n 개로 자른 묶음. 넓이를 다른 모양으로 옮길 때는 통째로 변형하지 말고 하나씩 옮긴다.
   `bars = plot.slices(f, 0, 2, 10, G); self.play(LaggedStart(*[m.animate.shift(DOWN) for m in bars], lag_ratio=0.1))`
-- `plot.dot(tracker, 함수, 색)` 곡선을 따라가는 점과 두 축까지의 점선. `self.add(plot.dot(x, np.sin, G))`
-- `plot.stack(x, [(값, 색), …])` 한 시각의 값들을 위아래로 쌓는다. 꼭대기가 합. `self.play(Create(plot.stack(2, [(0.8, A), (0.5, B)])))`
-- `plot.resize(0.5, [-6.4, -1.9, 0])` 줄이면서 원점을 옮긴다（글자 크기는 그대로）. 옆에 다른 그림을 놓을 때. `self.play(plot.resize(0.5, [-6.4, -1.9, 0]))`
-- `plot.into(plot2)` 축의 범위를 바꿀 때. 선은 변형되고 숫자는 바꿔 끼워진다. 축을 ReplacementTransform 으로 바꾸면 숫자가 뭉개진다. `self.play(plot.into(wide))`
+- `plot.dot(tracker, 함수, 색)` 곡선을 따라가는 점과 두 축까지의 점선.
+- `plot.stack(x, [(값, 색), …])` 한 시각의 값들을 위아래로 쌓는다. 꼭대기가 합.
+- `plot.resize(0.5, [-6.4, -1.9, 0])` 줄이면서 원점을 옮긴다（글자 크기는 그대로）. 옆에 다른 그림을 놓을 때 play 에 넣는다.
+- `plot.into(plot2)` 축의 범위를 바꿀 때. 선은 변형되고 숫자는 바꿔 끼워진다. 축을 ReplacementTransform 으로 바꾸면 숫자가 뭉개진다.
 
 ## 입체（Film3D 에서만. 바닥은 z=0）
 - 카메라: `self.set_camera_orientation(phi=62 * DEGREES, theta=-62 * DEGREES, zoom=0.9, frame_center=[0, 0, 0.6])`, 위에서 보기는 `self.move_camera(phi=0, theta=-90 * DEGREES)`.
 - `Floor(크기, 간격)` 격자 바닥. `floor.names(self, "가로", "세로")` 축 이름이 카메라를 따라 똑바로 선다.
-  `floor = Floor(8); self.play(Create(floor)); self.play(FadeIn(floor.names(self, "가로", "세로")))`
+  `floor = Floor(8); self.play(FadeIn(floor, floor.names(self, "가로", "세로")))`
 - `Skin(함수(x, y), x=(-4, 4), y=(-4, 4), top=3.4, low=G, high=B, n=20)` 높이로 세운 면. top 위는 잘려 뚫린다. 솟는 자리가 격자점（n 등분한 자리）에 오면 봉우리가 반듯하다. 바닥에서 솟게 하려면
   `low = skin.copy().stretch(0.01, 2, about_point=ORIGIN); self.play(ReplacementTransform(low, skin))`
-- `Disc(반지름, [x, y, z])` 극좌표 격자가 비치는 얇은 원판. `self.play(FadeIn(Disc(0.45, [-1, 2, 0.01])))`
-- `drop([x, y, z], 색)` 공중의 점에서 바닥까지 내린 점선. `self.play(Create(drop([-1, 2, 3], GOLD)))`
-- 느리다: 면은 하나만, 24×24 조각 이하, 면이 보이는 채로 카메라가 도는 것은 5초 이하.
+- `Disc(반지름, [x, y, z])` 극좌표 격자가 비치는 얇은 원판.
+- `drop([x, y, z], 색)` 공중의 점에서 바닥까지 내린 점선.
+- 느리다: 면 하나, 24×24 조각 이하, 면이 보이며 도는 것은 5초 이하.
 
 ## 자주 틀리는 것
 - LaTeX 가 없다. `Tex`, `MathTex`, `DecimalNumber`, `Integer`, `include_numbers=True`, `get_axis_labels` 는 쓰지 못한다. 식은 `Formula`, 변하는 숫자는 `Tag(대상, lambda: …)`.
@@ -71,5 +79,3 @@ class Lesson(Film):          # 입체가 필요하면 Film3D
 - `always_redraw` 로 만든 것의 색·자리를 `.animate` 로 바꿔도 다음 프레임에 되돌아간다. 멈춰 둘 때는 `.clear_updaters()`.
 - `Film3D` 에서 화면에 붙어 있어야 하는 글자·그래프는 `self.add_fixed_in_frame_mobjects(물체)` 를 부른 다음에 play 한다.
 - 화면은 가로 14.2（-7.1 ~ 7.1）, 세로 8（-4 ~ 4）. 글자와 그림은 x -6.7 ~ 6.7, y -3.6 ~ 3.7 안에 둔다. 자막은 영상 밖 아래에 나온다.
-- 글자끼리 조금 겹치면 앱이 가까운 빈자리로 옮긴다. 하지만 한 자리에 두 가지를 두면 옮길 곳이 없다. 새 식이나 이름표가 들어올 자리의 것은 먼저 FadeOut 하거나 Morph 로 바꾼다.
-- 그림이 화면의 60% 이상을 채우게 크게 그린다. 한 번에 하나만 움직이고 `self.wait(0.8~1.5)` 로 쉰다. 앞 장의 물체를 지우고 새로 그리지 말고 옮겨서 이어 쓴다.

@@ -9,21 +9,18 @@
   {"kind": "archify", "type": "workflow|sequence|tree|timeline|lifecycle|dataflow|architecture|class|erd|waterfall",
                       "ir": {…archify candidate…}, "alt": "…", "render": Render?}
   Brief  = {"question": "왜 …인가", "show": "화면에서 무엇이 무엇으로 변하나", "goal": "보고 나면 알게 되는 것"}
-           설명을 만드는 AI 는 brief 만 쓴다. 대본（plan）과 code 는 render 작업이 만든다（director.py）. code 만 있는 예전 그림도 된다.
+           설명을 만드는 AI 는 brief 만 쓴다. 대본（plan）과 code 는 render 작업이 만든다（film/）. code 만 있는 예전 그림도 된다.
   Render = {"state": "queued|running|done|error", "key": <원본의 지문>, "file": "<media 파일 이름>", "error": "…", "at": ISO 시각,
             （manim）"poster": "<media 파일 이름>", "dur": 초, "sections": [{"name": "장 이름", "at": 초, "dur": 초}],
-                     "cues": [{"at": 초, "text": "자막"}]}
+                     "cues": [{"at": 초, "text": "자막"}],
+                     "issues": [{"check": 검사 이름, "what": "…", "beat": 장 번호, "at": 초}] 고치지 못하고 남은 문제(없으면 빈 목록)}
            예전 동영상의 sections 는 {"name", "file", "dur"} 이고 at·cues·poster 가 없다（at 은 dur 를 더해 구한다）.
   key 는 원본（code, 없으면 brief. archify 는 type+ir）의 지문이다. 원본이 바뀌면 key 가 달라져 다시 만든다.
   media 파일은 files.media_dir(ws) 에 두고 GET /api/p/<id>/study/media/<이름> 으로 내보낸다.
 
 개념 영상: 공통 개념의 scenes 맨 앞에 id "film" 장면으로 둔다（장면 id "concept/film"）. 개념을 쓰는 모든 문제가 같이 본다.
-영상 만들기（manim.render）: 대본（plan）→ 코드（code）→ 예행연습과 고치기（check）→ 렌더 한 번（render）.
-실행기（manim_run）는 두 가지로 돈다.
-  --check : 그리지 않고 끝까지 돌린다 = {"dur", "sections", "nudges": {글자: [[몇 번째 play 부터, dx, dy], …]},
-            "issues": [{"beat", "at", "dur", "what"}], "sheet": "<살펴볼 그림 파일 이름>"}. 겹친 글자는 nudges 만큼 비켜 그리고, 못 비킨 것만 issues 다.
-  그냥    : 장을 나눠 함께 그리고 잇는다 = {"file", "dur", "sections", "cues", "poster"}.
-nudges 와 장 길이는 code 끝의 `# nuguna: {…}` 한 줄에 남는다. AI 는 manual/（Manim 공식 설명서에서 뽑은 것）을 보고 코드를 쓴다.
+영상 만들기(manim.render): 대본(plan) → 코드(code) → 렌더(render). 엔진과 검사는 film/__init__.py, 실행기는 manim_run.py 의 글을 본다.
+AI 는 manual/(Manim 공식 설명서에서 뽑은 것)을 보고 코드를 쓴다.
 
 설정（문서의 study state settings）: "visuals": {"manim": bool, "archify": bool}. 없으면 둘 다 True.
 켜진 종류만 설명 생성 프롬프트에 guide() 가 들어간다. 꺼져도 이미 있는 그림은 그대로 보인다.
@@ -41,7 +38,7 @@ from ...library.store import now_iso
 from .. import files
 
 DEFAULTS = {"manim": True, "archify": True}
-RENDER = ("file", "poster", "dur", "sections", "cues")  # 실행기 결과 중 Render 에 남는 칸
+RENDER = ("file", "poster", "dur", "sections", "cues", "issues")  # 실행기 결과 중 Render 에 남는 칸
 SOURCE = ("plan", "code", "ir")  # 만들면서 고친 원본
 # 설정에서 켠 종류를 설명 생성이 실제로 쓰게 하는 한 줄（켰는데 AI 가 안 쓰면 켠 뜻이 없다）
 WANT = {
@@ -59,7 +56,7 @@ class Kind:
     # 원본의 지문
     key: Callable[[dict], str]
     # 만든다: (ws, fig, out_dir, ctx) → Render 의 나머지 칸 {"file", "sections"?}. 실패는 예외（메시지가 error 가 된다）.
-    # ctx = {"cancel": threading.Event, "fix": Callable[[str, str], str] | None（오류와 원본을 주면 AI 가 고친 원본）, …director.py 의 칸}
+    # ctx = {"cancel": threading.Event, "fix": Callable[[str, str], str] | None（오류와 원본을 주면 AI 가 고친 원본）, …film/__init__.py 의 칸}
     render: Callable[..., dict]
     # (오류, 원본) → AI 에게 고쳐 달라고 할 프롬프트. 없으면 일반 문구
     fix_prompt: Callable[[str, str], str] | None = None
@@ -321,13 +318,7 @@ def _items():
     return list(_KINDS.items())
 
 
-_loaded = False
-
-
 def _load() -> None:
-    """종류 모듈은 처음 쓸 때 읽는다（무거운 실행기는 render 안에서만 불러온다）."""
-    global _loaded
-    if _loaded:
-        return
-    _loaded = True
+    """종류 모듈은 처음 쓸 때 읽는다(무거운 실행기는 render 안에서만 불러온다). 이미 읽었으면 import 가 바로 돌아오고,
+    다른 요청이 읽는 중이면 import 가 다 읽을 때까지 기다린다. "읽었다"는 표시를 따로 두면 그사이의 요청이 빈 목록을 본다."""
     from . import archify, manim  # noqa: F401  등록만 한다

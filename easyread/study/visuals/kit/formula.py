@@ -17,7 +17,7 @@ import numpy as np
 import ziamath
 
 from .theme import BG, INK
-from .watch import word_key
+from .watch import stamp, word_key
 
 __all__ = ["Formula", "Morph", "ReplacementTransform", "T", "Tag", "Transform", "TransformFromCopy"]
 
@@ -174,14 +174,20 @@ class Morph(manim.AnimationGroup):
 
 
 def T(text: str, **kw):
+    """글자. 둘레에 무대색 테두리를 두어 선 위를 지나도 읽힌다. 같은 글은 만들어 둔 것을 베낀다（새로 만들면 몇 배 느리다）."""
     kw.setdefault("font_size", 32)
-    return manim.Text(str(text), **kw)
+    try:
+        hash(tuple(kw.values()))
+    except TypeError:  # t2c 처럼 사전을 주면 매번 만든다
+        return _write(str(text), **kw)
+    return stamp(_made(str(text), **kw).copy())
 
 
-@lru_cache(maxsize=256)
-def _outlined(text: str, font_size: int, color: str):
-    """글자 둘레에 무대색 테두리: 선 위를 지나도 읽힌다. 값이 변하는 이름표는 같은 글이 되풀이되므로 남겨 둔다（모양만 가져다 쓴다）."""
-    return T(text, font_size=font_size, color=color).set_stroke(BG, width=6, background=True)
+def _write(text: str, **kw):
+    return manim.Text(text, **kw).set_stroke(BG, width=6, background=True)
+
+
+_made = lru_cache(maxsize=512)(_write)
 
 
 class Tag(manim.VGroup):
@@ -200,11 +206,11 @@ class Tag(manim.VGroup):
     def _write(self, text: str) -> None:
         if text != self._shown:
             self._shown = text
-            new = _outlined(text, self._style["font_size"], manim.ManimColor(self._style["color"]).to_hex())
+            new = T(text, font_size=self._style["font_size"], color=manim.ManimColor(self._style["color"]).to_hex())
             if self.submobjects:  # 갈아 끼우면 재생 중인 장면에 옛 글자가 남는다. 같은 물체의 모양만 바꾼다
                 self.submobjects[0].become(new)
             else:
-                self.add(new.copy())
+                self.add(new)
             self.submobjects[0].original_text, self.submobjects[0].made = text, getattr(self, "made", 0)
 
     def _follow(self) -> None:

@@ -59,6 +59,7 @@ class Lesson(Film):
         self.remove(piece2)
         total = tape.brace("76 mH", side=UP)
         self.play(FadeIn(total))
+        self.measure("same", sum(p[0].width for p in tape.parts) / U)
         self.say("주고받는 몫 M 은 한 번이 아니라 두 번 들어가요. 그래서 76.")
         self.play(FadeIn(x1))
         self.wait(2)
@@ -83,12 +84,13 @@ class Lesson(Film):
                         for x in (4, 22)])
         self.play(*[FadeOut(tape.parts[i], shift=DOWN * 0.3) for i in (2, 3)])
         self.play(FadeIn(cuts, shift=DOWN * 0.3))
-        self.play(cuts.animate.shift(DOWN * 0.95), run_time=1.2)
+        self.play(cuts.animate.shift(DOWN * 0.95), *[FadeOut(tape.parts[i][1]) for i in (0, 1)], run_time=1.2)
         self.wait(0.6)
         left = Tape([(4, G, "4")], unit=U, at=LEFT_END)
-        self.play(FadeOut(cuts), FadeOut(tape.parts[0]), FadeOut(tape.parts[1]), FadeIn(left))
+        self.play(FadeOut(cuts), FadeOut(tape.parts[0][0]), FadeOut(tape.parts[1][0]), FadeIn(left))
         total = left.brace("4 mH", side=UP)
         self.play(FadeIn(total))
+        self.measure("against", left.parts[0][0].width / U)
         self.wait(2.5)
 
         # 5. k 를 움직이면

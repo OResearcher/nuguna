@@ -30,6 +30,14 @@
   };
   const svg = (p) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + p + "</svg>";
 
+  /* 고치지 못하고 남은 자리 문제: 시각만 알린다（what 은 AI 가 읽는 글이라 보이지 않는다） */
+  function spots(r) {
+    const at = new Map((r.issues || []).filter((i) => i && i.check === "layout" && i.at != null).sort((a, b) => a.at - b.at).map((i) => [clock(i.at), +i.at]));
+    if (!at.size) return "";
+    return '<p class="st-film-spots"><span>' + esc(t("文字可能重叠或看不清的地方")) + "</span>" + Array.from(at, ([text, s]) =>
+      '<button type="button" class="st-quiet" data-v="spot" data-at="' + s + '" aria-label="' + esc(t("跳到 {t}", { t: text })) + '">' + text + "</button>").join("") + "</p>";
+  }
+
   function html(fig, chapters, cues, total, opts) {
     const r = fig.render, alt = plain(fig.alt) || t("讲解视频");
     const btn = (act, label, inner, cls) => '<button type="button" class="st-film-btn' + (cls || "") + '" data-v="' + act + '" aria-label="' + esc(label) + '" title="' + esc(label) + '">' + inner + "</button>";
@@ -48,9 +56,10 @@
       btn("speed", t("播放速度"), speed + "×", " st-film-rate") + btn("full", t("全屏"), svg(ICON.full)) + "</div>" +
       '<div class="st-film-chapters" role="group" aria-label="' + esc(t("章节")) + '">' + chapters.map((c, i) =>
         '<button type="button" data-v="chapter" data-i="' + i + '"><b>' + (i + 1) + "</b> " + rich(c.name) + "</button>").join("") + "</div></div>" +
+      spots(r) +
       (fig.alt ? '<p class="st-cap">' + rich(fig.alt) + "</p>" : "") +
       (opts && opts.problem ? '<div class="st-film-redo"><button type="button" class="st-quiet" data-v="ask">' + esc(t("做个新的")) + "</button>" +
-        '<div class="st-film-sure" hidden><span>' + esc(t("现在的视频会消失，重做大约需要 3～6 分钟。")) + "</span>" +
+        '<div class="st-film-sure" hidden><span>' + esc(t("现在的视频会消失，重做大约需要 5～7 分钟。")) + "</span>" +
         '<button type="button" class="st-quiet" data-st-render data-fresh data-problem="' + esc(opts.problem) + '" data-scene="' + esc(opts.scene || "") + '">' + esc(t("做个新的")) + "</button>" +
         '<button type="button" class="st-quiet" data-v="keep">' + esc(t("取消")) + "</button></div></div>" : "");
   }
@@ -147,6 +156,7 @@
         else if (card.requestFullscreen) card.requestFullscreen().catch(() => {});
       },
       chapter: (b) => { own(); seek(chapters[+b.dataset.i].at); play(); },
+      spot: (b) => seek(+b.dataset.at),
       ask: (b) => { b.hidden = true; q(".st-film-sure").hidden = false; q('[data-v="keep"]').focus(); },
       keep: () => { const b = q('[data-v="ask"]'); b.hidden = false; q(".st-film-sure").hidden = true; b.focus(); },
     };

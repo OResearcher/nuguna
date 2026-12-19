@@ -54,7 +54,8 @@
 
 .st-film-redo { margin-top: 6px; }
 .st-fig + .st-terms { margin-top: 12px; }
-.st-film-sure { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: .84rem; color: var(--st-ink2); }
+.st-film-spots { margin-top: 6px; }
+.st-film-sure, .st-film-spots { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: .84rem; color: var(--st-ink2); }
 
 /* 만드는 중: 플레이어와 같은 크기의 어두운 카드 */
 .st-making { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-height: 220px; aspect-ratio: 16 / 9; max-height: 52vh; width: 100%; padding: 16px; text-align: center; font-size: .9rem; }

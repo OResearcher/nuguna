@@ -1,17 +1,16 @@
-"""예행연습의 눈: 장면을 그리지 않고 끝까지 돌리며 글자와 선의 자리를 적어 두고, 겹치는 글자를 빈자리로 옮길 만큼을 구한다.
+"""장면의 눈: 시운전과 렌더가 도는 동안 글자와 선의 자리를 적어 두고, 겹치는 글자 같은 것을 찾는다.
 
     look = Watch(); look.see(scene, 초)   # 걸음마다
-    nudges, issues = look.settle()        # {글자의 열쇠: [[몇 번째 play 부터, dx, dy], …]}, 옮겨도 남은 문제
+    look._find()                          # 문제들. 사람이 읽는 글은 film/checks/layout.py 가 만든다
+    look.formulas                         # 화면에 만든 식 [(tex, 줄 번호), …]
 
-글자의 열쇠 = "<만든 줄>:<글>"（숫자는 # 로. 값이 변하는 이름표도 하나로 센다）. 렌더는 같은 열쇠로 글자를 옮겨 그린다（moved）.
-식은 바뀌어 가도（Morph）첫 식의 열쇠를 이어받아 같은 만큼 옮겨지므로 도중에 튀지 않는다.
-글자가 도중에 자리를 옮기면 머문 자리마다 따로 구하고, 옮겨 가는 play 동안 앞의 값에서 뒤의 값으로 미끄러진다.
+글자의 열쇠 = "<만든 줄>:<글>"（숫자는 # 로. 값이 변하는 이름표도 하나로 센다）. 식은 바뀌어 가도（Morph）첫 식의 열쇠를 이어받는다.
+글자가 도중에 자리를 옮기면 머문 자리마다 따로 세고, 옮겨 가는 동안은 더 봐준다. 여럿이 나눠 본 것은 snaps 를 이으면 된다.
 """
 from __future__ import annotations
 
 import re
 import sys
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 import manim
@@ -28,9 +27,7 @@ CROSSING = 1.2     # 선이 글자를 지나는 것은 조금 더 봐준다（�
 PASSING = 2.2      # 옮겨 가는 글자는 더 봐준다. 앞 식에서 떠나는 식은 처음에 겹치기 마련이다（초）
 MIN_HEIGHT = 0.16  # 이보다 낮은 글자는 읽기 어렵다
 EMPTY = 1.5        # 빈 화면（초）
-REACH = 1.3        # 글자를 옮겨도 되는 거리. 더 멀면 무엇의 이름인지 모르게 된다
 DRIFT = 0.08       # 한 play 에서 이만큼 움직이면 옮겨 가는 중이다
-MAX_ISSUES = 10
 
 
 def _line() -> int:
@@ -53,6 +50,14 @@ def trace() -> None:
         self.made = _line()
     made.traced = True
     manim.Mobject.__init__ = made
+
+
+def stamp(mob):
+    """베껴 온 물체에 지금 만든 줄을 다시 적는다."""
+    line = _line()
+    for m in mob.get_family():
+        m.made = line
+    return mob
 
 
 def word_key(mob, text: str) -> str:
@@ -87,50 +92,17 @@ def words_in(mobs):
             yield from words_in(mob.submobjects)
 
 
-def _offset(steps: list, play: int, alpha: float) -> tuple[float, float]:
-    """play 번째 움직임이 alpha 만큼 지났을 때 옮길 만큼."""
-    before, now, start = (0.0, 0.0), (0.0, 0.0), None
-    for at, dx, dy in steps:
-        if at <= play:
-            before, now, start = now if start is not None else (dx, dy), (dx, dy), at
-    if start != play:
-        return now
-    k = min(1.0, alpha / 0.4)  # 새 자리에서 비킬 만큼을 일찍 비킨다
-    k = k * k * (3 - 2 * k)
-    return before[0] + (now[0] - before[0]) * k, before[1] + (now[1] - before[1]) * k
-
-
-@contextmanager
-def moved(mobs, nudges: dict, play: int, alpha: float = 1.0):
-    """이 안에서만 글자가 옮겨져 있다. 장면의 셈에는 손대지 않으려고 그릴 때마다 옮겼다 되돌린다."""
-    kept, done = [], set()  # manim 은 묶음과 그 안의 조각을 한 목록에 같이 주기도 한다
-    for mob, text in words_in(mobs) if nudges else ():
-        by = _offset(nudges.get(_key_of(mob, text)) or (), play, alpha)
-        if any(by):
-            for m in mob.family_members_with_points():
-                if id(m) not in done:
-                    done.add(id(m))
-                    kept.append((m, m.points))
-                    m.points = m.points + np.array([by[0], by[1], 0.0])
-    try:
-        yield
-    finally:
-        for m, points in kept:
-            m.points = points
-
-
 @dataclass
 class Word:
     key: str              # 글자의 열쇠（같은 줄에서 만든 같은 글）
     name: str
     line: int
     box: np.ndarray       # x0, y0, x1, y1
-    axis: bool            # 그래프의 눈금 글자: 옮기지 않는다
+    axis: bool            # 그래프의 눈금 글자: 선이 지나가도 된다
     halo: bool            # 둘레에 바탕색 테두리가 있어 가는 선 위에서도 읽힌다
     tex: bool
     order: int            # 그리는 차례. 뒤에 그린 면이 앞의 글자를 가린다
-    held: bool = False    # 네모 같은 면 안에 들어 있다: 옮기지 않는다
-    unit: str = ""        # 머문 자리마다 다른 이름（_units）. 옮길 만큼은 이 단위로 구한다
+    unit: str = ""        # 머문 자리마다 다른 이름（_units）
     going: bool = False   # 옮겨 가는 중
 
 
@@ -146,7 +118,6 @@ class Snap:
     shapes: list[tuple]       # (만든 줄, 굵은가)
     covers: list[tuple]       # 글자를 가릴 수 있는 짙은 면: (그리는 차례, 만든 줄, 둘레의 점들)
     bare: bool = False        # 아무것도 안 보인다
-    zoom: float = 1.0         # 카메라가 다가간 배율. 자리는 모두 다가간 화면의 자리다
 
 
 def _boxes_meet(a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -195,15 +166,16 @@ def _encloses(poly: np.ndarray, x: float, y: float) -> bool:
 @dataclass
 class Watch:
     snaps: list[Snap] = field(default_factory=list)
+    formulas: list[tuple[str, int]] = field(default_factory=list)
 
-    def see(self, scene, dur: float) -> None:
-        """지금 화면을 적는다. 실패해도 영상은 만든다."""
+    def see(self, scene, dur: float, at: float | None = None) -> None:
+        """지금 화면을 at 초부터 dur 초 보이는 것으로 적는다. 실패해도 영상은 만든다."""
         try:
-            self.snaps.append(self._snap(scene, dur))
+            self.snaps.append(self._snap(scene, dur, at))
         except Exception as e:  # noqa: BLE001
             print(f"watch: {e!r}", file=sys.stderr)
 
-    def _snap(self, scene, dur: float) -> Snap:
+    def _snap(self, scene, dur: float, at: float | None) -> Snap:
         fixed = set(scene.camera.fixed_in_frame_mobjects) if isinstance(scene, manim.ThreeDScene) else None
         words: list[Word] = []
         shapes, segs, owner, solid = [], [], [], []
@@ -215,6 +187,10 @@ class Watch:
             if not parts:
                 return
             seen[0] = True
+            if "parts" in mob.__dict__:  # Formula
+                made = (text, getattr(mob, "made", 0))
+                if made not in self.formulas:
+                    self.formulas.append(made)
             if fixed is not None and not any(m in fixed for m in mob.get_family()):
                 return  # 입체 안의 글자는 카메라가 정한 자리다
             pts = np.concatenate([m.points[:, :2] for m in parts])
@@ -263,15 +239,6 @@ class Watch:
 
         for top in [*scene.mobjects, *(m for m in scene.foreground_mobjects if m not in scene.mobjects)]:
             walk(top, False)
-        for w in words:
-            x, y = (w.box[0] + w.box[2]) / 2, (w.box[1] + w.box[3]) / 2
-            for at, fill, poly, made in solid:
-                low, high = poly.min(0), poly.max(0)
-                if not (low[0] <= x <= high[0] and low[1] <= y <= high[1]) or not _encloses(poly, x, y):
-                    continue
-                # 글자보다 크지 않게 감싼 면（칸, 막대）안의 글자는 그 칸의 이름이다
-                if (high[0] - low[0]) * (high[1] - low[1]) < 14 * (w.box[2] - w.box[0]) * max(w.box[3] - w.box[1], 0.3):
-                    w.held = True
         beat = max(len(getattr(scene, "beats", ())), 1)
         low = min((w.order for w in words), default=0)
         covers = [(at, made, poly) for at, fill, poly, made in solid if fill > 0.75 and at > low]
@@ -284,14 +251,14 @@ class Watch:
             covers = [(at, made, (poly - mid[:2]) * zoom) for at, made, poly in covers]
             for w in words:
                 w.box = (w.box - mid) * zoom
-        return Snap(scene.renderer.num_plays, round(float(scene.renderer.time or 0), 2), dur, beat, words,
-                    lines,
-                    np.concatenate(owner) if owner else np.zeros(0, dtype=int), shapes, covers, not seen[0], zoom)
+        at = float(scene.renderer.time or 0) if at is None else at
+        return Snap(scene.renderer.num_plays, round(at, 2), dur, beat, words, lines,
+                    np.concatenate(owner) if owner else np.zeros(0, dtype=int), shapes, covers, not seen[0])
 
     # ---------- 살피기 ----------
 
-    def _units(self) -> dict[str, list[tuple[int, str]]]:
-        """글자마다 머문 자리로 나눈다 → {열쇠: [(시작 play, 단위 이름), …]}. 옮겨 가는 play 는 다음 자리에 넣는다."""
+    def _units(self) -> None:
+        """글자마다 머문 자리로 나눠 unit 과 going 을 적는다. 옮겨 가는 play 는 다음 자리에 넣는다."""
         path: dict[str, dict[int, list]] = {}
         for s in self.snaps:
             for key in dict.fromkeys(w.key for w in s.words):
@@ -320,14 +287,14 @@ class Watch:
             for w in s.words:
                 w.unit = self._unit(runs, w.key, s.play)
                 w.going = (w.key, s.play) in going and w.unit in settled
-        return runs
 
     @staticmethod
     def _unit(runs: dict, key: str, play: int) -> str:
         return next(unit for at, unit in reversed(runs[key]) if at <= play)
 
-    def _find(self, nudges: dict) -> list[dict]:
+    def _find(self) -> list[dict]:
         """문제들 {"what", "keys": 글자 열쇠들, "line": 선을 만든 줄, "at", "dur", "beat", "boxes"}. 오래 보이는 것부터."""
+        self._units()
         found: dict[tuple, dict] = {}
 
         def note(kind, keys, snap, names, boxes, made=0):
@@ -342,7 +309,7 @@ class Watch:
                 note("empty", (f"{s.beat}",), s, [], [])
             if not s.words:
                 continue
-            boxes = self._shifted(s, nudges)
+            boxes = np.array([w.box for w in s.words])
             out = (boxes[:, 0] < SAFE[0]) | (boxes[:, 1] < SAFE[1]) | (boxes[:, 2] > SAFE[2]) | (boxes[:, 3] > SAFE[3])
             for i in np.flatnonzero(out):
                 note("out", (s.words[i].unit,), s, [s.words[i]], [boxes[i]])
@@ -372,15 +339,6 @@ class Watch:
             or a.name == b.name and np.abs(box_a - box_b).max() < 0.05
 
     @staticmethod
-    def _shifted(s: Snap, nudges: dict) -> np.ndarray:
-        boxes = np.array([w.box for w in s.words])
-        for i, w in enumerate(s.words):
-            by = nudges.get(w.unit)
-            if by:
-                boxes[i] += np.array([by[0], by[1], by[0], by[1]]) * s.zoom
-        return boxes
-
-    @staticmethod
     def _crossed(s: Snap, boxes: np.ndarray):
         """선이 속을 지나는 (글자 번호, 그림 번호)."""
         if not len(s.segs):
@@ -399,108 +357,3 @@ class Watch:
                     continue
                 out.append((i, int(n)))
         return out
-
-    # ---------- 옮기기 ----------
-
-    def _cost(self, unit: str, nudges: dict, tries: np.ndarray) -> np.ndarray:
-        """unit 의 글자를 tries（n, 2）만큼씩 옮겨 볼 때 문제가 보이는 시간（n）."""
-        snaps = [s for s in self.snaps if any(w.unit == unit for w in s.words)]
-        if len(snaps) > 70:
-            keep = np.unique(np.linspace(0, len(snaps) - 1, 70).astype(int))
-            scale = sum(s.dur for s in snaps) / max(sum(snaps[i].dur for i in keep), 1e-6)
-            snaps = [snaps[i] for i in keep]
-        else:
-            scale = 1.0
-        cost = np.zeros(len(tries))
-        for s in snaps:
-            boxes = self._shifted(s, {k: v for k, v in nudges.items() if k != unit})
-            mine = [i for i, w in enumerate(s.words) if w.unit == unit]
-            rest = [i for i, w in enumerate(s.words) if w.unit != unit]
-            bad = np.zeros(len(tries), dtype=bool)
-            for i in mine:
-                at = boxes[i] + np.c_[tries, tries] * s.zoom
-                bad |= (at[:, 0] < SAFE[0]) | (at[:, 1] < SAFE[1]) | (at[:, 2] > SAFE[2]) | (at[:, 3] > SAFE[3])
-                if rest:
-                    others = boxes[rest] + [-0.07, -0.05, 0.07, 0.05]  # 닿을 듯한 자리도 피한다
-                    same = np.array([self._same(s.words[i], s.words[j], boxes[i], boxes[j]) for j in rest])
-                    bad |= ((_boxes_meet(_padded(at), others) > 0.005) & ~same).any(axis=1)
-                    # 가까운 글자와 위아래가 뒤바뀌면 무엇의 이름인지 헷갈린다
-                    gap = (others[:, 1] + others[:, 3] - boxes[i][1] - boxes[i][3]) / 2
-                    close = ~same & (np.abs(gap) > 0.12) & (np.abs(gap) < 1.2) \
-                        & (np.minimum(others[:, 2], boxes[i][2]) > np.maximum(others[:, 0], boxes[i][0]))
-                    flip = (np.sign(gap[close][None] - tries[:, 1:2] * s.zoom) != np.sign(gap[close])[None]).any(axis=1)
-                    cost += flip * 0.4 * s.dur * scale
-                for order, _, poly in s.covers:
-                    if order > s.words[i].order:
-                        bad |= np.array([_encloses(poly, *mid) for mid in (at[:, :2] + at[:, 2:]) / 2])
-                if len(s.segs):
-                    core = at + [-0.04, -0.04, 0.04, 0.04]  # 옮길 자리는 선에 닿지도 않게
-                    near = (np.minimum(s.segs[:, 0], s.segs[:, 2]) < core[:, 2].max()) \
-                        & (np.maximum(s.segs[:, 0], s.segs[:, 2]) > core[:, 0].min()) \
-                        & (np.minimum(s.segs[:, 1], s.segs[:, 3]) < core[:, 3].max()) \
-                        & (np.maximum(s.segs[:, 1], s.segs[:, 3]) > core[:, 1].min())
-                    if near.any():
-                        hit = _inside(s.segs[near], core)
-                        thick = np.array([b for _, b in s.shapes])[s.owner[near]]
-                        if s.words[i].halo:  # 가는 선 위는 읽히지만 빈자리가 있으면 거기가 낫다
-                            cost += (hit[:, ~thick].sum(axis=1) > 0.03) * 0.15 * s.dur * scale
-                            hit = hit[:, thick]
-                        bad |= hit.sum(axis=1) > 0.03
-            cost += bad * s.dur * scale * (0.5 if s.words[mine[0]].going else 1)
-        return cost
-
-    def settle(self) -> tuple[dict, list[dict]]:
-        """겹친 글자를 가까운 빈자리로 옮긴다 → (옮긴 만큼, 남은 문제)."""
-        turns = np.array([0, 8, 4, 12, 2, 6, 10, 14, 1, 3, 5, 7, 9, 11, 13, 15]) * np.pi / 8
-        tries = np.array([[r * np.cos(a), r * np.sin(a)] for r in np.arange(0.1, REACH + 0.01, 0.1) for a in turns]).round(3)
-        runs = self._units()
-        before = {unit: units[n - 1][1] for units in runs.values() for n, (_, unit) in enumerate(units) if n}
-        first: dict[str, float] = {}
-        stuck: dict[str, bool] = {}
-        for s in self.snaps:
-            for w in s.words:
-                first.setdefault(w.unit, s.at)
-                stuck[w.unit] = stuck.get(w.unit, False) or w.axis or w.held and not w.going
-        nudges: dict[str, list[float]] = {}
-        given_up: set[tuple] = set()
-        for _ in range(30):
-            todo = next((f for f in self._find(nudges) if f["kind"] in ("out", "meet", "pass", "line", "cover")
-                         and (f["kind"], *f["keys"], f["made"]) not in given_up), None)
-            if not todo:
-                break
-            best = None
-            # 나중에 나온 글자부터 옮겨 본다
-            for unit in sorted((k for k in todo["keys"] if not stuck.get(k)), key=lambda k: -first.get(k, 0)):
-                now = self._cost(unit, nudges, np.array([nudges.get(unit, [0.0, 0.0])]))[0]
-                cost = self._cost(unit, nudges, tries)
-                # 조금 더 낫다고 멀리 보내지 않고, 앞자리에서 옮긴 쪽으로 이어 간다
-                far = np.hypot(*tries.T) + 0.5 * np.hypot(*(tries - nudges.get(before.get(unit), [0.0, 0.0])).T)
-                i = int(np.argmin(cost + far * 0.4))
-                if cost[i] < min(now * 0.4, now - 0.5) and (best is None or cost[i] < best[0] - 0.25):
-                    best = (cost[i], unit, tries[i])
-            if best is None:
-                given_up.add((todo["kind"], *todo["keys"], todo["made"]))
-                continue
-            nudges[best[1]] = [float(v) + 0.0 for v in best[2]]
-        issues = [self._say(f) for f in self._find(nudges)[:MAX_ISSUES]]
-        steps = {key: [[at, *nudges.get(unit, (0.0, 0.0))] for at, unit in units] for key, units in runs.items()
-                 if any(unit in nudges for _, unit in units)}
-        return steps, issues
-
-    @staticmethod
-    def _say(f: dict) -> dict:
-        def name(w: Word) -> str:
-            return f"{'식' if w.tex else '글자'} ‘{w.name[:24]}’({w.line}행)"
-
-        def where(box) -> str:
-            return f"가로 {box[0]:.1f}~{box[2]:.1f}, 세로 {box[1]:.1f}~{box[3]:.1f}"
-        names = [name(w) for w in f["names"]]
-        what = {
-            "out": lambda: f"{names[0]}: 화면 밖으로 나갑니다 [{where(f['boxes'][0])}]",
-            "meet": lambda: f"{names[0]} [{where(f['boxes'][0])}] 와 {names[1]} [{where(f['boxes'][1])}] 가 겹칩니다",
-            "line": lambda: f"{names[0]} [{where(f['boxes'][0])}] 위로 {f['made']}행의 선이 지나갑니다",
-            "cover": lambda: f"{names[0]}: {f['made']}행의 면에 가려집니다",
-            "small": lambda: f"{names[0]}: 너무 작아 읽기 어렵습니다",
-            "empty": lambda: "화면이 비어 있습니다",
-        }["meet" if f["kind"] == "pass" else f["kind"]]()
-        return {"beat": f["beat"], "at": round(f["at"], 1), "dur": round(f["dur"], 1), "what": what}

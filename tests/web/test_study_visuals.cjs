@@ -150,13 +150,23 @@ test("예전 동영상: at 은 dur 를 더해 구하고 자막 줄이 없다", (
   assert.equal(v.currentTime, 4);
 });
 
+test("남은 문제: 시각이 있는 것만 단추로, 누르면 그 자리로", () => {
+  const { F } = load();
+  assert.doesNotMatch(F.draw({ ...MANIM, render: { ...MANIM.render, issues: [{ check: "tree", what: "x" }] } }, {}).innerHTML, /st-film-spots/);
+  const el = F.draw({ ...MANIM, render: { ...MANIM.render, issues: [{ check: "layout", what: "비밀", at: 25 }, { check: "layout", what: "y", at: 12.5 }, { check: "layout", what: "z", at: 12.7 }, { check: "pace", what: "p", at: 40 }] } }, {});
+  assert.match(el.innerHTML, /data-at="12\.7"[^>]*>0:12<\/button><button[^>]*data-at="25"[^>]*>0:25</);
+  assert.doesNotMatch(el.innerHTML, /비밀/);
+  press(el, { v: "spot", at: "25" });
+  assert.equal(el.querySelector("video").currentTime, 25);
+});
+
 test("새로 만들기: 문제가 있을 때만, 확인 단추는 fresh 로 render", () => {
   const { F } = load();
   assert.doesNotMatch(F.draw(MANIM, {}).innerHTML, /data-fresh/);
   assert.match(F.draw(MANIM, { problem: "p1", scene: "concept/film" }).innerHTML, /data-st-render data-fresh data-problem="p1" data-scene="concept\/film"/);
 });
 
-test("만드는 중: 네 단계, 개념 영상은 다른 문제의 작업도 같은 것", () => {
+test("만드는 중: 세 단계, 개념 영상은 다른 문제의 작업도 같은 것", () => {
   const { F, data } = load();
   data.jobs = [{ id: "j7", kind: "render", state: "running", stage: "code", key: "p9/concept/film", concept: "c1" }];
   const html = F.draw({ kind: "manim", render: { state: "running" } }, { problem: "p1", scene: "concept/film", concept: "c1" }).innerHTML;
