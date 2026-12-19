@@ -69,7 +69,7 @@ def add_film(library: Path, folder: Path):
     study = library / sample.PID / "study"
     info = next(p for p in sorted(folder.glob("*.json")) if p.with_suffix(".mp4").exists())
     render = json.loads(info.read_text(encoding="utf-8"))
-    render = {k: render[k] for k in ("file", "dur", "sections", "cues", "poster") if render.get(k)}
+    render = {k: render[k] for k in ("file", "dur", "sections", "cues", "poster", "issues") if render.get(k)}
     media = study / "media"
     media.mkdir(exist_ok=True)
     shutil.copy(folder / render["file"], media / render["file"])

@@ -151,8 +151,8 @@
   kinds.add("road", drawn(roadHtml));
 
   /* 아직 볼 것이 없는 상태. opts.problem 이 있어야 만들기 단추를 낸다 */
-  /* ---------- 동영상을 만드는 중: 네 단계와 흐른 시간 ---------- */
-  const stages = () => [["plan", PR.t("写脚本")], ["code", PR.t("画场景")], ["check", PR.t("检查画面")], ["render", PR.t("生成视频")]];
+  /* ---------- 동영상을 만드는 중: 세 단계와 흐른 시간 ---------- */
+  const stages = () => [["plan", PR.t("写脚本")], ["code", PR.t("画场景")], ["render", PR.t("生成视频")]];
   /* 개념 장면은 다른 문제에서 만들고 있을 수 있다: 개념 id 와 장면 부분이 같으면 같은 작업 */
   function renderJob(problem, scene, concept) {
     const jobs = (S() && S().data && S().data.jobs) || [];
@@ -174,7 +174,7 @@
     const o = opts || {}, job = renderJob(o.problem, o.scene, o.concept);
     return '<div class="st-making"><p role="status">' + esc(k.busy()) + '</p><div class="st-making-now" data-problem="' + esc(o.problem || "") + '" data-scene="' + esc(o.scene || "") +
       '" data-concept="' + esc(o.concept || "") + '" data-sig="' + esc(jobSig(job)) + '">' + stagesHtml(job) + "</div>" +
-      '<p class="st-made-alt">' + esc(PR.t("大约需要 3～6 分钟。可以先看下一个场景。")) + "</p></div>";
+      '<p class="st-made-alt">' + esc(PR.t("大约需要 5 分钟。可以先看下一个场景。")) + "</p></div>";
   }
   /* 작업이 바뀌면 카드 안만 고친다 */
   if (PR.on) PR.on("study-jobs", () => {
