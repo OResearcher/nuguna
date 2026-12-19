@@ -76,7 +76,7 @@
     const v = E.visuals();
     return '<div class="se-group"><div class="se-title" id="seH-visuals">' + esc(PR.t("讲解里的图")) + '</div><p class="se-hint">' + esc(PR.t("开启后，AI 会在需要的场景做出来放进去。制作会多花一些时间。")) + "</p>" +
       '<div role="group" aria-labelledby="seH-visuals">' + toggle("manim", PR.t("讲解里加入视频（Manim）"), v.manim) +
-      '<p class="se-hint">' + esc(PR.t("每个概念做一个讲清“为什么”的视频。一个大约需要 5 分钟。")) + "</p>" + toggle("archify", PR.t("讲解里加入图解"), v.archify) + "</div></div>";
+      '<p class="se-hint">' + esc(PR.t("每个概念做一个讲清“为什么”的视频。一个大约需要 5～7 分钟。")) + "</p>" + toggle("archify", PR.t("讲解里加入图解"), v.archify) + "</div></div>";
   }
   const popHtml = () =>
     '<div class="se-pop" id="sePop" role="group" aria-label="' + PR.t("模型和思考强度") + '">' +

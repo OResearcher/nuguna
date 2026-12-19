@@ -59,7 +59,7 @@
       spots(r) +
       (fig.alt ? '<p class="st-cap">' + rich(fig.alt) + "</p>" : "") +
       (opts && opts.problem ? '<div class="st-film-redo"><button type="button" class="st-quiet" data-v="ask">' + esc(t("做个新的")) + "</button>" +
-        '<div class="st-film-sure" hidden><span>' + esc(t("现在的视频会消失，重做大约需要 5 分钟。")) + "</span>" +
+        '<div class="st-film-sure" hidden><span>' + esc(t("现在的视频会消失，重做大约需要 5～7 分钟。")) + "</span>" +
         '<button type="button" class="st-quiet" data-st-render data-fresh data-problem="' + esc(opts.problem) + '" data-scene="' + esc(opts.scene || "") + '">' + esc(t("做个新的")) + "</button>" +
         '<button type="button" class="st-quiet" data-v="keep">' + esc(t("取消")) + "</button></div></div>" : "");
   }
