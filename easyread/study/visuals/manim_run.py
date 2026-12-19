@@ -61,7 +61,7 @@ def _scene(code_file: Path):
     return cls()
 
 
-def _issues(look, measures: list[dict]) -> list[dict]:
+def _issues(look, measures: list[dict], cues: list[dict]) -> list[dict]:
     """본 것과 잰 값의 검사. 작업 폴더에 대본이 있으면 대본과도 견준다."""
     from .film import checks
     from .film.model import Script
@@ -70,7 +70,7 @@ def _issues(look, measures: list[dict]) -> list[dict]:
         script = Script.from_json(json.loads(Path("script.json").read_text(encoding="utf-8")))
     except (OSError, ValueError):
         script = None
-    return [i.to_json() for i in checks.run("seen", checks.Subject(script=script, seen=look, measures=measures))]
+    return [i.to_json() for i in checks.run("seen", checks.Subject(script=script, seen=look, measures=measures, cues=cues))]
 
 
 # ---------- 시운전 ----------
@@ -109,7 +109,7 @@ def dry(code_file: Path, out_dir: Path, key: str) -> dict:
     if total <= 0:
         raise RuntimeError("동영상이 만들어지지 않습니다（self.play 나 self.wait 가 필요합니다）")
     beats = _lengths(scene.beats, total)
-    result = {"dur": total, "sections": _chapters(scene.beats, total), "beats": beats, "issues": _issues(look, scene.measures)}
+    result = {"dur": total, "sections": _chapters(scene.beats, total), "beats": beats, "issues": _issues(look, scene.measures, scene.cues)}
     try:  # 살펴볼 그림은 없어도 된다
         from .sheet import make
 
@@ -311,7 +311,7 @@ def render(code_file: Path, out_dir: Path, key: str) -> dict:
         at += r["dur"]
     total = round(at, 2)
     sections = _chapters(beats, total)
-    result = {"file": movie.name, "dur": total, "sections": sections, "cues": cues, "issues": _issues(look, measures)}
+    result = {"file": movie.name, "dur": total, "sections": sections, "cues": cues, "issues": _issues(look, measures, cues)}
     try:  # 대표 그림은 없어도 영상은 성공이다
         from .sheet import poster
 

@@ -32,7 +32,7 @@
 
   /* 고치지 못하고 남은 자리 문제: 시각만 알린다（what 은 AI 가 읽는 글이라 보이지 않는다） */
   function spots(r) {
-    const at = new Map((r.issues || []).filter((i) => i && i.at != null).sort((a, b) => a.at - b.at).map((i) => [clock(i.at), +i.at]));
+    const at = new Map((r.issues || []).filter((i) => i && i.check === "layout" && i.at != null).sort((a, b) => a.at - b.at).map((i) => [clock(i.at), +i.at]));
     if (!at.size) return "";
     return '<p class="st-film-spots"><span>' + esc(t("文字可能重叠或看不清的地方")) + "</span>" + Array.from(at, ([text, s]) =>
       '<button type="button" class="st-quiet" data-v="spot" data-at="' + s + '" aria-label="' + esc(t("跳到 {t}", { t: text })) + '">' + text + "</button>").join("") + "</p>";

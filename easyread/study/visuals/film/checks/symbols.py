@@ -1,4 +1,4 @@
-"""식에 나오는 기호가 기호표에 다 있고, 설명보다 먼저 쓰이지 않는지 본다."""
+"""식에 나오는 기호가 기호표에 다 있고, 설명보다 먼저 쓰이지 않고, 자막이 그 뜻을 말하는지 본다."""
 from __future__ import annotations
 
 import re
@@ -92,6 +92,12 @@ def symbols_in(tex: str) -> list[str]:
                               for base, sub in _walk(tokens)))
 
 
+def _told(name: str, says: str) -> bool:
+    """자막이 기호의 뜻을 말하나: 뜻의 낱말 절반이 자막에 나온다."""
+    words = [w for w in re.findall(r"\w+", name) if len(w) > 1] or [name]
+    return 2 * sum(w in says for w in words) >= len(words)
+
+
 @add("symbols", at="script")
 def symbols(s: Subject):
     script = s.script
@@ -116,6 +122,15 @@ def symbols(s: Subject):
     lines = [(line.tex, line.node) for line in script.formulas]
     if script.law:
         lines.append((script.law["tex"], ""))
+    used = {n for tex, _ in lines for n in symbols_in(tex)}
+    chapters = script.chapters()
+    for symbol in script.symbols:
+        if symbol.name and used.intersection(symbols_in(symbol.tex)):
+            until = at.get(symbol.node, len(chapters) - 1)
+            if not _told(symbol.name, " ".join(c.say for c in chapters[:until + 1])):
+                yield Issue("symbols", f"기호 ‘{symbol.tex}’ 가 무엇인지({symbol.name}) 말하는 자막이 없습니다. 그 기호가 처음 나오는 장의 say 에서 뜻을 말하거나, "
+                            "물음에 필요 없는 기호면 식에서 빼세요", node=symbol.node)
+
     missing, early = set(), set()
     for tex, node in lines:
         for n in symbols_in(tex):

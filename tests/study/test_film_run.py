@@ -99,6 +99,8 @@ class RunnerTest(unittest.TestCase):
 
 
 class _Nothing:
+    snaps = []
+
     def _find(self):
         return []
 

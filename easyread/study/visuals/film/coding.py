@@ -14,7 +14,7 @@ from .model import Issue, Script
 
 CODE_RULES = """# 코드 규칙
 - `class Lesson(Film)` 하나(space 를 쓰면 `Film3D`)에 construct 를 씁니다.
-- 장은 대본의 차례와 이름 그대로 `self.beat(이름, 자막)` 으로 시작합니다. 하나도 빼거나 더하지 않습니다. 각 장에는 self.play 나 self.wait 가 있어야 합니다.
+- 장은 대본의 차례와 이름 그대로 `self.beat(이름, 자막)` 으로 시작합니다. 하나도 빼거나 더하지 않습니다. 각 장에는 self.play 나 self.wait 가 있어야 합니다. 한 장이 12초를 넘으면 그림이 바뀌는 자리에서 `self.say` 로 지금 보이는 것을 이어 말합니다(대본에 있는 숫자와 기호만).
 - 장마다 공용 그림의 변화는 하나입니다. 다음 장은 앞 장의 물체를 변형해 이어 갑니다. 지우고 다시 만들지 않습니다.
 - 같은 자리에 새것이 들어올 때는 `self.play(self.put("자리", 물체))` 를 씁니다. 대본의 places 대로 자리를 나눕니다. law 가 있으면 `Formula` 하나에 조각으로 나눠 `self.put("law", …)` 로 맨 위에 두고, 조각과 그것이 가리키는 그림을 같은 색으로 칠하며 하나씩 짚습니다.
 - facts 마다 그 값이 그림에 나타난 순간에 `self.measure("id", 값)` 을 부릅니다. 값은 화면의 물체에서 잽니다: `plane.p2c(dot.get_center())[0]`, `bar.width / K`. 계산식이나 tracker 값을 그대로 넣지 않습니다.

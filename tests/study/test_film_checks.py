@@ -1,10 +1,11 @@
 """기계 검증: 틀린 것은 잡고, 맞는 대본과 본보기 영상에는 말이 없어야 한다."""
 import importlib.util
+import json
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from easyread.study.visuals.film import checks
+from easyread.study.visuals.film import checks, scripting
 from easyread.study.visuals.film.checks import Subject
 from easyread.study.visuals.film.checks.formula import flaws
 from easyread.study.visuals.film.checks.symbols import symbols_in
@@ -15,8 +16,8 @@ FILMS = Path(__file__).parents[2] / "easyread/study/visuals/films"
 
 def script(**kw) -> Script:
     raw = {"question": "코일 전류는 왜 늦게 차오를까?", "needs": ["b"], "order": ["a", "b"],
-           "nodes": [{"id": "a", "title": "남은 거리", "needs": ["len"], "say": "남은 만큼 채워요.", "change": "막대"},
-                     {"id": "b", "title": "지수", "needs": ["a"], "say": "지수 모양으로 줄어요. 0.37배예요.", "change": "곡선"},
+           "nodes": [{"id": "a", "title": "남은 거리", "needs": ["len"], "say": "코일 전류는 시간마다 남은 만큼 채워요.", "change": "막대"},
+                     {"id": "b", "title": "지수", "needs": ["a"], "say": "박자마다 지수 모양으로 줄어요. 0.37배예요.", "change": "곡선"},
                      {"id": "len", "title": "길이", "how": "floor"}],
            "symbols": [{"tex": "I_{L}", "name": "코일 전류", "value": "0~2", "where": "막대", "node": "a"},
                        {"tex": "t", "name": "시간", "value": "0~5", "where": "가로축", "node": "a"},
@@ -65,6 +66,20 @@ class ScriptTest(unittest.TestCase):
         self.assertIn("‘R’", whats(formulas=[{"tex": "I_L R", "node": "b"}]))
         self.assertIn("설명하기 전", whats(formulas=[{"tex": r"\tau", "node": "a"}]))
         self.assertIn("없는 노드", whats(symbols=[{"tex": "t", "name": "시간", "value": "1", "where": "축", "node": "zz"}]))
+
+    def test_symbol_is_told_in_a_caption(self):
+        self.assertIn("‘t’ 가 무엇인지(걸린 시각)", whats(symbols=[{"tex": "t", "name": "걸린 시각", "value": "0~5", "where": "가로축", "node": "a"}]))
+
+    def test_the_example_in_the_prompt_keeps_the_rules(self):
+        self.assertEqual([i.what for i in checks.run("script", Subject(script=Script.from_json(json.loads(scripting.EXAMPLE))))], [])
+
+    def test_pace(self):
+        long = {"id": "a", "title": "남은 거리", "needs": ["len"], "say": "코일 전류는 시간마다 남은 만큼 채워요.", "change": "막대", "sec": 20}
+        self.assertIn("2장이 20초", whats(nodes=[long, *({"id": "b", "title": "지수", "needs": ["a"], "say": "박자마다 줄어요. 0.37배예요.", "change": "곡선"},
+                                                              {"id": "len", "title": "길이", "how": "floor"})]))
+        seen = SimpleNamespace(snaps=[SimpleNamespace(at=0.0, dur=30.0)], formulas=[], _find=lambda: [])
+        found = checks.run("seen", Subject(seen=seen, cues=[{"at": 0.0, "text": "짧다"}, {"at": 5.0, "text": "길다"}]))
+        self.assertEqual([(i.check, i.at, i.dur) for i in found], [("pace", 5.0, 10.0)])
 
     def test_numbers(self):
         self.assertIn("0.3679", whats(facts=[{"id": "left", "expr": "exp(-1)", "value": 0.73}]))
