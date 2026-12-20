@@ -52,10 +52,8 @@
   .st-picks { font-size: .92rem; } .st-picks td, .st-picks th { padding-inline: 8px; } .st-picks th { white-space: normal; }
 }
 
-/* 그림이 작아지면 viewBox 단위 글자도 같이 줄어드니, 칸이 좁을수록 글자를 키운다 */
+/* 그림 글자: 낮은 창에서 조금 키우고, 칸이 좁을수록 더 키운다（viewBox 단위라 그림과 같이 줄어든다）. 폭 규칙이 뒤에 있어 이긴다 */
+@media (max-height: 800px) { .st-fig-in text { font-size: 21px; } .st-fig .s { font-size: 18px; } }
 @container st-main (max-width: 760px) { .st-fig-in text { font-size: 23px; } .st-fig .s { font-size: 20px; } .st-fig .big { font-size: 28px; } }
 @container st-main (max-width: 560px) { .st-fig-in text { font-size: 28px; } .st-fig .s { font-size: 25px; } .st-fig .big { font-size: 33px; } }
 
-/* 높이: 창 기준 */
-@media (max-height: 800px) { .st-fig-in text { font-size: 21px; } .st-fig .s { font-size: 18px; } }
-@media (max-height: 800px) { @container st-main (max-width: 760px) { .st-fig-in text { font-size: 23px; } .st-fig .s { font-size: 20px; } } }
