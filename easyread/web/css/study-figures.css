@@ -1,0 +1,54 @@
+/* 문제집 모드의 그림 조각: graph·svg·식 띠(.st-strip)·길(.st-road)·식 줄(.st-lines)·표(.st-picks).
+   .st-fig 상자 안쪽과 이 조각들의 모양만 여기서 정한다. 장면 안에서 어디에 놓이는지는 study.css 가 정한다. */
+.st-fig { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: 16px; } .st-fig:empty { display: none; }
+.st-fig-in { min-width: 0; }
+.st-fig-in[data-kind="svg"], .st-fig-in[data-kind="graph"] { height: clamp(220px, 42vh, 460px); }
+.st-fig-in > svg { width: 100%; height: 100%; stroke: none; }
+.st-fig-in text { fill: var(--st-ink); font-size: 19px; font-family: inherit; }
+.st-fig .s { font-size: 16px; } .st-fig .d { fill: var(--st-ink2); } .st-fig .h { font-weight: 700; } .st-fig .big { font-size: 25px; font-weight: 700; }
+.st-fig .fa { fill: var(--st-a); } .st-fig .fb { fill: var(--st-b); } .st-fig .fc { fill: var(--st-c); } .st-fig .ft { fill: var(--st-t); }
+.st-fig .pa { fill: var(--st-a-line); } .st-fig .pb { fill: var(--st-b-line); } .st-fig .pc { fill: var(--st-c-line); } .st-fig .pt { fill: var(--st-t-line); } .st-fig .pi { fill: var(--st-ink); }
+.st-fig .ln { fill: none; stroke: var(--st-ink); stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; }
+.st-fig .ln.thin { stroke-width: 1.8; stroke: var(--st-rule); } .st-fig .ln.dash { stroke-dasharray: 1 8; stroke-width: 2.6; }
+.st-fig .ln.sa { stroke: var(--st-a-line); } .st-fig .ln.sb { stroke: var(--st-b-line); } .st-fig .ln.sc { stroke: var(--st-c-line); } .st-fig .ln.st { stroke: var(--st-t-line); }
+.st-fig .st-off { display: none; }
+.st-fig .st-new { animation: st-fade .6s var(--st-ease) both; }
+@keyframes st-fade { from { opacity: 0; } }
+.st-strip { min-width: 0; margin-top: 16px; padding: 14px 18px; border-radius: 12px; background: var(--st-inset); overflow: auto hidden; scrollbar-width: thin; }
+.st-eq { font-size: 1.2rem; } .st-eq .katex { font-size: 1em; } .st-eq .katex-display { margin: 0; }
+
+/* 세로로 놓은 길: 답까지 가는 걸음 */
+.st-road { align-self: center; width: 100%; max-width: 900px; }
+.st-road li { position: relative; display: grid; grid-template-columns: 40px 8.4em minmax(0, 1fr) auto; gap: 0 20px; align-items: center; min-height: clamp(62px, 11vh, 98px); padding: 6px 0; }
+.st-road li:not(.end)::before { content: ""; position: absolute; left: 18px; top: 50%; bottom: -50%; width: 4px; background: var(--st-ink); }
+.st-road .no { position: relative; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--st-ink); color: var(--st-on-ink); font-weight: 700; }
+.st-road strong { font-size: 1.16rem; font-weight: 700; }
+.st-road .what { line-height: 1.5; } .st-road .what small { display: block; font-size: .84rem; color: var(--st-ink2); } .st-road .what .katex { font-size: 1.12em; } .st-road .what.math .katex { font-size: 1.3em; }
+.st-road .a { margin-top: 4px; animation: st-fade .4s var(--st-ease); }
+.st-road .end { min-height: 56px; display: block; } .st-road .end .st-goal { font-size: 1.1rem; min-height: 42px; padding: 0 22px; border-radius: 21px; }
+.st-lines { display: grid; grid-template-columns: minmax(0, max-content) minmax(8em, 18em); align-items: stretch; justify-content: start; }
+.st-lines > * { display: flex; flex-direction: column; justify-content: center; min-width: 0; padding-block: 7px; border-top: 1px solid var(--st-hair); }
+.st-lines > :nth-child(-n+2) { border-top: 0; }
+.st-lines > span { align-items: flex-start; padding-right: 32px; overflow: auto hidden; scrollbar-width: thin; }
+.st-lines .katex { font-size: 1.3rem; } .st-lines p { font-size: .9rem; color: var(--st-ink2); line-height: 1.5; } .st-lines p .katex { font-size: 1.1em; } .st-lines p b:not([class]) { color: var(--st-ink); }
+/* 글 덩어리 안에서 b 나 수식이 flex 로 흩어지지 않게 */
+.st-lines > p { display: block; align-content: center; }
+.st-picks { align-self: center; width: 100%; max-width: 900px; font-size: 1.04rem; border-collapse: collapse; }
+.st-picks td, .st-picks th { padding: clamp(7px, 1.6vh, 15px) 18px; text-align: left; border-top: 1px solid var(--st-hair); font-weight: 400; }
+.st-picks tr:first-child > * { border-top: 0; } .st-picks th .katex { font-size: 1.22em; } .st-picks th { white-space: nowrap; } .st-picks td:last-child { color: var(--st-ink2); }
+.st-picks .right > * { background: var(--st-right); border-color: transparent; } .st-picks .right + tr > * { border-color: transparent; } .st-picks .right td { color: var(--st-ink); } .st-picks .right td:nth-child(2) { color: var(--st-t); font-weight: 700; }
+.st-picks .right th { border-radius: 14px 0 0 14px; } .st-picks .right td:last-child { border-radius: 0 14px 14px 0; }
+
+/* 폭: 가운데 칸 기준 */
+@container st-main (max-width: 639px) {
+  .st-lines { grid-template-columns: minmax(0, 1fr); } .st-lines > span { padding: 7px 0 0; } .st-lines > p { padding-top: 2px; border-top: 0; }
+}
+@container st-main (max-width: 640px) {
+  .st-eq { font-size: 1.05rem; }
+  .st-road li { grid-template-columns: 32px minmax(0, 1fr) auto; gap: 4px 12px; } .st-road li .no { width: 32px; height: 32px; } .st-road li:not(.end)::before { left: 14px; }
+  .st-road li .what { grid-column: 2 / -1; grid-row: 2; } .st-road li .st-act { grid-column: 3; grid-row: 1; padding: 0 14px; } .st-road li.end { display: block; }
+  .st-picks { font-size: .92rem; } .st-picks td, .st-picks th { padding-inline: 8px; } .st-picks th { white-space: normal; }
+}
+
+/* 높이: 창 기준 */
+@media (max-height: 800px) { .st-fig-in text { font-size: 21px; } .st-fig .s { font-size: 18px; } }
