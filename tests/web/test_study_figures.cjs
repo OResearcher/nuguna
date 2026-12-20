@@ -15,6 +15,7 @@ function node(step) {
 function element() {
   return {
     className: "", dataset: {}, attrs: {}, html: "", nodes: null,
+    style: { props: {}, setProperty(k, v) { this.props[k] = v; } },
     setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
     get innerHTML() { return this.html; }, set innerHTML(v) { this.html = v; this.nodes = null; },
     querySelectorAll(sel) {
@@ -107,6 +108,26 @@ test("graph: 원점은 왼쪽 아래, 값이 크면 위와 오른쪽", () => {
   assert.ok(html.includes('cx="' + cx + '"') && html.includes('cy="' + cy + '"'), "점이 계산한 자리에 찍힌다");
   assert.ok(html.includes("ln dash sa"));
   assert.ok(html.includes('class="pt"') && html.includes("ft") && html.includes("fb"), "role 색 class");
+});
+
+test("graph: 오른쪽 끝 점의 이름표가 viewBox 밖으로 나가지 않는다", () => {
+  const F = load();
+  const g = { kind: "graph", x: { max: 10, ticks: [] }, y: { max: 10, ticks: [] }, items: [{ type: "point", at: [10, 5], label: "40" }] };
+  const { X, W } = F.plot(g);
+  assert.ok(+/<text[^>]*x="([\d.]+)"[^>]*>40</.exec(F.html(g))[1] + 40 <= W, "x=max 점의 이름표(약 40 단위 폭)가 W 안에 든다");
+  assert.ok(X(10) + 14 + 40 <= W);
+  assert.ok(F.draw(g).style.aspectRatio === W + " / 388");
+});
+
+test("svg: viewBox 비율이 그림 상자의 aspectRatio 가 된다", () => {
+  const F = load();
+  const el = F.draw({ kind: "svg", svg: SAFE });
+  assert.equal(el.style.aspectRatio, "940 / 388");
+  assert.ok(el.className.includes("st-fit"));
+  const none = F.draw({ kind: "svg", svg: "<svg><g/></svg>" });
+  assert.equal(none.style.aspectRatio, undefined, "viewBox 가 없으면 고정 높이로 둔다");
+  assert.ok(!none.className.includes("st-fit"));
+  assert.equal(F.draw({ kind: "svg", svg: '<svg viewBox="0 0 0 5"><g/></svg>' }).style.aspectRatio, undefined);
 });
 
 test("step 이 있는 조각은 reveal(el, n)으로 n번째까지만 보인다", () => {

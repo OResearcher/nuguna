@@ -46,7 +46,7 @@
   }
 
   /* ---------- graph: 원점은 왼쪽 아래, 값은 축의 단위 ---------- */
-  const W = 940, H = 388, OX = 84, OY = 352, PW = 820, PH = 312;
+  const W = 980, H = 388, OX = 84, OY = 352, PW = 820, PH = 312;
   const num = (v) => String(+(+v).toFixed(1));
   function plot(f) {
     const xm = +(f.x && f.x.max) || 1, ym = +(f.y && f.y.max) || 1;
@@ -132,6 +132,16 @@
     return max;
   }
   const stepParts = (el) => revealParts(el, 1e9);
+  /* 그림의 viewBox 비율을 칸 폭에 맞춘다. viewBox 가 없으면 예전의 고정 높이로 둔다 */
+  function fit(el, h) {
+    if (!el.style || !/^(svg|graph)$/.test(el.dataset.kind)) return;
+    const m = /^\s*<svg\b[^>]*?\sviewBox\s*=\s*["']\s*([-\d.eE+]+)[\s,]+([-\d.eE+]+)[\s,]+([-\d.eE+]+)[\s,]+([-\d.eE+]+)\s*["']/i.exec(h);
+    const w = m ? +m[3] : 0, ht = m ? +m[4] : 0;
+    if (!(w > 0 && ht > 0)) return;
+    el.style.aspectRatio = num(w) + " / " + num(ht);
+    el.style.setProperty("--st-ar", String(+(w / ht).toFixed(4)));
+    el.className += " st-fit";
+  }
   const drawn = (render) => ({
     html: render,
     draw(fig, opts) {
@@ -140,6 +150,7 @@
       const el = wrap(fig);
       if (fig.alt) { el.setAttribute("role", "img"); el.setAttribute("aria-label", S().plain(fig.alt)); }
       el.innerHTML = h;
+      fit(el, h);
       return el;
     },
     steps: stepParts, reveal: revealParts,
