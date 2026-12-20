@@ -56,4 +56,6 @@
 @media (max-height: 800px) { .st-fig-in text { font-size: 21px; } .st-fig .s { font-size: 18px; } }
 @container st-main (max-width: 760px) { .st-fig-in text { font-size: 23px; } .st-fig .s { font-size: 20px; } .st-fig .big { font-size: 28px; } }
 @container st-main (max-width: 560px) { .st-fig-in text { font-size: 28px; } .st-fig .s { font-size: 25px; } .st-fig .big { font-size: 33px; } }
+/* 넓은 종이에서 그림이 해설 옆 칸（종이의 약 60%）으로 가면 그림이 줄어드니 글자를 키운다（study.css 의 나란히 놓기와 같은 조건） */
+@container st-main (min-width: 1120px) { .st-scene:has(> .st-fig:not(:empty)):has(> .st-body) > .st-fig .st-fig-in text { font-size: 24px; } .st-scene:has(> .st-fig:not(:empty)):has(> .st-body) > .st-fig .st-fig-in .s { font-size: 21px; } .st-scene:has(> .st-fig:not(:empty)):has(> .st-body) > .st-fig .st-fig-in .big { font-size: 30px; } }
 

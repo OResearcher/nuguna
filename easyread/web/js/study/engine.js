@@ -147,7 +147,7 @@
     const t = e.target.closest("button");
     if (!t) return;
     if (t.classList.contains("se-btn")) return setOpen(!open);
-    if (t.dataset.tab) { tab = t.dataset.tab; render(); return; }
+    if (t.dataset.tab) { tab = t.dataset.tab; render(); const nt = root.querySelector('[data-tab="' + tab + '"]'); if (nt) nt.focus(); return; }
     if (t.dataset.model !== undefined) { if (t.getAttribute("aria-disabled") !== "true") { E.chooseModel(t.dataset.role, t.dataset.model); render(); } return; }
     if (t.dataset.effort !== undefined) { E.chooseEffort(t.dataset.role, t.dataset.effort); render(); return; }
     if (t.dataset.visual) { const v = E.visuals(), k = t.dataset.visual; PR.study.set({ visuals: Object.assign(v, { [k]: !v[k] }) }); render(); return; }
