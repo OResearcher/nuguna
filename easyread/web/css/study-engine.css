@@ -16,37 +16,63 @@
 .se-level { flex: none; white-space: nowrap; }
 .se-btn svg { width: 14px; height: 14px; stroke-width: 2.2; }
 .se-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
-.se-pop { position: absolute; z-index: 30; right: 0; top: calc(100% + 8px); width: 340px; max-width: calc(100vw - 24px); max-height: calc(100vh - 140px); overflow: auto; overscroll-behavior: contain; padding: 8px; text-align: left; background: var(--ng-panel); color: var(--st-ink); border: 1px solid var(--ng-line); border-radius: 12px; box-shadow: var(--ng-shadow); }
-.se-group + .se-group { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--st-hair); }
-.se-title { padding: 6px 12px 4px; font-size: .84rem; font-weight: 700; }
-.se-hint { margin: -2px 12px 4px; font-size: .74rem; color: var(--st-ink2); }
-.se-opt { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; padding: 7px 12px; border-radius: 12px; text-align: left; }
-/* 묶음이 둘이라 한 항목을 한 줄로: 이름 뒤에 출처를 작게 잇고, 넘치면 출처만 줄인다 */
-.se-opt > span { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.se-opt b { flex: none; font-size: .88rem; font-weight: 600; white-space: nowrap; }
-.se-opt small { min-width: 0; overflow: hidden; font-size: .74rem; color: var(--st-ink2); white-space: nowrap; text-overflow: ellipsis; }
+/* 팝오버: 유리 바탕은 .st-glass가 맡는다 */
+.se-pop { position: absolute; z-index: 30; right: 0; top: calc(100% + 8px); display: flex; flex-direction: column; width: 380px; max-width: calc(100vw - 24px); max-height: calc(100vh - 120px); padding: 6px; border-radius: var(--st-r-panel); text-align: left; color: var(--st-ink); transform-origin: top right; animation: se-in .16s var(--st-ease); }
+@keyframes se-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
+.se-pop :where(h3, p) { margin: 0; }
+/* 목록이 촘촘한 팝오버라 유리를 더 짙게: 뒤의 PDF 글자가 비쳐 읽기를 방해하지 않게（투명도 줄이기에서는 --st-glass 가 종이색이라 그대로 불투명） */
+.se-pop.st-glass { background: color-mix(in srgb, var(--st-glass), var(--st-paper) 90%); }
+/* 역할 스위치: 문제 찾기 / 설명 */
+.se-roles { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 3px; margin: 2px 2px 8px; border-radius: 14px; background: var(--st-soft); }
+.se-role { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; min-height: 48px; padding: 7px 12px; border-radius: 11px; text-align: left; }
+.se-role-name { max-width: 100%; font-size: .74rem; font-weight: 600; color: var(--st-ink2); }
+.se-role-val { max-width: 100%; overflow: hidden; font-size: .86rem; font-weight: 650; color: var(--st-ink); white-space: nowrap; text-overflow: ellipsis; }
+.se-role:hover:not([aria-selected="true"]) { background: var(--st-soft-hover); }
+.se-role[aria-selected="true"] { background: var(--st-paper); box-shadow: 0 1px 3px rgb(0 0 0 / .10), 0 0 0 .5px var(--st-hair); }
+.se-role[aria-selected="true"] .se-role-name { color: var(--st-ink); }
+/* 본문: 고른 역할 하나만 */
+.se-panel { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 2px 4px; }
+.se-sec + .se-sec { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--st-hair); }
+.se-h { padding: 2px 10px 6px; font-size: .74rem; font-weight: 650; color: var(--st-ink2); }
+.se-hint { margin: 0 10px 8px; font-size: .76rem; line-height: 1.45; color: var(--st-ink2); }
+/* 모델 줄: 출처별 묶음 */
+.se-list { display: flex; flex-direction: column; gap: 1px; }
+.se-group-h { padding: 8px 10px 3px; font-size: .7rem; font-weight: 600; color: var(--st-ink2); }
+.se-follow { margin-bottom: 2px; }
+.se-opt { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 6px 10px; border-radius: 10px; text-align: left; }
+.se-name { flex: none; max-width: 70%; overflow: hidden; font-size: .88rem; font-weight: 550; white-space: nowrap; text-overflow: ellipsis; }
+.se-sub { flex: 1 1 auto; min-width: 0; overflow: hidden; font-size: .74rem; color: var(--st-ink2); white-space: nowrap; text-overflow: ellipsis; }
+.se-badge { flex: none; padding: 1px 6px; border-radius: 6px; font-size: .7rem; font-weight: 600; color: var(--st-ink2); box-shadow: inset 0 0 0 1px var(--st-hair); }
+.se-opt svg { flex: none; margin-left: auto; width: 16px; height: 16px; }
 .se-opt:hover:not([aria-disabled="true"]) { background: var(--st-soft-hover); }
 .se-opt[aria-checked="true"] { background: var(--st-soft); }
-.se-opt[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
-.se-effort { margin-top: 6px; padding: 10px 6px 4px; border-top: 1px solid var(--st-hair); }
-.se-h { display: block; margin-bottom: 6px; font-size: .78rem; font-weight: 600; color: var(--st-ink2); }
-.se-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.se-chip { display: inline-flex; align-items: baseline; gap: 4px; height: 30px; padding: 0 12px; border-radius: 15px; background: var(--st-soft); font-size: .82rem; line-height: 30px; }
-.se-chip small { font-size: .7rem; color: var(--st-ink2); }
-.se-chip:hover { background: var(--st-soft-hover); }
-.se-chip[aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--st-ink); font-weight: 650; }
-.se-note { margin: 10px 6px 4px; font-size: .76rem; line-height: 1.45; color: var(--st-ink2); }
-.se-link { margin: 0 6px 4px; font-size: .8rem; text-decoration: underline; text-underline-offset: 3px; }
+.se-opt[aria-checked="true"] .se-name { font-weight: 650; }
+.se-opt[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+/* 추론 강도: 분할 선택 */
+.se-seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; margin: 0 6px; padding: 2px; border-radius: 10px; background: var(--st-soft); }
+.se-seg-opt { height: 30px; padding: 0 2px; border-radius: 8px; overflow: hidden; font-size: .74rem; font-weight: 550; white-space: nowrap; text-overflow: ellipsis; }
+.se-seg-opt:hover:not([aria-checked="true"]) { background: var(--st-soft-hover); }
+.se-seg-opt[aria-checked="true"] { background: var(--st-paper); box-shadow: 0 1px 3px rgb(0 0 0 / .10), 0 0 0 .5px var(--st-hair); font-weight: 650; }
+.se-seg-note { margin: 6px 10px 0; font-size: .72rem; color: var(--st-ink2); }
+/* 바닥: 조용한 한 줄 */
+.se-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 6px; padding: 8px 10px 4px; border-top: 1px solid var(--st-hair); }
+.se-note { font-size: .72rem; color: var(--st-ink2); }
+.se-link { flex: none; font-size: .76rem; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+:root[data-theme="dark"] :is(.se-role, .se-seg-opt)[aria-selected="true"], :root[data-theme="dark"] .se-seg-opt[aria-checked="true"] { box-shadow: 0 0 0 .5px var(--st-rule); }
+@media (prefers-reduced-motion: reduce) { .se-pop { animation: none; } }
 /* 막대의 다른 단추가 글을 감추는 폭에서는 모델 아이콘만 남긴다 */
 @media (min-width: 1090px) and (max-width: 1360px), (max-width: 760px) {
   #stEngine .se-ico { display: block; width: 18px; height: 18px; }
   #stEngine .se-btn :is(.se-label, .se-level, svg:not(.se-ico)) { display: none; }
 }
-@media (max-width: 760px) { .se-pop { position: fixed; top: var(--desk-first-row); right: 8px; } }
+@media (max-width: 760px) { .se-pop { position: fixed; top: var(--desk-first-row); right: 8px; width: min(380px, calc(100vw - 16px)); } }
 
 /* 설명에 넣을 그림: 켜고 끄는 스위치 */
-.se-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 40px; padding: 4px 6px; border-radius: 10px; text-align: left; font-size: .86rem; }
+.se-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 6px 10px; border-radius: 10px; text-align: left; }
 .se-switch:hover { background: var(--st-soft); }
+.se-switch-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.se-switch-text .se-name { max-width: none; overflow: visible; font-size: .86rem; white-space: normal; text-overflow: clip; }
+.se-switch-text .se-sub { flex: none; overflow: visible; font-size: .72rem; line-height: 1.4; white-space: normal; text-overflow: clip; }
 .se-switch i { flex: none; width: 36px; height: 22px; padding: 2px; border-radius: 11px; background: var(--st-soft-hover); box-shadow: inset 0 0 0 1px var(--st-rule); }
 .se-switch i::after { content: ""; display: block; width: 18px; height: 18px; border-radius: 50%; background: var(--st-paper); box-shadow: 0 1px 2px rgb(0 0 0 / .3); transition: transform .2s var(--st-ease); }
 .se-switch[aria-checked="true"] i { background: var(--st-ink); box-shadow: none; }

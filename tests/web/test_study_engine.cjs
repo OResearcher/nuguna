@@ -92,3 +92,22 @@ test("쓰일 AI: 문서 값, 없으면 설정 값, 그것도 없으면 기본 �
   assert.equal(E.pick("scan", { model: "", effort: "" }, [], "", study).model, null);
   assert.equal(E.summary("lesson"), "");
 });
+
+test("E.short: Claude 접두는 Opus·Sonnet·Haiku·Fable 앞에서만 뗀다", () => {
+  const { E } = load();
+  assert.equal(E.short("Claude Opus 5.5"), "Opus 5.5");
+  assert.equal(E.short("기본값 따름(Claude Opus 5.5)"), "기본값 따름(Opus 5.5)");
+  assert.equal(E.short("Claude Sonnet 5.5 · 높음"), "Sonnet 5.5 · 높음");
+  assert.equal(E.short("GPT-5.5"), "GPT-5.5");
+  assert.equal(E.short("Claude Code"), "Claude Code");
+});
+
+test("E.groups: 출처별로 처음 나온 차례를 지켜 묶는다", () => {
+  const { E } = load();
+  const cc = (id) => ({ id, source: "Claude Code" });
+  const g = E.groups([cc("a"), { id: "x", source: "Codex CLI" }, cc("b"), cc("c"), cc("d")]);
+  assert.equal(g.length, 2);
+  assert.deepEqual([...g.map((x) => x.source)], ["Claude Code", "Codex CLI"]);
+  assert.deepEqual([...g[0].items.map((m) => m.id)], ["a", "b", "c", "d"]);
+  assert.deepEqual([...E.groups([{ id: "n" }]).map((x) => x.source)], [""]);
+});
