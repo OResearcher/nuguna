@@ -214,12 +214,26 @@
     S.go({ mode: "learn", problem: pid, scene: ids.includes(show) ? show : ids.includes(scene0) ? scene0 : near });
     L.flash(ev.scenes);
   }
+  /* AI 가 고친 것（source "turn:<id>:…"）이면 다시 그린 장면을 찍어 그 채팅에 돌려준다. AI 는 view 로 결과를 본다.
+     그 문제를 보고 있지 않거나 찍을 그림이 없으면 image 없이 알린다（AI 가 기다리지 않게） */
+  const frame = () => (typeof requestAnimationFrame === "function" ? new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))) : Promise.resolve());
+  async function sendShot(ev) {
+    const m = /^turn:([0-9a-f]{10}):/.exec(ev.source || "");
+    if (!m) return;
+    let s = null;
+    if (S.now.problem === ev.problem && PR.studyLesson && PR.studyLesson.shot) {
+      await frame();
+      s = await PR.studyLesson.shot().catch(() => null);
+    }
+    await S.api("snapshot", { turn: m[1], problem: ev.problem, scene: s ? s.scene : "", source: ev.source, image: s ? s.image : null }).catch(() => {});
+  }
   let pending = Promise.resolve();
   async function onEdited(ev) {
     if (ev.source) state(ev.source).undone = !!ev.undone;
     try { await Promise.all([loadHistory(ev.problem), redraw(ev)]); } catch (e) { say(e.message); }
     PR.chatBlocks.repaint(); repaintFoot();
     say(ev.undone ? t("已撤销") : t("讲解已修改"));
+    await sendShot(ev);
   }
   PR.on("study-edited", (ev) => { pending = onEdited(ev); });
 

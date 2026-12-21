@@ -73,6 +73,22 @@ class ChatClaudeLeanTest(unittest.TestCase):
         self.assertFalse(cancel.is_set())  # 重试要用同一个 cancel，答完不能把它置上
 
 
+class TextBlocksTest(ChatClaudeLeanTest):
+    @staticmethod
+    def block(*texts):
+        start = json.dumps({"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}}) + "\n"
+        return [start] + [json.dumps({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": x}}}) + "\n" for x in texts]
+
+    def test_text_after_a_tool_call_starts_a_new_paragraph(self):
+        done = [json.dumps({"type": "result", "subtype": "success", "result": "", "usage": {}}) + "\n"]
+        out, _ = self.stream([FakeProc(self.block("보고 ", "있어요.") + self.block("자기 인덕턴스는") + self.block("\n\n끝") + done)])
+        self.assertEqual(out, "보고 있어요.\n\n자기 인덕턴스는\n\n끝")
+        out, _ = self.stream([FakeProc(self.block("첫 줄\n") + self.block("둘째") + done)])
+        self.assertEqual(out, "첫 줄\n\n둘째")
+        out, _ = self.stream([FakeProc(self.block("한 덩어리") + done)])
+        self.assertEqual(out, "한 덩어리")
+
+
 class OtherPathsLeanTest(unittest.TestCase):
     def test_codex_chat_answer_and_retranslate_use_lean_cfg(self):
         seen = []

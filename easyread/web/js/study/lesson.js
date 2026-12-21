@@ -326,7 +326,37 @@
     flashTimer = setTimeout(() => el.classList.remove("st-just-edited"), 1600);
   }
 
-  const api = { expand, mainText, state: () => cur, advance, retreat, load, flash };
+  /* 지금 장면의 그림 판（svg·graph）을 화면에 보이는 그대로 PNG 로 찍는다. AI 가 배우는 사람과 같은 그림을 본다.
+     class 로 정한 색과 굵기는 계산된 값으로 옮겨 적고, 걸음마다 나타나는 조각（data-step）은 모두 보이게 한다. */
+  const SHOT_PROPS = ["fill", "fill-opacity", "stroke", "stroke-width", "stroke-dasharray", "stroke-linecap", "stroke-linejoin", "stroke-opacity",
+    "opacity", "font-size", "font-weight", "font-family", "font-style", "text-anchor", "dominant-baseline", "visibility", "display"];
+  async function shot() {
+    const sc = cur.state === "ready" && cur.scenes[cur.idx];
+    const svg = sc && cur.figEl && (cur.figEl.matches("svg") ? cur.figEl : cur.figEl.querySelector("svg"));
+    const box = svg && svg.getBoundingClientRect();
+    if (!box || box.width < 8 || box.height < 8) return null;
+    const copy = svg.cloneNode(true), from = [svg, ...svg.querySelectorAll("*")], to = [copy, ...copy.querySelectorAll("*")];
+    from.forEach((el, i) => {
+      const cs = getComputedStyle(el), later = el.closest("[data-step]");
+      to[i].setAttribute("style", SHOT_PROPS.filter((k) => !(later && k === "display")).map((k) => k + ":" + cs.getPropertyValue(k)).join(";"));
+      to[i].removeAttribute("class");
+    });
+    const w = Math.round(box.width), h = Math.round(box.height), scale = Math.min(2, 1600 / w);
+    copy.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    copy.setAttribute("width", w); copy.setAttribute("height", h);
+    const img = new Image();
+    await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(copy)); });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
+    const g = canvas.getContext("2d");
+    const bg = getComputedStyle(document.getElementById("stLesson") || document.body).backgroundColor;
+    g.fillStyle = !bg || bg === "transparent" || bg === "rgba(0, 0, 0, 0)" ? "#fff" : bg;
+    g.fillRect(0, 0, canvas.width, canvas.height);
+    g.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return { problem: cur.id, scene: sc.id, image: canvas.toDataURL("image/png") };
+  }
+
+  const api = { expand, mainText, state: () => cur, advance, retreat, load, flash, shot };
   PR.studyLesson = api;
   PR.on("study-now", onNow); PR.on("study-data", onData); PR.on("study-jobs", onJobs); PR.on("study-pick", onPick);
   PR.on("study-lesson", onLesson); PR.on("study-fig", onFig);

@@ -137,7 +137,7 @@ def _plain(v) -> str:
     return " ".join(v.split())[:120] if isinstance(v, str) else ""
 
 
-def chat_context(ws, study, tools: bool = False) -> tuple[dict | None, str]:
+def chat_context(ws, study, tools: bool = False, shot: str = "") -> tuple[dict | None, str]:
     """채팅 요청의 study={problem, scene, at, step} → (저장할 study, 프롬프트에 붙일 글). tools 면 nuguna 도구로 고치라고 안내한다. 틀리거나 없는 문제면 (None, "")."""
     if not isinstance(study, dict):
         return None, ""
@@ -150,7 +150,7 @@ def chat_context(ws, study, tools: bool = False) -> tuple[dict | None, str]:
     scene, concept = _scene(ws, pid, scene_id)
     lang = _lang(ws)
     where = {k: _plain(study.get(k)) for k in ("at", "step")}  # 몇 번째 장면·어느 단계인지
-    text = prompts.chat_context(problem, scene, concept, lang, **where)
+    text = prompts.chat_context(problem, scene, concept, lang, **where, shot=shot)  # shot: 그림 사진을 보는 길（prompts.chat_context）
     lesson = files.load_lesson(ws, pid)
     if lesson:  # 설명이 있어야 고칠 수 있다. 그림 안내는 설정이 꺼져 있어도 넣는다（꺼짐은 자동 생성만 막는다）
         scenes = [(s["id"], s.get("title", "")) for s in lesson.get("scenes", []) if s.get("use") != "concept"]

@@ -1,5 +1,6 @@
 """채팅 한 번 속의 바로 고치기（study/live.py）."""
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -124,3 +125,43 @@ class PublishTest(Base):
         self.turn.close()
         live.publish(self.ws.id, src, PID, self.RESULT)
         self.assertEqual(self.sent, [])
+
+
+PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg=="
+
+
+class ShotTest(Base):
+    """쪽이 찍어 보낸 지금 장면의 사진: MCP view 는 고친 뒤 다시 그린 사진을 기다린다."""
+
+    def test_decode_accepts_only_png_data_urls(self):
+        self.assertTrue(live.decode_png(PNG).startswith(b"\x89PNG"))
+        for bad in (None, "", "data:image/jpeg;base64,iVBORw0KGgo=", "data:image/png;base64,AAAA", "data:image/png;base64,***"):
+            self.assertIsNone(live.decode_png(bad))
+
+    def test_look_returns_the_latest_picture(self):
+        self.assertEqual(live.look(self.ws.id, self.turn.id), {"none": "no-picture"})
+        self.assertTrue(live.put_shot(self.ws.id, self.turn.id, PID, "read", "", PNG))
+        got = live.look(self.ws.id, self.turn.id)
+        self.assertEqual((got["scene"], got["source"]), ("read", ""))
+        self.assertTrue(got["image"].startswith("iVBORw0KGgo"))
+
+    def test_look_after_an_edit_waits_for_that_redraw(self):
+        src = f"turn:{self.turn.id}:m0"
+        live.put_shot(self.ws.id, self.turn.id, PID, "read", "", PNG)  # 질문할 때의 사진
+        self.assertEqual(live.look(self.ws.id, self.turn.id, src, wait=0.05), {"none": "not-drawn"})
+        threading.Timer(0.1, lambda: live.put_shot(self.ws.id, self.turn.id, PID, "read2", src, PNG)).start()
+        got = live.look(self.ws.id, self.turn.id, src, wait=5)
+        self.assertEqual((got["scene"], got["source"]), ("read2", src))
+
+    def test_redraw_without_a_figure_answers_at_once(self):
+        src = f"turn:{self.turn.id}:m0"
+        self.assertTrue(live.put_shot(self.ws.id, self.turn.id, PID, "", src, None))
+        self.assertEqual(live.look(self.ws.id, self.turn.id, src, wait=5), {"none": "no-picture", "problem": PID, "scene": "", "source": src})
+
+    def test_closed_or_foreign_turn_takes_no_picture(self):
+        self.assertFalse(live.put_shot("other-ws", self.turn.id, PID, "read", "", PNG))
+        self.assertFalse(live.put_shot(self.ws.id, self.turn.id, PID, "read", "", "data:image/png;base64,AAAA"))
+        self.turn.close()
+        self.assertFalse(live.put_shot(self.ws.id, self.turn.id, PID, "read", "", PNG))
+        self.assertEqual(live.look(self.ws.id, self.turn.id), {"none": "closed"})
+

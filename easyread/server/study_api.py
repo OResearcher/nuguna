@@ -87,4 +87,10 @@ def post(app, ws, rest: list[str], body: dict) -> dict | None:
         return manage.drop(app, ws, _list(body, "problems", "lesson"))
     if action == "reveal":  # study 폴더 열기
         return manage.reveal(ws)
+    if action == "snapshot":  # 쪽이 고친 뒤 다시 그린 장면을 찍어 보낸다（live.py）
+        ok = live.put_shot(ws.id, body.get("turn"), body.get("problem"), body.get("scene"), body.get("source"), body.get("image"))
+        return {"ok": ok}
+    if action == "look":  # MCP view: 지금 장면의 사진（고친 뒤면 다시 그린 사진을 기다린다）
+        wait = body.get("wait") if isinstance(body.get("wait"), (int, float)) else 0
+        return live.look(ws.id, body.get("turn"), str(body.get("after") or ""), wait)
     return None

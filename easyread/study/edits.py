@@ -13,7 +13,7 @@ from datetime import datetime
 
 from ..app.i18n import tr
 from ..library import store
-from . import files, normalize
+from . import files, normalize, svg_clean
 
 MAX_OPS = 8
 KEEP = 20
@@ -66,6 +66,9 @@ def _figure(raw, concept: bool) -> dict | None:
     fig = normalize.figure(raw)
     if not fig or (concept and fig["kind"] == "road"):
         raise ValueError(tr("画图的内容不对，没法用"))
+    unseen = svg_clean.hidden(fig["svg"]) if fig["kind"] == "svg" else 0
+    if unseen:  # 칠할 class 가 없는 도형은 투명하게 그려진다: 저장하지 않고 고칠 길을 알려 준다
+        raise ValueError(tr("图里有 {n} 个图形没有 class，画面上看不见。线加 class=\"ln\"（颜色 sa sb sc st，细线 thin），面加 pa pb pc pt pi", n=unseen))
     return fig
 
 

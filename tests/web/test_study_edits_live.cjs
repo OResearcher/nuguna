@@ -171,3 +171,24 @@ test("chatContext carries the lesson position", () => {
   assert.deepStrictEqual(c.study, { problem: "p1", scene: "s1", at: "6/13", step: "2 계산" });
   assert.match(c.label, /· 6\/13$/);
 });
+
+test("an AI edit sends the redrawn picture back to its chat turn", async () => {
+  const T = load();
+  T.PR.studyLesson.shot = async () => ({ problem: "p1", scene: "s2", image: "data:image/png;base64,AAA" });
+  T.PR.emit("study-edited", { problem: "p1", version: "v1", source: "turn:abc1234567:m0", scenes: ["s2"], removed: [], show: "s2" });
+  await new Promise((r) => setTimeout(r, 20));
+  const sent = T.calls.api.find(([p]) => p === "snapshot");
+  assert.deepStrictEqual(plain(sent[1]), { turn: "abc1234567", problem: "p1", scene: "s2", source: "turn:abc1234567:m0", image: "data:image/png;base64,AAA" });
+});
+
+test("an edit on another problem tells the turn there is no picture, and page edits send nothing", async () => {
+  const T = load({ now: { mode: "learn", problem: "p2", scene: "x" } });
+  T.PR.studyLesson.shot = async () => { throw new Error("must not shoot"); };
+  T.PR.emit("study-edited", { problem: "p1", version: "v1", source: "turn:abc1234567:m1", scenes: ["s2"], removed: [], show: "s2" });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepStrictEqual(plain(T.calls.api.find(([p]) => p === "snapshot")[1]), { turn: "abc1234567", problem: "p1", scene: "", source: "turn:abc1234567:m1", image: null });
+  const U = load();
+  U.PR.emit("study-edited", { problem: "p1", version: "v1", source: "m1:0", undone: true });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.strictEqual(U.calls.api.filter(([p]) => p === "snapshot").length, 0);
+});

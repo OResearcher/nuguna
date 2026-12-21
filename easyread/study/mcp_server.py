@@ -19,6 +19,8 @@ ENGINES = ("claude", "codex")
 TOOLS = ("view", "read_lesson", "edit_lesson", "undo_edit")
 PROTOCOL = "2025-06-18"
 TIMEOUT = 120  # 그림을 더하는 고치기는 느리다
+LOOK_WAIT = 10  # 고친 뒤 쪽이 다시 그려 찍어 보낼 때까지 기다리는 초
+READ_CHARS = 30000  # read_lesson 이 그림 원본까지 통째로 돌려주는 크기
 
 
 def supported(engine: str) -> bool:
@@ -60,18 +62,24 @@ _OPS = {
 DEFS = [
     {"name": "view", "description": (
         "Show what the learner is looking at right now: the view (problem, scene, position, current step), the problem's statement and answer, "
-        "and the scene list of its lesson (the generated explanation, not the book's answer key). The scene the learner is on is marked current. "
-        "Call this first when the question refers to 'this', 'here' or 'the current scene'."),
+        "the scene list of its lesson (the generated explanation, not the book's answer key), the current scene in full with its figure source, "
+        "and a picture of that figure exactly as the learner's screen draws it. "
+        "Call this first when the question refers to 'this', 'here' or the current scene. "
+        "After edit_lesson or undo_edit, call view again: it waits for the page to redraw and returns the new picture, so you can check that the figure really shows what you meant."),
      "inputSchema": _obj({})},
     {"name": "read_lesson", "description": (
-        "Read the generated lesson of a problem: scenes in reading order with id, title, body, eq (equation) and fig kind/alt. "
-        "Concept scenes (shared explanation of the underlying concept) have ids starting with `concept/`. Use `scenes` to read only some of them."),
+        "Read the generated lesson of a problem: scenes in reading order with id, title, body, eq (equation) and fig (the figure source: svg markup, "
+        "graph/table/lines data, or a video/diagram plan). Concept scenes (shared explanation of the underlying concept) have ids starting with `concept/`. "
+        "Use `scenes` to read only some of them; a long lesson read whole returns figure kind/alt only."),
      "inputSchema": _obj({"problem": _PROBLEM, "scenes": {"type": "array", "items": {"type": "string"}, "description": "Scene ids to return."}})},
     {"name": "edit_lesson", "description": (
         "Change the lesson immediately: rewrite a scene, add a scene or remove one. The learner's page re-renders in place and the edit is undoable, "
         "so use it as soon as the learner asks for a fix or an extra explanation; do not ask for confirmation first. "
-        "A figure (fig) may be a graph, table, lines or svg like the existing ones; adding a figure can take a while. "
-        "Returns the new version, the changed scene ids and removed ids."),
+        "A figure (fig) follows the figure rules in your instructions: graph, svg (every shape needs a class: lines ln, fills pa pb pc pt pi; "
+        "unclassed shapes are invisible and the edit is refused), table or lines. "
+        "Use video (manim) or diagram kinds only when the learner explicitly asked for a video, animation or diagram. "
+        "Write what the learner asked about first: if they ask what something is, the body must say what it is. "
+        "Returns the new version, the changed scene ids and removed ids; then call view to look at the redrawn figure."),
      "inputSchema": _obj({"problem": _PROBLEM, "ops": _OPS}, ["ops"])},
     {"name": "undo_edit", "description": (
         "Undo an edit: restores the lesson to the state before `version`, dropping that version and every later one. "
@@ -117,6 +125,7 @@ class Server:
         self.view = view if isinstance(view, dict) else {}
         self.request = request or _http(env.get("NUGUNA_BASE", ""), env.get("NUGUNA_TOKEN", ""))
         self.k = 0  # 이 프로세스의 고치기 호출 수（성공·실패 모두）
+        self.last = ""  # 마지막으로 성공한 고치기의 source: view 는 그 고치기를 다시 그린 사진을 기다린다
 
     # ---- JSON-RPC ----
     def handle(self, msg: dict) -> dict | None:
@@ -156,8 +165,13 @@ class Server:
 
     @staticmethod
     def _text(value) -> dict:
+        """도구 결과. dict 의 "_image"（PNG base64）는 글 뒤에 그림 칸으로 붙인다."""
+        image = value.pop("_image", None) if isinstance(value, dict) else None
         text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-        return {"content": [{"type": "text", "text": text}]}
+        content = [{"type": "text", "text": text}]
+        if image:
+            content.append({"type": "image", "data": image, "mimeType": "image/png"})
+        return {"content": content}
 
     # ---- 도구 ----
     def _path(self, *parts: str) -> str:
@@ -198,19 +212,45 @@ class Server:
             return out
         here = self.view.get("scene")
         out["scenes"] = [{"id": s.get("id"), "title": s.get("title", ""), **({"current": True} if s.get("id") == here else {})} for s in scenes]
+        now = next((s for s in scenes if s.get("id") == here), None)
+        if now:
+            out["current_scene"] = self._row(now, True)
+        out.update(self._picture())
         return out
+
+    def _picture(self) -> dict:
+        """배우는 사람 화면의 그림 사진. 이 turn 에서 고쳤으면 쪽이 다시 그려 찍어 보낼 때까지 기다린다."""
+        try:
+            got = self.request("POST", self._path("look"), {"turn": self.turn, "after": self.last, "wait": LOOK_WAIT if self.last else 0})
+        except ToolError as e:
+            return {"picture": f"no picture: {e}"}
+        if got.get("image"):
+            return {"picture": f"attached below: the figure of scene {got.get('scene') or '?'} as the learner's screen draws it now", "_image": got["image"]}
+        why = {"not-drawn": "the page did not redraw this edit in time (the learner may be on another problem or scene); judge from the figure source",
+               "no-picture": "the learner's screen has no drawn figure to capture (no figure, or a table, equation lines or video)",
+               "closed": "this chat turn has ended"}.get(got.get("none"), "no picture")
+        return {"picture": why}
+
+    @staticmethod
+    def _row(s: dict, fig_source: bool) -> dict:
+        fig = s.get("fig") if isinstance(s.get("fig"), dict) else None
+        if fig and fig_source:
+            fig = {k: v for k, v in fig.items() if k not in ("render", "spots") and not str(k).startswith("_")}
+        elif fig:
+            fig = {"kind": fig.get("kind", ""), "alt": fig.get("alt", "")}
+        return {"id": s.get("id"), "title": s.get("title", ""), "body": s.get("body") or [], "eq": s.get("eq", ""), "fig": fig}
 
     def tool_read_lesson(self, args: dict) -> dict:
         pid = self._pid(args)
         _, scenes = self._lesson(pid)
         want = args.get("scenes")
-        if isinstance(want, list) and want:
+        picked = isinstance(want, list) and bool(want)
+        if picked:
             scenes = [s for s in scenes if s.get("id") in want]
-        rows = []
-        for s in scenes:
-            fig = s.get("fig") if isinstance(s.get("fig"), dict) else None
-            rows.append({"id": s.get("id"), "title": s.get("title", ""), "body": s.get("body") or [], "eq": s.get("eq", ""),
-                         "fig": {"kind": fig.get("kind", ""), "alt": fig.get("alt", "")} if fig else None})
+        rows = [self._row(s, True) for s in scenes]
+        if not picked and len(json.dumps(rows, ensure_ascii=False)) > READ_CHARS:  # 길면 그림 원본은 골라 읽게
+            return {"problem": pid, "scenes": [self._row(s, False) for s in scenes],
+                    "note": "figure sources left out because the lesson is long; pass scenes=[...] to read them"}
         return {"problem": pid, "scenes": rows}
 
     def _source(self) -> str:
@@ -224,7 +264,9 @@ class Server:
             raise ToolError("`ops` must be a non-empty list of edit/add/remove operations")
         if len(ops) > 8:
             raise ToolError("at most 8 ops per call; split them into several calls")
-        res = self.request("POST", self._path("edit"), {"problem": pid, "ops": ops, "source": self._source()})
+        source = self._source()
+        res = self.request("POST", self._path("edit"), {"problem": pid, "ops": ops, "source": source})
+        self.last = source
         scenes = res.get("scenes") or []
         return {"version": res.get("version"), "scenes": scenes, "removed": res.get("removed") or [], "show": res.get("show") or (scenes[0] if scenes else "")}
 
@@ -236,7 +278,9 @@ class Server:
             if not mine:
                 raise ToolError("no edit was made in this chat turn, so there is nothing to undo; pass `version`")
             version = mine[-1].get("version")
-        res = self.request("POST", self._path("edit"), {"problem": pid, "undo": str(version), "source": self._source()})
+        source = self._source()
+        res = self.request("POST", self._path("edit"), {"problem": pid, "undo": str(version), "source": source})
+        self.last = source
         return {"undone": str(version), "version": res.get("version")}
 
 

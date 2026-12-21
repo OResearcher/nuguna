@@ -4,6 +4,7 @@ import threading
 from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from uuid import uuid4
 from ..chat import answer_styles, chat, chat_models, chat_store, documents, library_search
 from ..app import config
 from ..app.i18n import tr
@@ -49,7 +50,7 @@ def handle(self, ws, body: dict):
     images = chat.receive_images(ws, body.get("images"), ecfg)
     user["images"] = images
     study, study_prompt = study_generate.chat_context(ws, body.get("study"))  # 문제집에서 보던 문제
-    turn, mcp = None, None
+    turn, mcp, shot_files = None, None, []
     if study:
         user.update(study=study, study_label=str(body.get("study_label") or "")[:200])
         turn = live.start(self.app, ws, tid, study)
@@ -60,8 +61,22 @@ def handle(self, ws, body: dict):
                                              {**study, "label": user["study_label"]})
             except NotImplementedError:
                 mcp = None
-        if mcp:
-            study, study_prompt = study_generate.chat_context(ws, body.get("study"), tools=True)
+        # 쪽이 찍어 보낸 지금 장면 그림의 사진: 도구가 있으면 view 로, 없으면 그림을 읽는 엔진에 첨부로（스레드에는 남기지 않는다）
+        png = live.decode_png(body.get("study_snapshot")) if scope is None else None
+        shot = ""
+        if png:
+            turn.put_shot({"problem": study["problem"], "scene": study.get("scene", ""), "source": "", "png": png})
+            if mcp:
+                shot = "tool"
+            elif engines.image_mode(ecfg) != "text":
+                folder = ws.root / "chat-media"
+                folder.mkdir(exist_ok=True)
+                path = folder / (uuid4().hex + ".png")
+                path.write_bytes(png)
+                shot_files.append(path)
+                shot = "attached"
+        if mcp or shot:
+            study, study_prompt = study_generate.chat_context(ws, body.get("study"), tools=bool(mcp), shot=shot)
     self.send_response(200)
     self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
     self.send_header("Cache-Control", "no-store")
@@ -99,7 +114,7 @@ def handle(self, ws, body: dict):
                 chat_models.remember("last-default:" + m["engine"], actual)
             model = chat_models.pretty(actual)
             send({"model": model})
-        attachments = chat.image_paths(ws, past + [user])
+        attachments = (chat.image_paths(ws, past + [user]) + shot_files)[-4:]
         image_options = {"images": attachments} if attachments else {}
         with (TemporaryDirectory(prefix="easyread-chat-") if scope is not None else nullcontext(ws.root)) as directory:
             cwd = Path(directory)
@@ -146,6 +161,8 @@ def handle(self, ws, body: dict):
     finally:
         if turn:
             turn.close()
+        for path in shot_files:  # 지금 장면의 사진은 이번 답에만 쓴다
+            path.unlink(missing_ok=True)
         saved = chat_store.get(ws, tid) or {}
         retained = {name for message in saved.get("messages", [])
                     for name in message.get("images", [])}

@@ -24,8 +24,8 @@ def env(**kw):
 
 
 class Fake:
-    def __init__(self, edits=None, fail=None):
-        self.calls, self.edits, self.fail = [], edits or [], fail
+    def __init__(self, edits=None, fail=None, shot=None):
+        self.calls, self.edits, self.fail, self.shot = [], edits or [], fail, shot
 
     def __call__(self, method, path, body=None):
         self.calls.append((method, path, body))
@@ -37,6 +37,8 @@ class Fake:
             return LESSON
         if "/edits/" in path:
             return {"edits": self.edits}
+        if path.endswith("/look"):
+            return self.shot or {"none": "not-drawn" if body.get("after") else "no-picture"}
         return {"version": "v%d" % len(self.calls), "scenes": ["road"], "removed": []}
 
 
@@ -65,14 +67,39 @@ class ServerTest(unittest.TestCase):
         self.assertEqual([x["id"] for x in v["scenes"]], ["open", "road", "concept/wheel"])
         self.assertEqual([x.get("current") for x in v["scenes"]], [None, True, None])
 
-    def test_read_lesson_is_lean(self):
+    def test_read_lesson_gives_figure_sources(self):
         s = Server(env(), Fake())
         rows = text(rpc(s, "tools/call", {"name": "read_lesson", "arguments": {}}))["scenes"]
-        self.assertEqual(rows[0]["fig"], {"kind": "svg", "alt": "회로"})
+        self.assertEqual(rows[0]["fig"], {"kind": "svg", "alt": "회로", "svg": "<svg/>"})  # AI 가 그림이 어떻게 그려졌는지 읽는다
         self.assertNotIn("spots", rows[0])
-        self.assertNotIn("<svg", json.dumps(rows))
         only = text(rpc(s, "tools/call", {"name": "read_lesson", "arguments": {"scenes": ["concept/wheel"]}}))["scenes"]
         self.assertEqual([x["id"] for x in only], ["concept/wheel"])
+        old = mcp_server.READ_CHARS
+        mcp_server.READ_CHARS = 10  # 긴 설명을 통째로 읽으면 그림은 종류와 설명만
+        try:
+            lean = text(rpc(s, "tools/call", {"name": "read_lesson", "arguments": {}}))
+        finally:
+            mcp_server.READ_CHARS = old
+        self.assertEqual(lean["scenes"][0]["fig"], {"kind": "svg", "alt": "회로"})
+        self.assertIn("scenes=", lean["note"])
+
+    def test_view_shows_the_current_scene_and_its_picture(self):
+        s = Server(env(), Fake(shot={"problem": "p012-01", "scene": "road", "source": "", "image": "iVBORw0KGgo="}))
+        res = rpc(s, "tools/call", {"name": "view", "arguments": {}})["result"]
+        v = json.loads(res["content"][0]["text"])
+        self.assertEqual(v["current_scene"]["id"], "road")
+        self.assertIn("attached below", v["picture"])
+        self.assertEqual(res["content"][1], {"type": "image", "data": "iVBORw0KGgo=", "mimeType": "image/png"})
+        self.assertNotIn("_image", res["content"][0]["text"])
+
+    def test_view_after_an_edit_waits_for_that_edit(self):
+        fake = Fake()
+        s = Server(env(), fake)
+        rpc(s, "tools/call", {"name": "edit_lesson", "arguments": {"ops": [{"op": "remove", "scene": "road"}]}})
+        v = text(rpc(s, "tools/call", {"name": "view", "arguments": {}}))
+        look = [b for _, p, b in fake.calls if p.endswith("/look")][-1]
+        self.assertEqual(look, {"turn": "abc0123456", "after": "turn:abc0123456:m0", "wait": mcp_server.LOOK_WAIT})
+        self.assertIn("did not redraw", v["picture"])
 
     def test_edit_source_numbering_counts_failures(self):
         fake = Fake()
