@@ -122,6 +122,18 @@ test("the footer shows live tool edits and hides them once undone", () => {
   assert.doesNotMatch(T.PR.chatFoot(m, true), /ch-edit-foot"/);
 });
 
+test("the footer undo sends the version string as the server wrote it", async () => {
+  const T = load();
+  const version = "20261221-092853-618942"; // 서버의 버전은 날짜 글자다（숫자로 바꾸면 NaN 이 된다）
+  const b = { dataset: { footAct: "undo", source: "turn:abc1234567:m0", problem: "p1", version }, disabled: false };
+  const seen = [];
+  T.PR.on("study-edited", (d) => seen.push(d));
+  await T.clicks[0]({ target: { closest: (sel) => (sel === "[data-foot-act]" ? b : null) } });
+  const sent = T.calls.api.find(([p]) => p === "edit");
+  assert.deepStrictEqual(plain(sent[1]), { problem: "p1", undo: version, source: "turn:abc1234567:m0" });
+  assert.strictEqual(seen[0].version, version);
+});
+
 test("study-edited refetches once and navigates only when the problem is current", async () => {
   const T = load({ now: { mode: "learn", problem: "p1", scene: "s1" } });
   T.PR.emit("study-edited", { problem: "p1", version: 5, source: "turn:abc1234567:b0", scenes: ["s2"], removed: [], show: "s2" });

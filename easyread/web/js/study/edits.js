@@ -254,8 +254,8 @@
     if (u.busy) return;
     u.busy = true; b.disabled = true;
     try {
-      await S.api("edit", { problem: d.problem, undo: +d.version, source: d.source });
-      PR.emit("study-edited", { problem: d.problem, version: +d.version, source: d.source, undone: true });
+      await S.api("edit", { problem: d.problem, undo: d.version, source: d.source });
+      PR.emit("study-edited", { problem: d.problem, version: d.version, source: d.source, undone: true });
       await pending;
     } catch (err) { say(t("没能撤销：{msg}", { msg: err.message })); }
     u.busy = false; repaintFoot();

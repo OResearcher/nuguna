@@ -19,11 +19,12 @@
 .sm-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; font-size: 12px; color: var(--st-ink2); }
 .sm-legend b { font-weight: 600; color: var(--st-ink); font-variant-numeric: tabular-nums; }
 .sm-dot { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 2px; }
-.sm-dot.sm-lessons, .sm-seg.sm-lessons { background: var(--st-t-line); }
-.sm-dot.sm-concepts, .sm-seg.sm-concepts { background: var(--st-c-line); }
-.sm-dot.sm-media, .sm-seg.sm-media { background: var(--st-a-line); }
-.sm-dot.sm-work, .sm-seg.sm-work { background: var(--st-b-line); }
-.sm-dot.sm-edits, .sm-seg.sm-edits { background: var(--st-ink2); }
+/* 해설·개념·그림은 강조색의 농도로, 지워도 되는 것（작업 파일·고친 기록）과 문제는 회색으로: 경고처럼 보이지 않게 */
+.sm-dot.sm-lessons, .sm-seg.sm-lessons { background: var(--st-goal); }
+.sm-dot.sm-concepts, .sm-seg.sm-concepts { background: color-mix(in srgb, var(--st-goal) 62%, var(--st-paper)); }
+.sm-dot.sm-media, .sm-seg.sm-media { background: color-mix(in srgb, var(--st-goal) 36%, var(--st-paper)); }
+.sm-dot.sm-work, .sm-seg.sm-work { background: color-mix(in srgb, var(--st-ink2) 70%, var(--st-paper)); }
+.sm-dot.sm-edits, .sm-seg.sm-edits { background: color-mix(in srgb, var(--st-ink2) 45%, var(--st-paper)); }
 .sm-dot.sm-pages, .sm-seg.sm-pages { background: var(--st-dot); }
 .sm-cache { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--st-hair); }
 .sm-cache-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
