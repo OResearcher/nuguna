@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from ..app.i18n import tr
-from ..study import edits, files, visuals, whys
+from ..study import edits, files, live, manage, visuals, whys
 from ..study.jobs import MAX_KEYS
 
 
@@ -20,6 +20,8 @@ def get(app, ws, rest: list[str]) -> dict | None:
         return {"lesson": lesson, "concept": concept, "can": {"film": can}}
     if len(rest) == 2 and rest[0] == "edits":
         return {"edits": edits.history(ws, rest[1])}
+    if rest == ["manage"]:  # 해설 관리（manage.py）
+        return manage.inventory(ws, app.study.list(ws.id))
     return None
 
 
@@ -42,10 +44,14 @@ def post(app, ws, rest: list[str], body: dict) -> dict | None:
     if action == "state":
         return files.post_state(ws, body.get("ops") or [], str(body.get("client", ""))[:40])
     if action == "edit":
-        pid = str(body.get("problem") or "")
+        pid, source = str(body.get("problem") or ""), str(body.get("source") or "")[:80]
         if body.get("undo"):
-            return edits.undo(ws, pid, str(body["undo"]), app.study)
-        return edits.apply(ws, pid, body.get("ops"), app.study, str(body.get("source") or ""))
+            done = edits.undo(ws, pid, str(body["undo"]), app.study)
+            live.publish(ws.id, source, pid, done, undo=True)
+            return done
+        done = edits.apply(ws, pid, body.get("ops"), app.study, source)
+        live.publish(ws.id, source, pid, done)  # 채팅 중 MCP 도구가 고친 것이면 그 채팅 스트림으로 바로 알린다
+        return done
     if action == "scan":
         pages = _list(body, "pages", "scan")
         if any(isinstance(n, bool) or not isinstance(n, int) for n in pages):
@@ -75,4 +81,10 @@ def post(app, ws, rest: list[str], body: dict) -> dict | None:
         return {"jobs": app.study.cancel(ws.id, str(body.get("job") or ""))}
     if action == "clear":  # 끝난 작업 지우기（job을 주면 그 하나만）
         return {"jobs": app.study.clear(ws.id, str(body.get("job") or ""))}
+    if action == "purge":  # 캐시 비우기（manage.py）
+        return manage.purge(ws, str(body.get("what") or ""), str(body.get("problem") or ""))
+    if action == "drop":  # 해설 지우기
+        return manage.drop(app, ws, _list(body, "problems", "lesson"))
+    if action == "reveal":  # study 폴더 열기
+        return manage.reveal(ws)
     return None
