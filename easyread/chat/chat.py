@@ -368,6 +368,7 @@ def _stream_once(args: list[str], text: str, cwd: Path, cancel, on_model=None, m
     threading.Thread(target=kill_on_cancel, daemon=True).start()
     got = False
     rate = None
+    tail, block = "", False  # 도구를 쓰고 다시 쓰는 글은 새 글 덩어리로 온다: 앞 글과 문단을 나눈다
     try:
         for line in proc.stdout:
             if cancel.is_set():
@@ -379,9 +380,16 @@ def _stream_once(args: list[str], text: str, cwd: Path, cancel, on_model=None, m
             if ev.get("type") == "system" and ev.get("subtype") == "init" and ev.get("model") and on_model:
                 on_model(ev["model"])
             if ev.get("type") == "stream_event":
-                d = (ev.get("event") or {}).get("delta") or {}
+                e = ev.get("event") or {}
+                if e.get("type") == "content_block_start" and (e.get("content_block") or {}).get("type") == "text":
+                    block = got
+                d = e.get("delta") or {}
                 if d.get("type") == "text_delta" and d.get("text"):
-                    got = True
+                    if block:  # 앞 글 끝과 이 글 앞의 줄바꿈을 합쳐 빈 줄 하나가 되게
+                        have = len(tail) - len(tail.rstrip("\n")) + len(d["text"]) - len(d["text"].lstrip("\n"))
+                        if have < 2:
+                            yield "\n" * (2 - have)
+                    got, block, tail = True, False, (tail + d["text"])[-2:]
                     yield d["text"]
             elif ev.get("type") == "rate_limit_event":
                 rate = ev

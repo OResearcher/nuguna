@@ -28,6 +28,14 @@
     return { study, label: PR.t("第 {page} 页 {no} 题", { page: p.page, no: p.no }) + (title ? " · " + title : "") + (study.at ? " · " + study.at : "") };
   };
 
+  /* 지금 보는 장면 그림의 사진（data URL）. AI 가 배우는 사람과 같은 그림을 본다. 그림이 없거나 다른 장면이면 null */
+  PR.chatShot = async function () {
+    const c = PR.chatContext();
+    if (!c || !c.study.scene || !PR.studyLesson || !PR.studyLesson.shot) return null;
+    const s = await PR.studyLesson.shot();
+    return s && s.problem === c.study.problem && s.scene === c.study.scene ? s.image : null;
+  };
+
   PR.chatIntro = () => ({
     title: PR.t("看着题目提问"),
     text: PR.t("现在看的题目和步骤会一起发给 AI。不懂哪一步、为什么，直接问。"),

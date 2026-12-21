@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from easyread.library.store import Workspace
-from easyread.study import edits, files
+from easyread.study import edits, files, svg_clean
 from tests.study import sample
 
 PID = "p012-01"
@@ -146,6 +146,30 @@ class EditsTest(unittest.TestCase):
         path.write_text(json.dumps(snap), encoding="utf-8")
         last = edits.history(self.ws, PID)[-1]
         self.assertEqual((last["scenes"], last["removed"]), ([], []))
+
+
+class InvisibleFigureTest(EditsTest):
+    """class 가 없는 도형은 그림 판에서 투명하게 그려진다（fill:none, stroke:none）. 저장하지 않고 고칠 길을 알려 준다."""
+    BARE = '<svg viewBox="0 0 100 50"><rect x="5" y="5" width="40" height="30"/><path d="M10 8v20"/><text x="50" y="20">L</text></svg>'
+    PAINTED = ('<svg viewBox="0 0 100 50"><rect class="ln" x="5" y="5" width="40" height="30"/>'
+               '<g class="ln sa"><path d="M10 8v20"/></g><text x="50" y="20">L</text></svg>')
+
+    def test_counts_only_unpainted_shapes(self):
+        self.assertEqual(svg_clean.hidden(svg_clean.clean(self.BARE)), 2)
+        self.assertEqual(svg_clean.hidden(svg_clean.clean(self.PAINTED)), 0)
+
+    def test_edit_with_unclassed_shapes_is_refused_and_writes_nothing(self):
+        before = self.scene("read")
+        with self.assertRaises(ValueError) as e:
+            self.apply({"op": "edit", "scene": "read", "fig": {"kind": "svg", "alt": "코일", "svg": self.BARE}})
+        self.assertIn("2", str(e.exception))
+        self.assertIn("ln", str(e.exception))
+        self.assertEqual(self.scene("read"), before)
+        self.assertEqual(edits.history(self.ws, PID), [])
+
+    def test_painted_svg_is_kept(self):
+        self.apply({"op": "edit", "scene": "read", "fig": {"kind": "svg", "alt": "코일", "svg": self.PAINTED}})
+        self.assertIn('class="ln"', self.scene("read")["fig"]["svg"])
 
 
 class ParseBlockTest(unittest.TestCase):

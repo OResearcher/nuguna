@@ -10,7 +10,7 @@ from PIL import Image
 
 from easyread.engines import engines
 from easyread.library.store import Workspace
-from easyread.study import generate, pictures
+from easyread.study import generate, pictures, prompts
 from tests.study import sample
 
 FIX = Path(__file__).resolve().parent / "fixtures"
@@ -266,6 +266,27 @@ class ChatContextTest(Base):
     def test_bad_input_adds_nothing(self):
         for bad in (None, "p012-01", {}, {"problem": "p999-01"}, {"problem": "p012-01", "scene": "x" * 81}, {"problem": 3}):
             self.assertEqual(generate.chat_context(self.ws, bad), (None, ""), bad)
+
+
+    def test_edits_use_the_same_figure_rules_as_lesson_making(self):
+        prompt = self.context("put")[1]
+        self.assertIn(prompts.FIGURES, prompt)  # 처음 만들 때와 같은 그림 규칙（class 로만 꾸미기）
+        self.assertIn(prompts.MARKUP, prompt)
+        self.assertIn("직접 달라고 할 때만", prompt)  # 동영상·다이어그램은 직접 달라고 할 때만
+        self.assertIn("동영상 요청이 아닙니다", prompt)
+
+    def test_the_seen_scene_carries_its_figure_source(self):
+        scene = next(s for s in fixture("lesson.json")["scenes"] if s["id"] == "put")
+        prompt = self.context("put")[1]
+        self.assertIn("보던 장면의 그림 원본", prompt)
+        if scene.get("fig"):
+            self.assertIn(scene["fig"]["kind"], prompt.split("보던 장면의 그림 원본", 1)[1][:200])
+
+    def test_how_to_see_the_picture_is_named(self):
+        args = {"problem": "p012-01", "scene": "put"}
+        self.assertIn("view", generate.chat_context(self.ws, args, tools=True, shot="tool")[1].split("# 배우는 사람")[0])
+        self.assertIn("첨부한 사진", generate.chat_context(self.ws, args, shot="attached")[1])
+        self.assertNotIn("첨부한 사진", generate.chat_context(self.ws, args)[1])
 
 
 class PicturesTest(Base):

@@ -252,6 +252,7 @@
     const c = refs[0] || null;
     const study = only ? null : studyCtx();
     const studyFields = study ? { study: study.study, study_label: study.label } : {};
+    if (study && PR.chatShot) studyFields.study_snapshot = await PR.chatShot().catch(() => null); // 지금 장면 그림의 사진（문제집）
     const answerStyle = st.answerStyle;
     const modelId = st.model;
     const chatOptions = { ...st.chatOptions };

@@ -86,3 +86,23 @@ def clean(text: str) -> str | None:
     for child in src:
         _walk(child, root)
     return ET.tostring(root, encoding="unicode").replace(" />", "/>")  # 글 안의 ">"는 &gt;로 나오므로 안전
+
+
+SHAPES = {"path", "line", "rect", "circle", "ellipse", "polyline", "polygon"}
+PAINT = {"ln", "pa", "pb", "pc", "pt", "pi", "fa", "fb", "fc", "ft"}  # 화면의 CSS 가 선이나 면을 칠하는 class
+
+
+def hidden(text: str) -> int:
+    """깨끗이 한 SVG 에서 칠해지지 않는 도형의 수. 그림 판은 fill:none, stroke:none 이라 class 가 없는 도형은
+    화면에 보이지 않는다（글자는 따로 칠한다）. 조상 g 의 class 도 물려받는다."""
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError:
+        return 0
+
+    def count(el: ET.Element, painted: bool) -> int:
+        tag = el.tag.rsplit("}", 1)[-1]
+        painted = painted or bool(PAINT & set((el.get("class") or "").split()))
+        n = 1 if tag in SHAPES and not painted else 0
+        return n + sum(count(kid, painted) for kid in el)
+    return count(root, False)

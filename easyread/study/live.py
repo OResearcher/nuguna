@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import base64
 import re
 import secrets
 import threading
@@ -59,6 +60,20 @@ class Turn:
         self._write = None
         self._lock = threading.Lock()
         self._handled = 0  # 이미 처리한 nuguna-edit 블록 수
+        self._shot: dict | None = None  # 쪽이 보낸 지금 장면 그림의 사진 {problem, scene, source, png}
+        self._seen = threading.Condition()
+
+    def put_shot(self, shot: dict) -> None:
+        with self._seen:
+            self._shot = shot
+            self._seen.notify_all()
+
+    def look(self, after: str = "", wait: float = 0) -> dict | None:
+        """가장 새 사진. after（고치기의 source）를 주면 그 고치기를 다시 그린 사진이 올 때까지 wait 초 기다린다（안 오면 None）."""
+        fits = lambda: self._shot is not None and (not after or self._shot.get("source") == after)  # noqa: E731
+        with self._seen:
+            self._seen.wait_for(fits, timeout=max(0.0, min(float(wait or 0), 15.0)))
+            return self._shot if fits() else None
 
     def attach(self, send) -> None:
         self._write = send
@@ -109,6 +124,51 @@ def _payload(problem: str, source: str, result: dict, undo: bool = False) -> dic
     if undo:
         return {**out, "undone": True}
     return {**out, "scenes": result.get("scenes") or [], "removed": result.get("removed") or [], "show": result.get("show") or ""}
+
+
+SHOT_MAX = 4 * 1024 * 1024
+_PNG = re.compile(r"data:image/png;base64,([A-Za-z0-9+/=]+)")
+
+
+def decode_png(data) -> bytes | None:
+    """쪽이 그림 판을 찍어 보낸 data URL → PNG 바이트. 모양이 틀리거나 크면 None."""
+    m = _PNG.fullmatch(data) if isinstance(data, str) and len(data) < SHOT_MAX * 4 // 3 + 64 else None
+    if not m:
+        return None
+    try:
+        raw = base64.b64decode(m.group(1), validate=True)
+    except ValueError:
+        return None
+    return raw if raw.startswith(b"\x89PNG\r\n\x1a\n") and len(raw) <= SHOT_MAX else None
+
+
+def _open(ws_id: str, turn_id: str) -> Turn | None:
+    with _lock:
+        turn = _turns.get(str(turn_id or ""))
+    return turn if turn and turn.ws.id == ws_id else None
+
+
+def put_shot(ws_id: str, turn_id: str, problem: str, scene: str, source: str, data) -> bool:
+    """POST study/snapshot: 고친（source）뒤 다시 그린 장면의 사진. data 가 없으면 '다시 그렸지만 찍을 그림이 없다'는 알림.
+    열린 Turn 이 없거나 사진이 틀리면 False."""
+    turn, png = _open(ws_id, turn_id), decode_png(data) if data else None
+    if not turn or (data and not png):
+        return False
+    turn.put_shot({"problem": str(problem or "")[:40], "scene": str(scene or "")[:80], "source": str(source or "")[:80], "png": png})
+    return True
+
+
+def look(ws_id: str, turn_id: str, after: str = "", wait: float = 0) -> dict:
+    """POST study/look: MCP view 가 부른다. {problem, scene, source, image(base64)} 또는 {"none": 까닭}."""
+    turn = _open(ws_id, turn_id)
+    if not turn:
+        return {"none": "closed"}
+    shot = turn.look(str(after or ""), wait)
+    if not shot:
+        return {"none": "not-drawn" if after else "no-picture"}
+    if not shot["png"]:  # 다시 그렸지만 찍을 그림이 없다（그림 없음, 표·계산·동영상, 다른 문제를 보는 중）
+        return {"none": "no-picture", **{k: shot[k] for k in ("problem", "scene", "source")}}
+    return {**{k: shot[k] for k in ("problem", "scene", "source")}, "image": base64.b64encode(shot["png"]).decode("ascii")}
 
 
 def start(app, ws, thread: str, study: dict) -> Turn:
