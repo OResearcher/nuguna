@@ -311,7 +311,22 @@
     if (sc) S().go({ scene: sc.id });
   }
 
-  const api = { expand, mainText, state: () => cur, advance, retreat, load };
+  /* 채팅이 읽는 지금 위치: "<번호>/<전체>"와 길의 단계 이름 */
+  PR.studyLessonPos = (id) => {
+    if (cur.state !== "ready" || cur.id !== id || !cur.scenes[cur.idx]) return null;
+    return { at: (cur.idx + 1) + "/" + cur.scenes.length, step: stepName(cur.scenes[cur.idx].at) };
+  };
+  /* 고친 장면이 지금 보이면 잠깐 눈에 띄게 */
+  let flashTimer = 0;
+  function flash(ids) {
+    const sc = cur.state === "ready" && cur.scenes[cur.idx], el = $(".st-scene");
+    if (!sc || !el || !(ids || []).includes(sc.id)) return;
+    el.classList.add("st-just-edited");
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => el.classList.remove("st-just-edited"), 1600);
+  }
+
+  const api = { expand, mainText, state: () => cur, advance, retreat, load, flash };
   PR.studyLesson = api;
   PR.on("study-now", onNow); PR.on("study-data", onData); PR.on("study-jobs", onJobs); PR.on("study-pick", onPick);
   PR.on("study-lesson", onLesson); PR.on("study-fig", onFig);

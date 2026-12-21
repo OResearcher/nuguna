@@ -21,7 +21,11 @@
     if (!p) return null;
     const scene = now.mode === "learn" ? now.scene || "" : "";
     const title = sceneTitle(p.id, scene);
-    return { study: { problem: p.id, scene }, label: PR.t("第 {page} 页 {no} 题", { page: p.page, no: p.no }) + (title ? " · " + title : "") };
+    // 배우기에서 몇 번째 장면·어느 단계인지（lesson.js 가 아는 것을 읽기만 한다）
+    const pos = scene && PR.studyLessonPos ? PR.studyLessonPos(p.id) : null;
+    const study = { problem: p.id, scene };
+    if (pos && pos.at) { study.at = String(pos.at).slice(0, 120); study.step = String(pos.step || "").slice(0, 120); }
+    return { study, label: PR.t("第 {page} 页 {no} 题", { page: p.page, no: p.no }) + (title ? " · " + title : "") + (study.at ? " · " + study.at : "") };
   };
 
   PR.chatIntro = () => ({
