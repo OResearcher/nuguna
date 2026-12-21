@@ -9,7 +9,7 @@ from ..app import config
 from ..app.i18n import tr
 from ..app.log import log
 from ..engines import engines, usage
-from ..study import generate as study_generate
+from ..study import generate as study_generate, live, mcp_server
 
 def handle(self, ws, body: dict):
     """流式回答：一行一个 JSON，{"t": 片段} … 最后 {"done": true, "id": …} 或 {"error": …}。"""
@@ -41,9 +41,6 @@ def handle(self, ws, body: dict):
     user["documents"] = documents.extract(body.get("documents"))
     if template:
         user["answer_style_name"] = template["name"]
-    study, study_prompt = study_generate.chat_context(ws, body.get("study"))  # 문제집에서 보던 문제
-    if study:
-        user.update(study=study, study_label=str(body.get("study_label") or "")[:200])
     past = (thread or {}).get("messages", [])
     convo = [{"role": x["role"], "content": x["content"]} for x in past] + [{"role": "user", "content": text}]
     scope = body.get("library_scope")
@@ -51,6 +48,20 @@ def handle(self, ws, body: dict):
         user["library_scope"] = scope
     images = chat.receive_images(ws, body.get("images"), ecfg)
     user["images"] = images
+    study, study_prompt = study_generate.chat_context(ws, body.get("study"))  # 문제집에서 보던 문제
+    turn, mcp = None, None
+    if study:
+        user.update(study=study, study_label=str(body.get("study_label") or "")[:200])
+        turn = live.start(self.app, ws, tid, study)
+        user["study_turn"] = turn.id
+        if scope is None and mcp_server.supported(ecfg["engine"]):
+            try:  # 도구가 있는 엔진은 블록 대신 nuguna 도구로 고친다
+                mcp = mcp_server.launch_spec(f"http://127.0.0.1:{self.server.server_address[1]}", self.app.token, ws.id, turn.id,
+                                             {**study, "label": user["study_label"]})
+            except NotImplementedError:
+                mcp = None
+        if mcp:
+            study, study_prompt = study_generate.chat_context(ws, body.get("study"), tools=True)
     self.send_response(200)
     self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
     self.send_header("Cache-Control", "no-store")
@@ -63,13 +74,23 @@ def handle(self, ws, body: dict):
     pieces: list[str] = []
     meter = usage.Meter(ecfg["engine"])
 
-    def send(obj):
+    def write(obj):
         self.wfile.write((json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8"))
         self.wfile.flush()
+
+    def send(obj):  # 모든 줄은 한 곳으로: turn 이 있으면 MCP 쪽 스레드와 줄이 섞이지 않게 turn 의 잠금을 지난다
+        if turn:
+            turn.send(obj, strict=True)
+        else:
+            write(obj)
+    if turn:
+        turn.attach(write)
     try:
         send({"model": model, "thread": tid, "answer_style": style,
               **({"answer_style_name": template["name"]} if template else {}),
               "documents": [{k: f[k] for k in ("name", "truncated")} for f in user["documents"]]})
+        if turn:
+            send({"study_turn": turn.id})
         def seen(actual):
             nonlocal model
             if m.get("engine") == "claude":
@@ -101,9 +122,13 @@ def handle(self, ws, body: dict):
             else:
                 if scope is not None:
                     image_options["library_scope"] = True
+                if mcp:
+                    image_options["mcp"] = mcp
                 for piece in chat.stream(ecfg, prompt_text, cwd, cancel, seen, meter, **image_options):
                     pieces.append(piece)
                     send({"t": piece})
+                    if turn:
+                        turn.feed("".join(pieces))
         msg = chat_store.append(ws, tid, user, "".join(pieces), m["id"], model, meter.snapshot(), sources=sources, missing=missing)
         send({"done": True, "id": msg["id"], "usage": msg.get("usage")})
     except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
@@ -119,6 +144,8 @@ def handle(self, ws, body: dict):
         except OSError:
             pass
     finally:
+        if turn:
+            turn.close()
         saved = chat_store.get(ws, tid) or {}
         retained = {name for message in saved.get("messages", [])
                     for name in message.get("images", [])}

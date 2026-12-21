@@ -10,6 +10,8 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 import base64
 import io
 import re
@@ -278,8 +280,9 @@ def image_paths(ws: Workspace, messages: list[dict]) -> list[Path]:
     return paths[-4:]
 
 
-def stream(ecfg: dict, text: str, cwd: Path, cancel: threading.Event, on_model=None, meter=None, images: list[Path] | None = None, *, library_scope=False) -> Iterator[str]:
-    """on_model(实际模型名)：Claude Code 开头会报它实际用的模型。meter：传了就记下这次回答的 token 用量。"""
+def stream(ecfg: dict, text: str, cwd: Path, cancel: threading.Event, on_model=None, meter=None, images: list[Path] | None = None, *, library_scope=False, mcp: dict | None = None) -> Iterator[str]:
+    """on_model(实际模型名)：Claude Code 开头会报它实际用的模型。meter：传了就记下这次回答的 token 用量。
+    mcp：题库模式的 MCP 服务（study.mcp_server.launch_spec）。只有 Claude Code 和 Codex 的问答会用，其余引擎忽略。"""
     e = ecfg.get("engine")
     bad = netcheck.problem(ecfg)
     if bad:
@@ -299,11 +302,13 @@ def stream(ecfg: dict, text: str, cwd: Path, cancel: threading.Event, on_model=N
         if e in engines.CLI_ENGINES:
             text += chat_tools.CODEX_RESEARCH_PROMPT if e == "codex" else chat_tools.RESEARCH_PROMPT
         if e == "claude":
-            yield from _stream_claude(ecfg["claude"], text, cwd, cancel, on_model, meter)
+            yield from _stream_claude(ecfg["claude"], text, cwd, cancel, on_model, meter, mcp)
         elif e == "openai":
             yield from openai_api.stream(ecfg["openai"], text, cancel, meter, images=images)
         else:  # codex 没有逐字输出，整段给；不拉起用户的 MCP 和用不到的功能（见 codex_lean）
             options = chat_tools.for_chat(ecfg)
+            if e == "codex" and mcp:
+                options[e]["_mcp"] = mcp
             if e in engines.agent_cli.ENGINES and on_model:
                 options[e]["_report_model"] = on_model
             yield engines.run(options, text, cwd, images, cancel, meter)
@@ -311,14 +316,23 @@ def stream(ecfg: dict, text: str, cwd: Path, cancel: threading.Event, on_model=N
         raise engines.EngineError(netcheck.explain(ecfg, str(err))) from None
 
 
-def _stream_claude(c: dict, text: str, cwd: Path, cancel, on_model=None, meter=None) -> Iterator[str]:
+def _stream_claude(c: dict, text: str, cwd: Path, cancel, on_model=None, meter=None, mcp: dict | None = None) -> Iterator[str]:
     """问答可读取、搜索论文和网页；保持无写入、无命令执行的工具范围。"""
     exe = engines.claude_path(c)
     if not exe:
         raise engines.EngineError(tr("找不到 Claude Code 命令（先装好并登录 Claude Code）"))
+    allowed = chat_tools.READ_TOOLS
+    cfg_file = None
+    if mcp:  # 문제집 MCP 도구: --tools 는 내장 도구만 좁히므로 MCP 도구는 --allowedTools 로 연다
+        allowed += "," + ",".join("mcp__nuguna__" + t for t in chat_tools.MCP_TOOLS)
+        fd, cfg_file = tempfile.mkstemp(suffix=".json", prefix="nuguna-mcp-")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"mcpServers": {"nuguna": {k: mcp[k] for k in ("command", "args", "env")}}}, f, ensure_ascii=False)
     args = [exe, "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-            "--allowedTools", chat_tools.READ_TOOLS, "--disallowedTools", chat_tools.DENIED_TOOLS,
+            "--allowedTools", allowed, "--disallowedTools", chat_tools.DENIED_TOOLS,
             "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"]
+    if cfg_file:
+        args += ["--mcp-config", cfg_file]
     if c.get("model"):
         args += ["--model", c["model"]]
     if c.get("reasoning_effort"):
@@ -333,6 +347,9 @@ def _stream_claude(c: dict, text: str, cwd: Path, cancel, on_model=None, meter=N
             raise
         log.warning("Claude Code 不认 --tools，照旧调用：%s", str(e)[-300:])
         yield from _stream_once(args, text, cwd, cancel, on_model, meter)
+    finally:
+        if cfg_file:
+            Path(cfg_file).unlink(missing_ok=True)
 
 
 def _stream_once(args: list[str], text: str, cwd: Path, cancel, on_model=None, meter=None) -> Iterator[str]:

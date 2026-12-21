@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import re
 from datetime import datetime
 
@@ -19,6 +20,27 @@ KEEP = 20
 OPS = ("edit", "add", "remove")
 _CONCEPT = "concept/"
 _VERSION = re.compile(r"[0-9-]+")
+
+
+# ---------- 제안 블록 읽기（js/study/edits.js 의 texSafe·parse 와 같다） ----------
+
+_TEX = re.compile(r"(?<!\\)((?:\\\\)*)\\(?=(?:[a-mo-tv-zA-Z]|n(?:u|eq|abla|ot))[a-zA-Z])")
+
+
+def _tex_safe(text: str) -> str:
+    """JSON 문자열 안의 TeX 는 \\\\ 여야 한다. 모델이 한 번만 적은 것（\\frac, \\tau …）은 두 번으로."""
+    return _TEX.sub(lambda m: m.group(1) + "\\\\", text)
+
+
+def parse_block(text: str) -> dict | None:
+    """nuguna-edit 블록의 글 → {problem, ops}. 읽을 수 없거나 모양이 틀리면 None."""
+    try:
+        d = json.loads(_tex_safe(text))
+    except ValueError:
+        return None
+    ok = isinstance(d, dict) and isinstance(d.get("problem"), str) and isinstance(d.get("ops"), list) and d["ops"] and all(
+        isinstance(o, dict) and o.get("op") in OPS and (o["op"] != "add" or o.get("scene")) for o in d["ops"])
+    return d if ok else None
 
 
 # ---------- 검사와 적용（파일을 만지지 않는다） ----------
@@ -174,14 +196,23 @@ def _before(snap: dict) -> dict:
     return {sid: {k: scenes[sid].get(k) for k in ("title", "body", "eq")} for sid in snap.get("touched") or [] if sid in scenes}
 
 
+def _screen_ids(lesson: dict, concept: dict | None) -> list[str]:
+    """화면에서 부르는 장면 id 들（개념 장면은 concept/ 를 붙인다）. 순서대로, 겹침 없이."""
+    ids = [s["id"] for s in lesson.get("scenes") or [] if s.get("use") != "concept" and s.get("id")]
+    c = concept or {}
+    ids += [_CONCEPT + s["id"] for s in [*(c.get("scenes") or []), c.get("short")] if s and s.get("id")]
+    return list(dict.fromkeys(ids))
+
+
 def history(ws, pid: str) -> list[dict]:
-    """[{version, source, at, before}] 오래된 것부터. source 는 제안 카드가 '이미 적용했나'를 아는 표시."""
+    """[{version, source, at, before, scenes, removed}] 오래된 것부터. source 는 제안 카드가 '이미 적용했나'를 아는 표시."""
     if not files.load_lesson(ws, pid):
         return []
     out = []
     for v in _versions(ws, pid):
         snap = store.read_json(_dir(ws, pid) / f"{v}.json") or {}
-        out.append({"version": v, "source": snap.get("source", ""), "at": snap.get("at", ""), "before": _before(snap)})
+        out.append({"version": v, "source": snap.get("source", ""), "at": snap.get("at", ""), "before": _before(snap),
+                    "scenes": snap.get("scenes") or [], "removed": snap.get("removed") or []})
     return out
 
 
@@ -214,7 +245,8 @@ def _current(ws, pid: str) -> dict:
 # ---------- 밖에서 부르는 것 ----------
 
 def apply(ws, pid: str, ops, app_jobs=None, source: str = "") -> dict:
-    """ops 를 모두 적용한다. 하나라도 틀리면 아무것도 쓰지 않는다. → {lesson, concept, version, jobs}"""
+    """ops 를 모두 적용한다. 하나라도 틀리면 아무것도 쓰지 않는다. → {lesson, concept, version, jobs, scenes, removed, show}
+    scenes 는 고친 장면과 더한 장면의 화면 id, removed 는 뺀 장면의 화면 id, show 는 더한 첫 장면 아니면 고친 첫 장면."""
     ops = _check(ops)
     lesson = _current(ws, pid)
     mine = [op for op in ops if not _in_concept(op)]
@@ -227,6 +259,7 @@ def apply(ws, pid: str, ops, app_jobs=None, source: str = "") -> dict:
     gone = _change_concept(concept, shared)[1] if shared else set()
     _change_lesson(lesson, mine, gone)
 
+    ids_before = _screen_ids(lesson, concept)
     before = {"concept": None, "cid": cid}
     if shared:
         def on_concept(fresh):
@@ -238,10 +271,16 @@ def apply(ws, pid: str, ops, app_jobs=None, source: str = "") -> dict:
         before["lesson"] = fresh
         return _change_lesson(fresh, mine, gone)
     new = files.update_lesson(ws, pid, on_lesson)
+    ids_after = _screen_ids(new, files.concepts(ws).get(cid))
+    added = [i for i in ids_after if i not in ids_before]
+    changed = [i for i in dict.fromkeys(str(op.get("scene")) for op in ops if op["op"] == "edit") if i in ids_after and i not in added]
+    removed = [i for i in ids_before if i not in ids_after]
     version = _save(ws, pid, {"at": datetime.now().astimezone().isoformat(timespec="milliseconds"),
                               "source": str(source or "")[:120],
-                              "touched": [str(op.get("scene")) for op in ops if op["op"] != "add"], **before})
-    return _result(ws, pid, new, version, app_jobs)
+                              "touched": [str(op.get("scene")) for op in ops if op["op"] != "add"],
+                              "scenes": changed + added, "removed": removed, **before})
+    return {**_result(ws, pid, new, version, app_jobs), "scenes": changed + added, "removed": removed,
+            "show": (added or changed or [""])[0]}
 
 
 def _restored(doc: dict) -> dict:

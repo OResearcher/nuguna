@@ -30,3 +30,15 @@ class ChatStoreTest(unittest.TestCase):
             self.assertNotEqual(first["id"], second["id"])
             chat_store.pin(ws, tids[0], second["id"])
             self.assertEqual(ws.load("discussion")["entries"][0]["body"], "second answer")
+
+    def test_study_turn_marks_the_answer_too(self):
+        with tempfile.TemporaryDirectory() as d:
+            ws = Workspace(Path(d))
+            write_json_atomic(ws.root / "chat.json", {})
+            study = {"problem": "p1", "scene": "read"}
+            msg = chat_store.append(ws, "t1", {"content": "q", "study": study, "study_turn": "abc"}, "a", "m", "M")
+            self.assertEqual((msg["study"], msg["study_turn"]), (study, "abc"))
+            saved = chat_store.get(ws, "t1")["messages"]
+            self.assertEqual([(m["study"], m["study_turn"]) for m in saved], [(study, "abc")] * 2)
+            plain = chat_store.append(ws, "t2", {"content": "q"}, "a", "m", "M")
+            self.assertNotIn("study_turn", plain)

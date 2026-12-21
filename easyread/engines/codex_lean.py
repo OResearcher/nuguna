@@ -8,6 +8,7 @@ npx 起的服务每个就是好几个 node 进程，分段并行 4 段时实测 
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 from pathlib import Path
@@ -67,3 +68,14 @@ def features() -> list[str]:
     for f in FEATURES_OFF:
         out += ["-c", f"features.{f}=false"]
     return out
+
+
+def mcp_args(spec: dict) -> list[str]:
+    """채팅에 붙이는 문제집 MCP 서버의 -c 인자. args() 가 사용자 서버를 끈 뒤에 덧붙인다（json.dumps 문자열은 TOML 기본 문자열로도 맞다）."""
+    q = lambda v: json.dumps(str(v), ensure_ascii=False)  # noqa: E731
+    name = spec.get("name") or "nuguna"
+    env = "{" + ", ".join(f"{q(k)} = {q(v)}" for k, v in (spec.get("env") or {}).items()) + "}"
+    return ["-c", f"mcp_servers.{name}.command={q(spec['command'])}",
+            "-c", f"mcp_servers.{name}.args=[" + ", ".join(q(a) for a in spec.get("args") or []) + "]",
+            "-c", f"mcp_servers.{name}.env={env}",
+            "-c", f'mcp_servers.{name}.default_tools_approval_mode="approve"']  # exec 에서는 물어볼 사람이 없다: 이 서버의 도구만 허용

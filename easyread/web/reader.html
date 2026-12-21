@@ -39,6 +39,7 @@
 <link rel="stylesheet" href="/web/css/study-engine.css">
 <link rel="stylesheet" href="/web/css/study-pages.css">
 <link rel="stylesheet" href="/web/css/study-mode.css">
+<link rel="stylesheet" href="/web/css/study-manage.css">
 <script>try{var p=JSON.parse((localStorage.getItem("easyread-prefs")||localStorage.getItem("coread-prefs"))||"{}");var d=p.theme==="dark"||(p.theme!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.dataset.theme=d?"dark":"light"}catch(e){}</script>
 </head>
 <body class="ng-reader">
@@ -91,7 +92,7 @@
 </header>
 
 <aside id="drawer" aria-label="目录" inert>
-  <div class="ng-outline-head"><h2>目录</h2><button type="button" class="btn icon" data-close-drawer title="关闭" aria-label="关闭">×</button></div>
+  <div class="ng-outline-head"><h2>目录</h2><button type="button" class="btn icon ng-study-only" data-st-manage title="讲解管理" aria-label="讲解管理"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M6.5 2.5h8v11h-8zM4 5.5v12h9M9 6.5h3.5M9 9.5h3.5"></path></svg></button><button type="button" class="btn icon" data-close-drawer title="关闭" aria-label="关闭">×</button></div>
   <div class="drawer-tabs" role="group">
     <button data-tab="toc" class="on">目录</button>
     <button data-tab="terms">术语</button>
@@ -287,6 +288,7 @@
 <script src="/web/js/study/pages.js"></script>
 <script src="/web/js/study/chat-link.js"></script>
 <script src="/web/js/study/edits.js"></script>
+<script src="/web/js/study/manage.js"></script>
 <script src="/web/js/reader/main.js"></script>
 </body>
 </html>

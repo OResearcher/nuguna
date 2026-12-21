@@ -231,6 +231,8 @@ def _codex_once(exe: str, c: dict, prompt: str, cwd: Path, images: list[Path], c
         if c.get(field):
             args += ["-c", key + "=" + json.dumps(c[field])]
     args += extra
+    if c.get("_mcp"):  # 문제집 채팅: 사용자 서버를 끈 뒤에 우리 서버를 붙인다
+        args += codex_lean.mcp_args(c["_mcp"])
     if c.get("_chat"):
         # Codex dispatches built-in web search through its code-mode host.
         args += ["-c", "features.code_mode_host=true", "-c", 'web_search="live"']

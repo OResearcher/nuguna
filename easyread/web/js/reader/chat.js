@@ -149,7 +149,7 @@
     button.copyTimer = setTimeout(reset, 1800);
   }
   /* 답의 특별한 블록（제안 카드 등）은 블록 엔진이 그린다 */
-  const answerHtml = (m, live) => (PR.chatBlocks ? PR.chatBlocks.body(m, PR.chatSources.body, live) : PR.chatSources.body(m));
+  const answerHtml = (m, live) => (PR.chatBlocks ? PR.chatBlocks.body(m, PR.chatSources.body, live) : PR.chatSources.body(m)) + (PR.chatFoot ? PR.chatFoot(m, live) : "");
   function msgHtml(m) {
     if (m.role === "user") {
       return '<div class="cm user"><div class="bubble">' + PR.md(m.content, { cite: false, xref: false }) + "</div>" + (m.library_scope ? '<small class="hint">' + PR.esc(PR.chatSources.scopeName(m.library_scope)) + '</small>' : '') + imagesHtml(m.images || [], false) + fileDraft.html(m.documents || [], false) +
@@ -292,6 +292,9 @@
           if (ev.sources) { msg.sources = ev.sources; msg.missing = ev.missing; }
           if (ev.documents) user.documents = ev.documents;
           if (ev.model) msg.model = ev.model;
+          if (ev.study_turn) msg.study_turn = ev.study_turn;
+          if (ev.study_edit) { (msg.study_edits ||= []).push(ev.study_edit); PR.emit("study-edited", ev.study_edit); }
+          if (ev.study_edit_error) { (msg.study_edit_errors ||= []).push(ev.study_edit_error); PR.chatBlocks?.repaint(); }
           if (ev.answer_style) msg.answer_style = t.answer_style = ev.answer_style;
           if (ev.answer_style_name) msg.answer_style_name = ev.answer_style_name;
           if (ev.t) { msg.content += ev.t; renderLiveSoon(); }

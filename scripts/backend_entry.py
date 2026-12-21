@@ -8,4 +8,8 @@ if __name__ == "__main__":
         from easyread.study.visuals import manim_run
 
         sys.exit(manim_run.main(sys.argv[2:]))
+    if sys.argv[1:2] == ["--study-mcp"]:  # 채팅 엔진이 띄우는 문제집 MCP 서버（easyread/study/mcp_server.py）
+        from easyread.study import mcp_server
+
+        sys.exit(mcp_server.main(sys.argv[2:]))
     main()
