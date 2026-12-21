@@ -1,6 +1,7 @@
 """Per-call reading/research permissions; never persisted to model settings."""
 
 READ_TOOLS = "Read,Glob,Grep,WebSearch,WebFetch"
+MCP_TOOLS = ("view", "read_lesson", "edit_lesson", "undo_edit")  # 문제집 MCP 서버(study/mcp_server.py)의 도구
 DENIED_TOOLS = "Bash,Write,Edit,MultiEdit,NotebookEdit,Agent,Task"
 _RESEARCH_PROMPT = (
     "\n\nYou may read and search the paper files and use available web search/fetch tools "
