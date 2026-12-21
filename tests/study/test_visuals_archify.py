@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from easyread.study import visuals
-from easyread.study.visuals import archify
+from easyread.study.visuals import archify, mathtext
 
 TREE = {"meta": {"title": "T"}, "nodes": [{"id": "r", "label": "R"}, {"id": "c", "label": "C", "parent": "r"}]}
 FIG = {"kind": "archify", "type": "tree", "alt": "a", "ir": TREE}
@@ -68,6 +68,52 @@ class CompactTest(unittest.TestCase):
     def test_leaves_compact_or_column_bound_layouts(self):
         self.assertIsNone(archify.compact_columns(self.ir(("a", 0), ("a", 1))))
         self.assertIsNone(archify.compact_columns(self.ir(("a", 0), ("a", 3), phases=[{}])))
+
+
+class ProblemsTest(unittest.TestCase):
+    """화면에서 잘릴 흐름도는 만들기 전에 AI 에게 돌려보낸다."""
+
+    @staticmethod
+    def _flow(*labels, lane=lambda i: "a"):
+        return {"kind": "archify", "type": "workflow", "ir": {"lanes": [{"id": "a", "label": "풀이"}, {"id": "b", "label": "값"}],
+                "nodes": [{"id": f"n{i}", "lane": lane(i), "col": i * 2, "label": t} for i, t in enumerate(labels)]}}
+
+    def test_short_labels_pass(self):
+        self.assertEqual(archify.problems(self._flow("전선 전류 구하기", r"$\ca{I} \div \sqrt{3}$", "전압 구하기")), [])
+
+    def test_long_label_and_wide_row_are_reported(self):
+        long = "세 가닥의 손실을 모두 합쳐서 전선 전류 구하기"
+        self.assertEqual(len(archify.problems(self._flow(long))), 1)
+        self.assertIn(long, archify.problems(self._flow(long))[0])
+        self.assertEqual(len(archify.problems(self._flow(*["열두 글자쯤 되는 말임"] * 4))), 1)
+        self.assertEqual(archify.problems(self._flow(*["열두 글자쯤 되는 말임"] * 4, lane=lambda i: "ab"[i // 2])), [])
+
+    def test_odd_input_is_left_to_the_renderer(self):
+        self.assertEqual(archify.problems({"kind": "archify", "type": "tree", "ir": {"nodes": [1, {"id": "a", "label": 3}], "meta": {}}}), [])
+
+    def test_drawing_step_gets_them(self):
+        from easyread.study.teach import draw
+        raw = self._flow("세 가닥의 손실을 모두 합쳐서 전선 전류 구하기")
+        fig, bad = draw.figure({**raw, "alt": "흐름"}, {}, {})
+        self.assertTrue(fig and len(bad) == 1)
+
+
+class FormulaTest(unittest.TestCase):
+    def test_readable_text(self):
+        for tex, text in ((r"$\cb{M} = k\sqrt{\ca{L_1}\,\ca{L_2}}$", "M = k√(L₁ L₂)"), (r"$0.9 \times 20 = 18\,\text{mH}$", "0.9 × 20 = 18 mH"),
+                          (r"$\tau = \frac{L}{R}$", "τ = L/R"), (r"$e^{-t/\tau}$", "e^(-t/τ)"), (r"$10^{-3}$", "10⁻³"), (r"\frac{1}{2}", "1/2"),
+                          ("[[a|제 몫]] **10줄**", "제 몫 10줄"), ("그냥 글 L_1", "그냥 글 L_1"), (r"$\left( x \right$", "( x")):
+            self.assertEqual(mathtext.plain(tex), text)
+
+    def test_labels_are_sized_by_readable_text_and_keep_the_source(self):
+        math = {}
+        ir = archify.spell({"nodes": [{"id": "n", "width": 246, "label": r"$\ca{L_1}$"}, {"id": "m", "width": 90, "label": "코일"}], "lanes": [{"label": r"\tau"}]}, math)
+        self.assertEqual(ir["nodes"], [{"id": "n", "label": "L₁"}, {"id": "m", "width": 90, "label": "코일"}])
+        self.assertEqual(math, {"L₁": r"$\ca{L_1}$", "τ": r"$\tau$"})
+
+    def test_bridge_carries_the_source(self):
+        html = archify.add_bridge("<html a><body></body></html>", {}, {"L₁": "$</script>$"})
+        self.assertIn('math={"L₁": "$\\u003c/script>$"}', html)
 
 
 class BridgeTest(unittest.TestCase):

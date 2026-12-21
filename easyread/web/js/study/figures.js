@@ -45,28 +45,42 @@
     return /^\s*<svg[\s>]/i.test(out) ? out.trim() : "";
   }
 
-  /* ---------- graph: 원점은 왼쪽 아래, 값은 축의 단위 ---------- */
-  const W = 980, H = 388, OX = 84, OY = 352, PW = 820, PH = 312;
+  /* ---------- graph: 값은 축의 단위. 원점은 왼쪽 아래이고, 0 보다 작은 값이 있으면（교류, 음수 근）축이 그만큼 안으로 들어온다 ---------- */
+  const W = 980, H = 420, OX = 84, OY = 364, PW = 820, PH = 312;  // 축 이름은 선이 지나지 않는 판의 위와 아래 끝에
   const num = (v) => String(+(+v).toFixed(1));
+  /* 축 하나의 [작은 끝, 큰 끝]. 그린 값은 모두 들어가고, 글자는 판의 여백（10%）을 넘을 때만 넓힌다 */
+  function range(f, k) {
+    let lo = 0, hi = +((k ? f.y : f.x) || {}).max || 1;
+    const see = (p, text) => { const v = p && +p[k]; if (!isFinite(v)) return; lo = Math.min(lo, v); hi = Math.max(hi, text ? v / 1.1 : v); };
+    (f.items || []).forEach((it) => {
+      if (it.type === "curve") (it.points || []).forEach((p) => see(p));
+      if (it.type === "line") { see(it.from); see(it.to); }
+      if (it.at) see(it.at, it.type !== "point");
+    });
+    return [lo, hi];
+  }
   function plot(f) {
-    const xm = +(f.x && f.x.max) || 1, ym = +(f.y && f.y.max) || 1;
-    return { X: (v) => OX + (v / xm) * PW, Y: (v) => OY - (v / ym) * PH, W, H };
+    const [x0, x1] = range(f, 0), [y0, y1] = range(f, 1);
+    return { X: (v) => OX + ((v - x0) / (x1 - x0)) * PW, Y: (v) => OY - ((v - y0) / (y1 - y0)) * PH, W, H, below: y0 < 0, left: x0 < 0 };
   }
   const wrapStep = (it, inner) => (it.step > 0 ? '<g data-step="' + (+it.step | 0) + '">' + inner + "</g>" : inner);
   const label = (it, x, y, cls) => (it.label ? '<text class="h ' + cls + '" x="' + num(x) + '" y="' + num(y) + '">' + esc(it.label) + "</text>" : "");
   function graphSvg(f) {
-    const { X, Y } = plot(f), xs = f.x || {}, ys = f.y || {};
-    let g = '<path class="ln thin" d="M' + OX + " 24V" + OY + "H" + (OX + PW + 12) + '"/>';
-    g += '<text class="s d" x="' + OX + '" y="' + (OY + 28) + '" text-anchor="middle">0</text>';
-    (xs.ticks || []).forEach((t) => { g += '<path class="ln thin" d="M' + num(X(t)) + " " + OY + 'v7"/><text class="s d" x="' + num(X(t)) + '" y="' + (OY + 28) + '" text-anchor="middle">' + esc(t) + "</text>"; });
-    (ys.ticks || []).forEach((t) => { g += '<path class="ln thin" d="M' + (OX - 7) + " " + num(Y(t)) + 'h7"/><text class="s d" x="' + (OX - 12) + '" y="' + num(Y(t) + 5) + '" text-anchor="end">' + esc(t) + "</text>"; });
-    g += '<text class="s d" x="' + (OX + 12) + '" y="32">' + esc(ys.label || "") + '</text><text class="s d" x="' + (OX + PW) + '" y="' + (OY - 14) + '" text-anchor="end">' + esc(xs.label || "") + "</text>";
+    const { X, Y, below, left } = plot(f), xs = f.x || {}, ys = f.y || {}, zx = num(X(0)), zy = num(Y(0)), twins = {};
+    let g = '<path class="ln thin" d="M' + zx + " 38V" + OY + '"/><path class="ln thin" d="M' + OX + " " + zy + "H" + (OX + PW + 12) + '"/>';
+    g += '<text class="s d" x="' + zx + '" y="' + (OY + 28) + '" text-anchor="middle">0</text>';
+    if (below) g += '<text class="s d" x="' + (OX - 12) + '" y="' + num(Y(0) + 5) + '" text-anchor="end">0</text>';
+    const ticks = (list) => (list || []).filter((t) => +t !== 0);
+    ticks(xs.ticks).forEach((t) => { g += '<path class="ln thin" d="M' + num(X(t)) + " " + zy + 'v7"/><text class="s d" x="' + num(X(t)) + '" y="' + (OY + 28) + '" text-anchor="middle">' + esc(t) + "</text>"; });
+    ticks(ys.ticks).forEach((t) => { g += '<path class="ln thin" d="M' + (left ? num(X(0) - 7) : OX - 7) + " " + num(Y(t)) + 'h7"/><text class="s d" x="' + (OX - 12) + '" y="' + num(Y(t) + 5) + '" text-anchor="end">' + esc(t) + "</text>"; });
+    g += '<text class="s d" x="12" y="20">' + esc(ys.label || "") + '</text><text class="s d" x="' + (OX + PW + 12) + '" y="' + (H - 4) + '" text-anchor="end">' + esc(xs.label || "") + "</text>";
     (f.items || []).forEach((it) => {
       const r = role(it.role), sr = r ? " s" + r : "", fr = r ? "f" + r : "", at = it.at || [0, 0];
       let s = "";
       if (it.type === "curve") {
         const d = (it.points || []).map((p, k) => (k ? "L" : "M") + num(X(p[0])) + " " + num(Y(p[1]))).join("");
-        s = '<path class="ln' + sr + '" d="' + d + '"/>' + label(it, X(at[0]), Y(at[1]), fr);
+        twins[r] = (twins[r] || 0) + 1;  // 같은 색의 둘째 곡선은 점선이라야 어느 것인지 안다
+        s = '<path class="ln' + (twins[r] > 1 ? " dash" : "") + sr + '" d="' + d + '"/>' + label(it, X(at[0]), Y(at[1]), fr);
       } else if (it.type === "line") {
         const a = it.from || [0, 0], b = it.to || [0, 0];
         s = '<path class="ln' + (it.dash ? " dash" : "") + sr + '" d="M' + num(X(a[0])) + " " + num(Y(a[1])) + "L" + num(X(b[0])) + " " + num(Y(b[1])) + '"/>' + label(it, X(at[0]), Y(at[1]), fr);
@@ -99,9 +113,9 @@
     const li = steps.map((st, i) => {
       const what = f.full
         ? '<div class="what math">' + S().tex("\\displaystyle " + (st.full || ""), false) + "</div>"
-        : '<div class="what">' + S().rich(st.plan) + (st.need ? "<small>" + esc(PR.t("需要：{x}", { x: st.need })) + "</small>" : "") + "</div>";
-      return '<li><span class="no">' + (i + 1) + "</span><strong>" + esc(st.name) + "</strong>" + what +
-        '<button type="button" class="st-quiet" data-st-scene="' + esc(st.scene || "") + '" aria-label="' + esc(PR.t("查看{name}的讲解", { name: st.name })) + '">' + esc(PR.t("看讲解")) + "</button></li>";
+        : '<div class="what">' + S().rich(st.plan) + (st.need ? "<small>" + S().rich(PR.t("需要：{x}", { x: st.need })) + "</small>" : "") + "</div>";
+      return '<li><span class="no">' + (i + 1) + "</span><strong>" + S().rich(st.name) + "</strong>" + what +
+        '<button type="button" class="st-quiet" data-st-scene="' + esc(st.scene || "") + '" aria-label="' + esc(PR.t("查看{name}的讲解", { name: S().plain(st.name) })) + '">' + esc(PR.t("看讲解")) + "</button></li>";
     }).join("");
     return '<ol class="st-road">' + li + (goal ? '<li class="end"><span class="st-goal">' + S().rich(goal) + "</span></li>" : "") + "</ol>";
   }
@@ -160,6 +174,17 @@
   kinds.add("table", drawn(tableHtml));
   kinds.add("lines", drawn(linesHtml));
   kinds.add("road", drawn(roadHtml));
+  /* 해설의 글이 먼저 나오고 그림은 하나씩 채워진다. 만드는 작업이 없으면（멈췄으면）이어서 그리는 단추 */
+  kinds.add("wait", {
+    draw(fig, opts) {
+      const el = wrap(fig), o = opts || {}, live = S().jobFor && S().jobFor("lesson", o.problem);
+      el.className += " st-made";
+      el.innerHTML = '<div class="st-made-box">' + (live ? '<p role="status">' + esc(PR.t("正在画图…")) + '</p><span class="st-made-bar" aria-hidden="true"></span>'
+        : "<p>" + esc(PR.t("图还没画完")) + '</p><button type="button" class="st-quiet" data-st-redraw>' + esc(PR.t("继续画图")) + "</button>") + "</div>";
+      return el;
+    },
+    steps: () => 0, reveal: () => 0,
+  });
 
   /* 아직 볼 것이 없는 상태. opts.problem 이 있어야 만들기 단추를 낸다 */
   /* ---------- 동영상을 만드는 중: 세 단계와 흐른 시간 ---------- */
@@ -228,6 +253,15 @@
     if (k.made && !(fig.render && fig.render.state === "done" && fig.render.file)) return pending(k, fig, opts);
     return k.draw(fig, opts);
   }
+  /* 그려서 상자에 붙이고, 글자를 다듬는다（fig-text.js: 수식과 바탕）. 자리를 재야 하는 일이라 붙인 뒤에 한다 */
+  function place(box, fig, opts) {
+    const el = draw(fig, opts);
+    box.innerHTML = "";
+    if (!el) return null;
+    box.appendChild(el);
+    if (PR.studyFigText) PR.studyFigText.settle(el);
+    return el;
+  }
   function reveal(el, n) {
     if (isPending(el)) return 0;
     const k = kindOf(el);
@@ -277,5 +311,5 @@
     return cuts ? '<div class="st-clip" style="--r:' + (1 / inv).toFixed(4) + '">' + cuts + "</div>" : "";
   }
 
-  PR.studyFigures = { kinds, draw, html, reveal, steps, clip, cleanSvg, plot };
+  PR.studyFigures = { kinds, draw, place, html, reveal, steps, clip, cleanSvg, plot };
 })(window.PR);

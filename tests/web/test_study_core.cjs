@@ -35,12 +35,16 @@ test("작업 목록의 서명은 id와 상태만 본다", () => {
   assert.notEqual(S.jobsSig(a), S.jobsSig([{ id: "j1", state: "running" }, a[1]]));
   assert.equal(S.jobsSig(undefined), "");
   assert.notEqual(S.jobsSig([{ id: "j1", state: "running", stage: "plan" }]), S.jobsSig([{ id: "j1", state: "running", stage: "code" }]));
+  /* 그림을 한 장 그릴 때마다 달라진다（해설을 다시 읽는 신호）. 셀 것이 없는 단계는 수를 보지 않는다 */
+  const draw = (done) => [{ id: "j1", state: "running", stage: "draw", done, total: 9 }];
+  assert.notEqual(S.jobsSig(draw(1)), S.jobsSig(draw(2)));
 });
 
 test("화면 낭독기에 넣을 글은 수식 표시를 벗긴다", () => {
   const { S } = load();
   assert.equal(S.plain("$s$에 따라 $\\frac{1}{s+7}$이 **왜** [[a|분수]]인가"), "s에 따라 (1)/(s+7)이 왜 분수인가");
   assert.equal(S.plain("$2 \\times \\sqrt{3}$"), "2 × √(3)");
+  assert.equal(S.plain("$\\ct{\\tau} = \\ca{L} \\div 50\\,\\text{Ω}$"), "τ = L ÷ 50 Ω");
   assert.equal(S.plain(undefined), "");
 });
 

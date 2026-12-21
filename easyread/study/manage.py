@@ -109,7 +109,7 @@ def inventory(ws, jobs: list[dict]) -> dict:
     orphans = [m for m in media if m not in owned]
     parts = {
         "lessons": _sum(lesson_files), "concepts": _sum([concept_file] if concept_file.is_file() else []),
-        "media": _sum(media), "work": _sum(_walk(root / "work")), "edits": _sum(_walk(root / "edits")),
+        "media": _sum(media), "work": _sum(_walk(root / "work")), "edits": _sum(_walk(root / "edits") + _walk(root / "old")),
         "pages": _sum(_walk(root / "pages")),
     }
     return {"folder": str(root), "total": sum(_size(p) for p in _walk(root)), "parts": parts, "orphans": _sum(orphans),
@@ -145,8 +145,8 @@ def purge(ws, what: str, problem: str = "", jobs: list[dict] = ()) -> dict:
         if what == "work":
             targets = list((root / "work").iterdir()) if (root / "work").is_dir() else []
         elif what == "history":
-            base = root / "edits"
-            targets = [base / problem] if problem and (base / problem).exists() else (list(base.iterdir()) if base.is_dir() and not problem else [])
+            bases = [root / "edits", root / "old"]  # 고친 기록, 다시 만들기 전의 해설
+            targets = [b / problem for b in bases if (b / problem).exists()] if problem else [p for b in bases if b.is_dir() for p in b.iterdir()]
         else:  # 아무 해설·개념도 이름을 대지 않은 그림·영상
             text = "".join(_text(p) for p in _walk(root / "lessons")) + _text(root / "concepts.json")
             targets = [m for m in _walk(root / "media") if m.name not in text]
@@ -167,7 +167,7 @@ def drop(app, ws, problems: list[str]) -> dict:
     done = []
     with store.dir_lock(root):
         for pid in pids:
-            _remove(root, [root / "lessons" / f"{pid}.json", root / "edits" / pid])
+            _remove(root, [root / "lessons" / f"{pid}.json", root / "edits" / pid, root / "old" / pid, root / "work" / f"lesson-{pid}"])
             done.append(pid)
     return {"dropped": done, "inventory": inventory(ws, app.study.list(ws.id))}
 

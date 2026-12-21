@@ -43,18 +43,19 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 | GET | `/read/{id}` | 阅读页，可加 `#段落id` 定位 |
 | GET | `/study/{id}` | 题集模式页面 |
 | GET | `/api/p/{id}/study` | 题集模式的全部数据：`id`、`title`、`token`、`pages`（`n`、`w`、`h`、`img`）、`problems`（已套用 `fixes`、不含隐藏题，每题带 `lesson` 是否已有讲解）、`scanned`（已找题的页，`count`、`at`、`by`）、`concepts`（`id`、`name`、`one`）、`state`、`answers`、`jobs`、`target` |
-| GET | `/api/p/{id}/study/lesson/{题 id}` | `{"lesson": …\|null, "concept": …\|null, "can": {"film": bool}}`：这道题的讲解和它用的公共概念；`can.film` 为真表示可以给这个概念做视频（装了 Manim、有概念、还没有视频场景） |
+| GET | `/api/p/{id}/study/lesson/{题 id}` | `{"lesson": …\|null, "concept": …\|null, "can": {"film": bool}}`：这道题的讲解和它用的公共概念；`can.film` 为真表示可以做视频（装了 Manim、还没有视频场景；旧讲解按概念，`schema` 2 的讲解按讲解本身） |
 | GET | `/api/p/{id}/study/jobs` | `{"jobs": […]}`：本篇最近 30 个任务，只在内存里，重启后清空 |
 | POST | `/api/p/{id}/study/state` | `{"ops": […], "client": "…"}`，返回 `{"rev", "state"}`。ops 幂等，`at`（ISO 时间）较新的赢，相同则后到的赢：`settings`、`at`、`mark`、`mark_del`、`seen`、`why`、`why_del`（旧版“为什么？”，只为兼容旧页面保留）、`fix`。未知操作或非法值返回 400，且整批都不保存 |
 | POST | `/api/p/{id}/study/scan` | `{"pages": [12, 13], "model": "", "effort": "", "again": false}`，一次最多 5 页，已找过的页只有 `again` 为真才重做。返回 `{"jobs": […]}`，每页一个任务 |
-| POST | `/api/p/{id}/study/lesson` | `{"problems": ["p012-01"], "model", "effort", "again"}`，一次最多 5 题。`ahead` 为 `true` 表示预先生成，排在其他任务之后；同一题仍在排队时不带 `ahead` 再提交，会提前执行。返回 `{"jobs": […]}` |
-| POST | `/api/p/{id}/study/film` | `{"problem": "p012-01", "model", "effort"}`：给这道题的概念加视频场景（概念的 `scenes[0]`，id `film`）并开始制作。返回 `{"jobs": […]}`；没有概念或没装 Manim 返回 400 |
+| POST | `/api/p/{id}/study/lesson` | `{"problems": ["p012-01"], "model", "effort", "again"}`，一次最多 5 题。文字先存好，图随后一张张补上（见下面的任务 `stage`）；中途取消后再提交会接着做。`ahead` 为 `true` 表示预先生成，排在其他任务之后；同一题仍在排队时不带 `ahead` 再提交，会提前执行。返回 `{"jobs": […]}` |
+| POST | `/api/p/{id}/study/film` | `{"problem": "p012-01", "model", "effort"}`：加视频场景（id `film`）并开始制作：旧讲解加在概念的 `scenes[0]`，`schema` 2 的讲解加在 `why.scene` 后面。返回 `{"jobs": […]}`；没有讲解或没装 Manim 返回 400 |
+| POST | `/api/p/{id}/study/figures` | `{"problem", "at": 讲解的 at, "shots": [{"scene", "image": PNG data URL, "bad": [量出来的问题]}]}`：页面把 `lesson.look.scenes` 里的图画出来、量好、截图送来，服务端建一个 `look` 任务对照文字检查并修改。讲解已换新、不需要检查或正在做时返回空的 `jobs` |
 | POST | `/api/p/{id}/study/render` | `{"problem", "scene", "model", "effort", "fresh"}`：重做图（视频、图表），不给 `scene` 就是这道题的全部。`fresh` 为 `true` 时视频连脚本和代码一起从头做。返回 `{"jobs": […]}` |
 | POST | `/api/p/{id}/study/cancel` | `{"job": "j3"}`，返回 `{"jobs": […]}` |
 | POST | `/api/p/{id}/study/clear` | 从列表里去掉结束的任务：`{"job": "j3"}` 只去掉这一个（进行中的不动），不传则去掉所有完成、取消的（出错的留着）。返回 `{"jobs": […]}` |
 | GET | `/open?sha256=<完整 SHA-256>&block=<段落 id>` | 按指纹打开论文；也可用 `id=<论文 id>`。找到就跳到阅读页，找不到回文献库 |
 
-题集模式的任务是 `{"id", "kind": "scan"|"lesson", "key", "state": "queued"|"running"|"done"|"error"|"cancelled", "error", "model", "at", "started", "done_at", "prio"}`。`at` 是提交时间，`started` 是开始执行的时间（排队时为空），`prio` 越小越先执行（讲解 1、找题 2、预先生成的讲解 3）。制作图的任务（`render`，`key` 是“题 id/场景 id”）另走一条队列、一次做一个，图表（1）排在视频（2）前面；它带 `stage`（`""`、`plan` 写脚本、`code` 写代码、`render` 渲染），概念场景还带 `concept`（概念 id），同一概念的视频只建一个任务。同一 `kind` 和 `key` 在排队或运行时不会重复建立，直接返回原任务。`model` 取“问 AI”模型名单（`GET /api/chat/models`）里的 `id`，为空用设置里这一用途的模型（`chat.study`，见该接口的 `study`），再没有就用默认模型；任务的 `role` 是 `scan`（找题）或 `lesson`（讲解）。题集模式的问 AI 用 `POST /api/p/<id>/chat`（带 `study`）。`effort` 为空表示默认，不被该模型接受的值返回 400。
+题集模式的任务是 `{"id", "kind": "scan"|"lesson"|"look"|"render", "key", "state": "queued"|"running"|"done"|"error"|"cancelled", "error", "model", "at", "started", "done_at", "prio"}`。`at` 是提交时间，`started` 是开始执行的时间（排队时为空），`prio` 越小越先执行（讲解 1、找题 2、预先生成的讲解 3）。制作图的任务（`render`，`key` 是“题 id/场景 id”）另走一条队列、一次做一个，图表（1）排在视频（2）前面；它带 `stage`（`""`、`plan` 写脚本、`code` 写代码、`render` 渲染），概念场景还带 `concept`（概念 id），同一概念的视频只建一个任务。生成讲解（`lesson`）的 `stage` 是 `write`（写文字和检查）、`draw`（画图，另带 `done`、`total`），检查图（`look`）的是 `fix`。同一 `kind` 和 `key` 在排队或运行时不会重复建立，直接返回原任务。`model` 取“问 AI”模型名单（`GET /api/chat/models`）里的 `id`，为空用设置里这一用途的模型（`chat.study`，见该接口的 `study`），再没有就用默认模型；任务的 `role` 是 `scan`（找题）或 `lesson`（讲解）。题集模式的问 AI 用 `POST /api/p/<id>/chat`（带 `study`）。`effort` 为空表示默认，不被该模型接受的值返回 400。
 
 `/api/p/{id}/state` 是阅读页自己用的：会把论文标记成"打开过"、触发补图，外部工具读数据请用上面的 `part/*`。
 

@@ -161,10 +161,13 @@ PDF 的 `paper.json` 在同一次写入中保存正文、`translation.done_pages
 |---|---|---|
 | `state.json` | 页面（ops） | 设置、上次位置、O/△/X 记录、看过次数、“为什么？”提问、用户的修改。`rev` 每次有改动加一；各项带 `at`，较新的赢（示例：`state.json`） |
 | `pages/page-012.json` | 模型任务 | 这一页找出的题：`schema`、`page`、`at`、`by`、`problems`（示例：`page-012.json`） |
-| `lessons/p012-01.json` | 模型任务 | 单题讲解：`goal`、`check`、`terms`、`spots`、`steps`、`concept`、`scenes`（示例：`lesson.json`） |
+| `lessons/p012-01.json` | 模型任务 | 单题讲解：`goal`、`check`、`terms`、`spots`、`steps`、`concept`、`scenes`（示例：`lesson.json`）。新生成的是 `schema` 2：没有公共概念（`concept` 为空），多了 `colors`（a、b、c、t 四种颜色各指什么）、`why`（最难懂的“为什么” `{q, scene}`）、每个场景的 `idea`；`fig` 为 `{"kind": "wait"}` 表示图还没画好；`look` 是等页面截图检查的场景 `{state, round, scenes}`，检查完就没有这一项 |
+| `parts.json` | 模型任务 | 图的零件（电池、灯泡等），画别的讲解时接着用，最多 80 个 |
+| `old/p012-01/*.json` | 模型任务 | 重新生成之前的讲解，每题留最近 3 份 |
 | `concepts.json` | 模型任务 | 公共概念 `{schema, concepts: {<id>: {…}}}`，已有的概念不会被覆盖（示例：`concept.json`）。概念视频是 `scenes` 最前面 id 为 `film` 的场景；`"film": false` 表示这个概念不做视频 |
 | `answers.json` | 旧版模型任务、迁移 | 旧版“为什么？”的回答 `{schema, answers: {<提问 id>: {text, by, at}}, moved}`。打开题集时这些问答会搬进论文聊天（一道题一段对话），原记录不删，搬过的提问 id 记在 `moved`，不会重复搬（示例：`answers.json`） |
 | `work/*.jpg` | 服务 | 给模型看的页图，可重新生成 |
+| `work/lesson-<题 id>/` | 模型任务 | 生成讲解时每一步的结果，中断后从这里接着做，做完就删 |
 | `media/*` | 制作图的任务 | 做好的视频、图表。格式见 `easyread/study/visuals/__init__.py` |
 
 坐标一律是相对页宽、页高的 0~1 比例，`[x0, y0, x1, y1]`，保留四位小数。

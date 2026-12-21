@@ -1,6 +1,7 @@
 /* 그림 종류 archify: 다이어그램 보기. 담당: W3.
-   sandbox iframe 과 메시지로만 말한다: ← {type:"nuguna-diagram", steps, height}
-   → {type:"nuguna-step", n} · {type:"nuguna-theme", dark}. 걸음 수는 읽힌 뒤에 오니 study-fig 로 알린다. */
+   sandbox iframe 과 메시지로만 말한다: ← {type:"nuguna-diagram", steps, height, fresh?, math?}
+   → {type:"nuguna-step", n} · {type:"nuguna-theme", dark, colors} · {type:"nuguna-math", css, html}. 걸음 수는 읽힌 뒤에 오니 study-fig 로 알린다.
+   math 는 다이어그램 속 수식의 원문이다. iframe 은 앱의 KaTeX 와 글꼴을 읽을 수 없어 여기서 그려 보낸다. */
 (function (PR) {
   "use strict";
   const esc = (s) => PR.esc(s), t = (s, v) => PR.t(s, v);
@@ -8,6 +9,19 @@
   const dark = () => document.documentElement.dataset.theme === "dark";
   /* sandbox iframe 의 출처는 "null" 이라 대상은 "*". 보내는 값은 걸음 번호와 밝기뿐이다 */
   const post = (el, msg) => { const w = el._diagram.frame.contentWindow; if (w) w.postMessage(msg, "*"); };
+  /* 밝기와, 지금 테마의 해설 색: 네 가지 뜻의 색, 종이, 글자, 흐린 글자, 선 */
+  const COLORS = { a: "a", b: "b", c: "c", t: "t", paper: "paper", ink: "ink", ink2: "ink2", line: "rule" };
+  const sendTheme = (el) => {
+    const cs = getComputedStyle(el), colors = {};
+    Object.keys(COLORS).forEach((k) => { const v = cs.getPropertyValue("--st-" + COLORS[k]).trim(); if (v) colors[k] = v; });
+    post(el, { type: "nuguna-theme", dark: dark(), colors });
+  };
+  async function sendMath(el, list) {
+    const html = {};
+    list.slice(0, 80).forEach((s) => { if (typeof s === "string" && s.length <= 400) html[s] = PR.study.rich(s); });
+    const css = await PR.studyFigText.mathCss();
+    post(el, { type: "nuguna-math", css, html });
+  }
   const sendStep = (el) => { const st = el._diagram; if (st.ready && st.n != null) post(el, { type: "nuguna-step", n: Math.min(st.n, st.steps) }); };
 
   function reveal(el, n) {
@@ -27,10 +41,12 @@
     if (height > 0) { st.frame.style.height = Math.round(Math.min(2000, Math.max(80, height))) + "px"; el.classList.add("st-sized"); }
     const changed = first || steps !== st.steps;
     st.ready = true; st.steps = steps;
-    if (first) post(el, { type: "nuguna-theme", dark: dark() });
-    if (!changed) return;
-    sendStep(el);
-    PR.emit("study-fig", { el, steps });
+    if (first || d.fresh === true) {  // 틀은 다른 자리에 옮겨 붙으면 새로 읽힌다: 색과 수식, 걸음을 다시 보낸다
+      sendTheme(el);
+      if (Array.isArray(d.math) && d.math.length) sendMath(el, d.math);
+    }
+    if (changed || d.fresh === true) sendStep(el);
+    if (changed) PR.emit("study-fig", { el, steps });
   }
 
   function draw(fig) {
@@ -54,7 +70,7 @@
   if (typeof window.addEventListener === "function") window.addEventListener("message", onMessage);
   if (typeof MutationObserver === "function") {
     new MutationObserver(() => document.querySelectorAll(SEL).forEach((el) => {
-      if (el._diagram && el._diagram.ready) post(el, { type: "nuguna-theme", dark: dark() });
+      if (el._diagram && el._diagram.ready) sendTheme(el);
     })).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   }
 

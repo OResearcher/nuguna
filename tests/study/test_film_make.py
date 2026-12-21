@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from easyread.engines.engines import Cancelled
-from easyread.study import edits, files, generate, normalize, prompts, visuals
+from easyread.study import edits, files, generate, visuals
 from easyread.study.jobs import StudyJobs
 from easyread.study.visuals import manim
 from easyread.study.visuals.film import checks, coding, scripting
@@ -160,27 +160,6 @@ class FilmTest(Base):
         self.assertFalse(visuals.ensure_film(self.ws, self.cid))
         self.assertTrue(visuals.ensure_film(self.ws, self.cid, force=True))
         self.assertNotIn("film", self.concept())
-
-    def test_new_concept_film(self):
-        scenes = [{"id": i, "title": i, "body": ["x"]} for i in ("film", "b", "c")]
-
-        def made(extra):
-            raw = {"new": {"name": "새 개념", "one": "뜻", "scenes": scenes, **extra}}
-            return normalize._concept(raw, PID, {})[1]
-
-        film = {"title": "왜", "body": ["a", "b", "c"], "alt": "그림", "brief": BRIEF}
-        out = made({"film": film})
-        self.assertEqual([s["id"] for s in out["scenes"]], ["film", "film2", "b", "c"])
-        self.assertEqual((out["scenes"][0]["body"], out["scenes"][0]["fig"]["brief"], out["short"]["title"]), (["a", "b"], BRIEF, "film"))
-        self.assertIs(made({"film": None})["film"], False)
-        for extra in ({}, {"film": {"title": "x"}}):
-            out = made(extra)
-            self.assertEqual((len(out["scenes"]), "film" in out), (3, False))
-
-    def test_prompt_asks_for_film_only_when_on(self):
-        problem = files.problem(self.ws, PID)
-        self.assertIn('"film"', prompts.lesson(problem, [], "", "한국어", film=True))
-        self.assertNotIn("film", prompts.lesson(problem, [], "", "한국어"))
 
     def test_about_and_see(self):
         visuals.ensure_film(self.ws, self.cid)

@@ -25,7 +25,7 @@ function element() {
     },
   };
 }
-function load(data) {
+function load(data, jobFor) {
   const ctx = vm.createContext({});
   ctx.window = ctx;
   ctx.document = { createElement: element };
@@ -34,9 +34,11 @@ function load(data) {
     t: (s, v) => (v ? s.replace(/\{(\w+)\}/g, (m, k) => v[k]) : s),
     study: { pid: "doc 1", data: data || null, rich: (s) => "<r>" + s + "</r>", plain: (s) => String(s || "").replace(/[$]/g, ""), tex: (s) => "<k>" + s + "</k>" },
   };
+  if (jobFor) ctx.PR.study.jobFor = jobFor;
   vm.runInContext(source, ctx);
   return ctx.PR.studyFigures;
 }
+const loadWithJob = () => ({ F: load(null, (kind, key) => (kind === "lesson" && key === "p1" ? { id: "j1" } : null)) });
 
 const SAFE = '<svg viewBox="0 0 940 388"><g data-step="1"><path class="ln sa" d="M0 0L10 10"/></g><g data-step="2"><text class="h fb" x="4" y="9">R</text></g></svg>';
 const GRAPH = {
@@ -99,15 +101,29 @@ test("graph: 원점은 왼쪽 아래, 값이 크면 위와 오른쪽", () => {
   const F = load();
   const { X, Y } = F.plot(GRAPH);
   assert.equal(X(0), 84);
-  assert.equal(Y(0), 352);
+  assert.equal(Y(0), 364);
   assert.ok(Y(0.5) < Y(0.2) && Y(0.2) < Y(0), "y 는 위로 갈수록 화면 좌표가 작아진다");
   assert.ok(X(16) > X(8) && X(8) > X(0));
-  assert.equal(Y(0.5), 352 - 312);
+  assert.equal(Y(0.5), 364 - 312);
   const html = F.html(GRAPH);
   const cx = +(X(4)).toFixed(1), cy = +(Y(0.4)).toFixed(1);
   assert.ok(html.includes('cx="' + cx + '"') && html.includes('cy="' + cy + '"'), "점이 계산한 자리에 찍힌다");
   assert.ok(html.includes("ln dash sa"));
   assert.ok(html.includes('class="pt"') && html.includes("ft") && html.includes("fb"), "role 색 class");
+});
+
+test("graph: 0 보다 작은 값이나 축보다 큰 값도 판 안에 그리고, 같은 색의 둘째 곡선은 점선", () => {
+  const F = load();
+  const wave = (d) => [0, 1, 2, 3, 4].map((x) => [x, [0, 1, 0, -1.3, 0][x] * d]);
+  const g = { kind: "graph", x: { max: 4, ticks: [0, 4] }, y: { max: 1.2, ticks: [0, 1] },
+    items: [{ type: "curve", points: wave(1), label: "전압", at: [1, 1.1] }, { type: "curve", points: wave(2) }, { type: "note", at: [-1, -2.8], text: "반대쪽" }] };
+  const { X, Y } = F.plot(g), html = F.html(g);
+  for (const [x, y] of [...wave(1), ...wave(2), [-1, -2.8]]) assert.ok(X(x) >= 84 && X(x) <= 904 && Y(y) >= 52 && Y(y) <= 364, x + "," + y);
+  assert.ok(Y(0) < 364 && X(0) > 84, "0 의 자리가 안으로 들어온다");
+  assert.ok(Math.abs(+/M84 ([\d.]+)H916/.exec(html)[1] - Y(0)) < 0.1, "가로축은 0 의 높이에");
+  assert.equal((html.match(/>0</g) || []).length, 2);
+  assert.equal((html.match(/class="ln"/g) || []).length, 1);
+  assert.equal((html.match(/class="ln dash"/g) || []).length, 1);
 });
 
 test("graph: 오른쪽 끝 점의 이름표가 viewBox 밖으로 나가지 않는다", () => {
@@ -116,7 +132,16 @@ test("graph: 오른쪽 끝 점의 이름표가 viewBox 밖으로 나가지 않�
   const { X, W } = F.plot(g);
   assert.ok(+/<text[^>]*x="([\d.]+)"[^>]*>40</.exec(F.html(g))[1] + 40 <= W, "x=max 점의 이름표(약 40 단위 폭)가 W 안에 든다");
   assert.ok(X(10) + 14 + 40 <= W);
-  assert.ok(F.draw(g).style.aspectRatio === W + " / 388");
+  assert.ok(F.draw(g).style.aspectRatio === W + " / 420");
+});
+
+test("wait: 그리는 중이면 알림과 막대, 멈췄으면 이어서 그리는 단추", () => {
+  const F = load();
+  assert.ok(F.draw({ kind: "wait" }, { problem: "p1" }).innerHTML.includes("data-st-redraw"));
+  const { F: G } = loadWithJob();
+  const el = G.draw({ kind: "wait" }, { problem: "p1" }), html = el.innerHTML;
+  assert.ok(html.includes('role="status"') && html.includes("正在画图…") && !html.includes("data-st-redraw"));
+  assert.equal(G.steps(el), 0);
 });
 
 test("svg: viewBox 비율이 그림 상자의 aspectRatio 가 된다", () => {

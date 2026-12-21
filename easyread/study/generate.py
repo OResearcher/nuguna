@@ -2,14 +2,16 @@
 계약서 5절. 끝나면 files로 저장까지 한다."""
 from __future__ import annotations
 
+import base64
 import json
 from datetime import datetime
 from pathlib import Path
 
-from ..app.i18n import tr
+from ..chat import chat_options
 from ..engines import engines
 from ..translate import langs
 from . import files, normalize, pictures, prompts, visuals
+from .teach import run
 
 def _now() -> str:
     return datetime.now().astimezone().isoformat(timespec="milliseconds")
@@ -17,6 +19,22 @@ def _now() -> str:
 
 def _lang(ws) -> str:
     return langs.reply_lang((ws.load("paper") or {}).get("meta"))
+
+
+DRAW_EFFORT = "medium"  # 추론 레벨을 고르지 않았을 때 그림과 영상에 쓸 단계. 더 높이면 몇 배 오래 걸리고 그림은 비슷하다
+
+
+def drawing(ecfg: dict) -> dict:
+    """추론 레벨을 고르지 않았으면 DRAW_EFFORT 로. 고른 레벨은 그대로 두고, 그 단계를 안 받는 엔진은 기본값으로 둔다."""
+    name = ecfg.get("engine")
+    if not isinstance(ecfg.get(name), dict) or ecfg[name].get("reasoning_effort"):
+        return ecfg
+    out = {**ecfg, name: dict(ecfg[name])}
+    try:
+        chat_options.apply(out, {"reasoning_effort": DRAW_EFFORT})
+    except ValueError:
+        return ecfg
+    return out
 
 
 def vision(ecfg: dict) -> dict:
@@ -45,6 +63,9 @@ def about(ws, pid: str, scene_id: str) -> str:
     if concept:
         out["개념"] = {"name": concept.get("name"), "one": concept.get("one"), "terms": concept.get("terms"),
                      "scenes": [{k: s.get(k) for k in ("title", "body", "eq")} for s in concept.get("scenes") or [] if s.get("id") != "film"]}
+    lesson = files.load_lesson(ws, pid) or {}
+    if lesson.get("schema") == 2:
+        out["해설"] = [{k: s.get(k) for k in ("title", "body")} for s in lesson.get("scenes") or [] if s.get("id") != "film"]
     if not scene_id.startswith("concept/"):
         problem = files.problem(ws, pid) or {}
         out = {"문제": {k: problem.get(k) for k in ("text", "choices", "answer")}, **out}  # 잘려도 문제는 남게
@@ -90,34 +111,46 @@ def scan_page(ws, n: int, ecfg: dict, by: dict, cancel, meter=None) -> None:
     files.save_page(ws, n, normalize.scan(raw, n, pictures.page_chars(ws, n)), by)
 
 
-def make_lesson(ws, pid: str, ecfg: dict, by: dict, cancel, meter=None) -> None:
+def _asker(ws, ecfg: dict, images: list[Path], cancel, meter):
+    """teach 엔진에 넘기는 부르기: (프롬프트, 책의 문제 그림을 붙이나) → 읽은 JSON."""
+    return lambda prompt, with_page: _ask(ws, ecfg, prompt, images if with_page else [], cancel, meter)
+
+
+def make_lesson(ws, pid: str, ecfg: dict, by: dict, cancel, meter=None, tell=None) -> None:
+    """문제 하나의 해설. 글이 먼저 저장되고 그림이 하나씩 채워진다（teach/run.py）. tell(단계, 끝난 수, 전체 수)로 어디까지 왔는지 알린다."""
     problem = files.problem(ws, pid)
     if not problem:
         raise ValueError(f"no such problem: {pid}")
     ecfg = vision(ecfg)
     path, crop = pictures.problem_image(ws, problem)
     look, images = _look(ws, ecfg, path, problem["page"])
-    known = files.concepts(ws)
-    brief = [{"id": c["id"], "name": c.get("name", ""), "one": c.get("one", ""), "terms": c.get("terms", [])} for c in known.values()]
-    lang = _lang(ws)
-    settings = (files.load_state(ws) or {}).get("settings")
-    guide = visuals.guide(settings, lang, want=True)
-    film = visuals.settings(settings)["manim"]
-    raw = _ask(ws, ecfg, prompts.lesson(problem, brief, look, lang, guide, film=film), images, cancel, meter)
-    body, new = normalize.lesson(raw, problem, crop, known)
-    at = _now()
-    lesson = {"schema": 1, "id": pid, "at": at, "by": by, **body}
-    concept = None
-    if new:
-        concept = {"id": new["id"], "name": new["name"], "one": new["one"], "at": at, "by": by, **{k: v for k, v in new.items() if k not in ("id", "name", "one")}}
-    goal = body["goal"]
+    lesson = run.make(ws, pid, problem, _asker(ws, ecfg, images, cancel, meter), look, crop, _lang(ws), by, cancel, tell, at=_now(),
+                      sketch=_asker(ws, drawing(ecfg), [], cancel, meter))
+    goal = lesson["goal"]
     if (problem.get("answer") or {}).get("from", "") == "" and (goal["no"] or goal["text"]):
-        choices = problem.get("choices") or []
-        text = choices[goal["no"] - 1] if 0 < goal["no"] <= len(choices) else goal["text"]
-        files.set_ai_answer(ws, pid, {"no": goal["no"], "text": text, "box": None, "from": "ai"})
-    files.save_lesson(ws, lesson, concept)
-    if film and lesson.get("concept"):
-        visuals.ensure_film(ws, lesson["concept"])
+        files.set_ai_answer(ws, pid, {"no": goal["no"], "text": goal["text"], "box": None, "from": "ai"})
+    if visuals.settings((files.load_state(ws) or {}).get("settings"))["manim"]:  # 설정에서 영상을 켰을 때만
+        visuals.lesson_film(ws, pid)
+
+
+def check_figures(ws, pid: str, ecfg: dict, cancel, meter=None, tell=None) -> None:
+    """화면이 찍어 보낸 그림을 글과 함께 보고 다른 곳을 고친다. 그림을 못 보는 모델이면 화면이 잰 것（겹침·잘림）만 고친다."""
+    ecfg = drawing(vision(ecfg))
+    mode, folder = engines.image_mode(ecfg), files.folder(ws) / "work" / f"lesson-{pid}"
+
+    def ask_pictures(pictures: list[tuple[int, str]], prompt):
+        paths = []
+        for n, png in pictures:
+            path = folder / f"see-{n:02d}.png"
+            path.write_bytes(base64.b64decode(png))
+            paths.append((n, path))
+        if mode == "claude":
+            rows, see = [(n, f"`{p.relative_to(ws.root).as_posix()}`") for n, p in paths], "먼저 파일 읽기 도구로 현재 폴더의 아래 그림을 모두 보세요. 다른 파일은 읽지 않습니다. [번호]가 장면 번호입니다."
+        else:
+            rows, see = [(n, f"첨부한 {k}번째 그림") for k, (n, _) in enumerate(paths, 1)], "첨부한 그림을 모두 보세요. [번호]가 장면 번호입니다."
+        return _ask(ws, ecfg, prompt(rows, see), [p for _, p in paths] if mode == "attached" else [], cancel, meter)
+
+    run.check_figures(ws, pid, None if mode == "text" else ask_pictures, _asker(ws, ecfg, [], cancel, meter), _lang(ws), tell)
 
 
 def _scene(ws, problem_id: str, scene_id: str) -> tuple[dict, dict]:
@@ -155,5 +188,5 @@ def chat_context(ws, study, tools: bool = False, shot: str = "") -> tuple[dict |
     if lesson:  # 설명이 있어야 고칠 수 있다. 그림 안내는 설정이 꺼져 있어도 넣는다（꺼짐은 자동 생성만 막는다）
         scenes = [(s["id"], s.get("title", "")) for s in lesson.get("scenes", []) if s.get("use") != "concept"]
         scenes += [("concept/" + s["id"], s.get("title", "")) for s in concept.get("scenes", [])]
-        text += prompts.chat_edits(pid, scene_id, scenes, visuals.guide(None, lang), tools)
+        text += prompts.chat_edits(pid, scene_id, scenes, visuals.guide(None, lang), tools, lesson.get("colors"))
     return {"problem": pid, "scene": scene_id, **{k: v for k, v in where.items() if v}}, text

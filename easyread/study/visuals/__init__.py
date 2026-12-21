@@ -22,7 +22,7 @@
 영상 만들기(manim.render): 대본(plan) → 코드(code) → 렌더(render). 엔진과 검사는 film/__init__.py, 실행기는 manim_run.py 의 글을 본다.
 AI 는 manual/(Manim 공식 설명서에서 뽑은 것)을 보고 코드를 쓴다.
 
-설정（문서의 study state settings）: "visuals": {"manim": bool, "archify": bool}. 없으면 둘 다 True.
+설정（문서의 study state settings）: "visuals": {"manim": bool, "archify": bool}. 없으면 다이어그램만 True（영상은 해설마다 하나라 오래 걸려 직접 켤 때만）.
 켜진 종류만 설명 생성 프롬프트에 guide() 가 들어간다. 꺼져도 이미 있는 그림은 그대로 보인다.
 """
 from __future__ import annotations
@@ -37,13 +37,9 @@ from ...engines import engines
 from ...library.store import now_iso
 from .. import files
 
-DEFAULTS = {"manim": True, "archify": True}
+DEFAULTS = {"manim": False, "archify": True}
 RENDER = ("file", "poster", "dur", "sections", "cues", "issues")  # 실행기 결과 중 Render 에 남는 칸
 SOURCE = ("plan", "code", "ir")  # 만들면서 고친 원본
-# 설정에서 켠 종류를 설명 생성이 실제로 쓰게 하는 한 줄（켰는데 AI 가 안 쓰면 켠 뜻이 없다）
-WANT = {
-    "archify": "풀이 흐름이나 개념 사이의 관계를 한눈에 보여 줄 장면이 있으면 다이어그램 장면（archify）을 하나 넣습니다.",
-}
 
 
 @dataclass
@@ -62,6 +58,8 @@ class Kind:
     fix_prompt: Callable[[str, str], str] | None = None
     # 이 컴퓨터에서 만들 수 있나（실행기가 깔려 있나）. 못 만드는 종류는 켜져 있어도 꺼진 것으로 본다
     available: Callable[[], bool] = lambda: True
+    # 만들어 보지 않아도 아는 문제들（AI 에게 한 번 고치게 할 말）. 화면이 찍어 보는 검사는 iframe 안을 못 본다
+    problems: Callable[[dict], list[str]] = lambda fig: []
 
 
 _KINDS: dict[str, Kind] = {}
@@ -93,16 +91,13 @@ def _usable(name: str) -> bool:
     return bool(k and k.available())
 
 
-def guide(state_settings: dict | None, lang: str, want: bool = False) -> str:
-    """켜진 종류의 안내를 이어 붙인다. 하나도 없으면 "". want 면（설명 생성）켠 종류를 쓰라는 바람을 앞에 둔다."""
-    on = settings(state_settings)
+def guide(state_settings: dict | None, lang: str) -> str:
+    """켜진 종류의 안내를 이어 붙인다. 하나도 없으면 "". 설정이 없으면（채팅의 고치기）만들 수 있는 종류를 모두."""
+    on = settings(state_settings) if state_settings is not None else {n: _usable(n) for n in DEFAULTS}
     kinds = [(n, k) for n, k in _items() if on.get(n)]
     if not kinds:
         return ""
-    head = ""
-    if want:
-        head = "# 동영상·다이어그램\n위의 다섯 가지에 더해 아래 종류도 씁니다. " + " ".join(WANT[n] for n, _ in kinds if n in WANT) + "\n\n"
-    return head + "\n\n".join(k.guide(lang) for _, k in kinds)
+    return "\n\n".join(k.guide(lang) for _, k in kinds)
 
 
 def normalize(fig: dict) -> dict | None:
@@ -151,6 +146,32 @@ def ensure_film(ws, cid: str, force: bool = False) -> bool:
         return out
 
     files.update_concept(ws, cid, apply)
+    return added
+
+
+def can_film(lesson: dict | None, concept: dict | None) -> bool:
+    """영상 만들기 단추를 낼 수 있나. 옛 해설은 공통 개념에 하나, 새 해설（schema 2）은 해설에 하나."""
+    if concept:
+        return not has_film(concept)
+    return bool(lesson and lesson.get("schema") == 2 and (lesson.get("why") or {}).get("q") and not has_film(lesson))
+
+
+def lesson_film(ws, pid: str) -> bool:
+    """새 해설에 영상 장면을 넣는다: 가장 이해하기 어려운 까닭（why）을 보여 주는 장면 바로 뒤. 넣었으면 True."""
+    added = False
+
+    def put(lesson: dict):
+        nonlocal added
+        why, scenes = lesson.get("why") or {}, lesson.get("scenes") or []
+        if not can_film(lesson, None) or not scenes:
+            return None
+        i = next((k for k, s in enumerate(scenes) if s.get("id") == why.get("scene")), 0)
+        near = scenes[i]
+        scene = film_scene(near.get("title") or why["q"], list(near.get("body") or [])[:1], why["q"], {"question": why["q"], "show": "", "goal": near.get("title") or ""})
+        scenes.insert(i + 1, {"id": "film", "at": near.get("at", "intro"), **{k: v for k, v in scene.items() if k != "id"}})
+        added = True
+        return lesson
+    files.update_lesson(ws, pid, put)
     return added
 
 

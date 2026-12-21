@@ -34,7 +34,7 @@
     return rc.last ? '<p class="st-undo"><span>' + esc(t("已记下 {m}", { m: gradeName(rc.last.mark) })) + '</span><button type="button" class="st-quiet" data-st-undo>' + esc(t("撤销刚才的标记")) + "</button></p>" : "";
   }
   function roadHtml() {
-    const li = steps().map((s, k) => '<li><span class="no">' + (k + 1) + "</span><strong>" + esc(s.name) + '</strong><div class="what">' + S().rich(s.ask || "") +
+    const li = steps().map((s, k) => '<li><span class="no">' + (k + 1) + "</span><strong>" + S().rich(s.name) + '</strong><div class="what">' + S().rich(s.ask || "") +
       (rc.shown.has(k) ? '<div class="a">' + S().rich(s.answer || "") + "</div>" : "") + "</div>" +
       (rc.shown.has(k) ? "<span></span>" : '<button type="button" class="st-quiet" data-st-ans="' + k + '">' + esc(t("看答案")) + "</button>") + "</li>").join("");
     const end = allShown() ? '<span class="st-goal">' + S().rich(goalText(rc.lesson && rc.lesson.goal)) + "</span>" : '<span class="st-goal blank">' + esc(t("答案是什么？")) + "</span>";

@@ -3,15 +3,17 @@
 좌표: 모델은 0~1000 정수, 저장은 쪽 비율 0~1(소수 넷째 자리)."""
 from __future__ import annotations
 
+import ast
 import math
+import operator
 import re
 
-from ..library import store
 from . import svg_clean
 
 ROLES = ("a", "b", "c", "t", "")
 KINDS = ("think", "calc", "memory")
 MAX_STEPS = 4
+MAX_PARAS = 6
 _HEAD = re.compile(r"^\s*(?:[\u2460-\u2473\u2776-\u277f]|\(?\d{1,2}[.)](?=\s|$)|[(（]\d{1,2}[)）])\s*")
 
 
@@ -123,13 +125,57 @@ def _axis(a) -> dict | None:
     return {"label": _s(a.get("label")), "max": a["max"], "ticks": [t for t in (a.get("ticks") or [])[:20] if _num(t)]}
 
 
+_FUNCS = {"exp": math.exp, "sqrt": math.sqrt, "sin": math.sin, "cos": math.cos, "tan": math.tan, "log": math.log, "abs": abs}
+_BIN = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.Pow: operator.pow}
+
+
+def _calc(node, x: float) -> float:
+    """x 의 식 하나를 계산한다. 숫자, x, pi, e, 사칙연산과 _FUNCS 말고는 거절한다（eval 을 쓰지 않는다）."""
+    if isinstance(node, ast.Constant) and _num(node.value):
+        return float(node.value)
+    if isinstance(node, ast.Name) and node.id in ("x", "pi", "e"):
+        return {"x": x, "pi": math.pi, "e": math.e}[node.id]
+    if isinstance(node, ast.BinOp) and type(node.op) in _BIN:
+        a, b = _calc(node.left, x), _calc(node.right, x)
+        if isinstance(node.op, ast.Pow) and (abs(b) > 50 or abs(a) > 1e6):
+            raise ValueError("too big")
+        return _BIN[type(node.op)](a, b)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+        v = _calc(node.operand, x)
+        return -v if isinstance(node.op, ast.USub) else v
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in _FUNCS and len(node.args) == 1 and not node.keywords:
+        return float(_FUNCS[node.func.id](_calc(node.args[0], x)))
+    raise ValueError("not a formula of x")
+
+
+def _curve(it: dict) -> list[list[float]]:
+    """{"expr": "1-exp(-x/2)", "from": 0, "to": 8} → 점 61개. 계산할 수 없는 점은 뺀다."""
+    a, b = it.get("from", 0), it.get("to")
+    if not _num(a) or not _num(b) or b <= a or len(it["expr"]) > 200:
+        return []
+    try:
+        tree = ast.parse(it["expr"].replace("^", "**").strip(), mode="eval").body
+    except (SyntaxError, ValueError):
+        return []
+    out = []
+    for k in range(61):
+        x = a + (b - a) * k / 60
+        try:
+            y = _calc(tree, x)
+        except (ValueError, ZeroDivisionError, OverflowError, TypeError, RecursionError):
+            continue
+        if isinstance(y, float) and math.isfinite(y):
+            out.append([round(x, 5), round(y, 5)])
+    return out
+
+
 def _item(it) -> dict | None:
     if not isinstance(it, dict):
         return None
     kind, role = it.get("type"), it.get("role") if it.get("role") in ROLES else ""
     out = {"type": kind}
     if kind == "curve":
-        pts = [q for q in (_pt(p) for p in (it.get("points") or [])[:200]) if q]
+        pts = _curve(it) if isinstance(it.get("expr"), str) else [q for q in (_pt(p) for p in (it.get("points") or [])[:200]) if q]
         if len(pts) < 2:
             return None
         out.update(points=pts, role=role)
@@ -226,7 +272,7 @@ def _scene(raw, ids: set[str], keys: set[str], steps: int | None) -> dict | None
             return None
         ids.add("concept")
         return {"id": "concept", "at": at, "use": "concept"}
-    body = [_prose(b) for b in (raw.get("body") if isinstance(raw.get("body"), list) else [raw.get("body")]) if _s(b)][:2]
+    body = [_prose(b) for b in (raw.get("body") if isinstance(raw.get("body"), list) else [raw.get("body")]) if _s(b)][:MAX_PARAS]
     fig = figure(raw.get("fig"))
     if steps is None and fig and fig["kind"] == "road":
         fig = None
@@ -251,47 +297,6 @@ def _scene(raw, ids: set[str], keys: set[str], steps: int | None) -> dict | None
     return out
 
 
-def _concept(raw, pid: str, known: dict) -> tuple[str, dict | None]:
-    """(쓸 개념 id 또는 "", 새로 만든 개념 또는 None)"""
-    if not isinstance(raw, dict):
-        return "", None
-    if isinstance(raw.get("use"), str):
-        return (raw["use"], None) if raw["use"] in known else ("", None)
-    new = raw.get("new")
-    name = _s(new.get("name"), 80) if isinstance(new, dict) else ""
-    if not name:
-        return "", None
-    cid = "c-" + store.text_hash(name)
-    if cid in known:
-        return cid, None
-    terms = _terms(new.get("terms"))
-    keys = {t["key"] for t in terms if t["key"]}
-    ids: set[str] = {"film"}  # 개념 영상의 자리
-    scenes = [s for s in (_scene(s, ids, keys, None) for s in (new.get("scenes") if isinstance(new.get("scenes"), list) else [])) if s][:6]
-    if len(scenes) < 3:
-        return "", None
-    short = _scene(new.get("short"), set(), keys, None) or dict(scenes[0])
-    out = {"id": cid, "name": name, "one": _s(new.get("one")), "from": pid, "terms": terms, "short": short, "scenes": scenes}
-    if "film" in new:
-        if not new["film"]:
-            out["film"] = False  # 보일 것이 없는 개념: 다시 만들지 않는다
-        elif film := _film(new["film"], name):
-            out["scenes"] = [film, *scenes]
-    return cid, out
-
-
-def _film(raw, name: str) -> dict | None:
-    """개념 영상 장면. 쓸 brief 가 없으면 None."""
-    from . import visuals
-    if not isinstance(raw, dict):
-        return None
-    fig = visuals.normalize({"kind": "manim", "alt": raw.get("alt"), "brief": raw.get("brief")})
-    if not fig:
-        return None
-    body = [_prose(b) for b in (raw.get("body") if isinstance(raw.get("body"), list) else [raw.get("body")]) if _s(b)][:2]
-    return visuals.film_scene(_prose(raw.get("title")) or name, body, fig["alt"], fig["brief"])
-
-
 def _goal(problem: dict, mine) -> dict:
     """책·사용자 답이 있으면 그것, 없으면 모델의 mine. 보기 번호면 그 보기 글. 번호(②)는 화면이 붙인다."""
     a = problem.get("answer") or {}
@@ -308,44 +313,3 @@ def _goal(problem: dict, mine) -> dict:
 
 
 scene = _scene
-
-
-def lesson(raw, problem: dict, crop_box: list[float], known_concepts: dict | list | None = None) -> tuple[dict, dict | None]:
-    """(문제별 설명, 새로 만든 공통 개념 또는 None). at·by·schema·id는 부르는 쪽이 붙인다."""
-    if not isinstance(raw, dict):
-        raise ValueError("lesson is not an object")
-    known = {c["id"]: c for c in known_concepts} if isinstance(known_concepts, list) else dict(known_concepts or {})
-    cid, new = _concept(raw.get("concept"), problem["id"], known)
-    src = new or known.get(cid) or {}
-    colors = {t["sym"]: t["key"] for t in src.get("terms", []) if t.get("key") and t.get("sym")}
-    terms = _terms(raw.get("terms"), colors)
-    keys = {t["key"] for t in terms if t["key"]} | {"stem", "answer"}
-
-    raw_steps = [s for s in (raw.get("steps") if isinstance(raw.get("steps"), list) else []) if isinstance(s, dict)]
-    steps = [{k: _s(s.get(k)) for k in ("name", "plan", "need", "full", "scene", "ask", "answer")} for s in raw_steps]
-    steps = [s for s in steps if s["name"] or s["plan"]][:MAX_STEPS]
-    if not steps:
-        raise ValueError("lesson has no steps")
-    ids: set[str] = set()
-    scenes = [s for s in (_scene(s, ids, keys, len(steps)) for s in (raw.get("scenes") if isinstance(raw.get("scenes"), list) else [])) if s]
-    if cid == "":
-        scenes = [s for s in scenes if s.get("use") != "concept"]
-        ids.discard("concept")
-    if not any(s.get("use") != "concept" for s in scenes):
-        raise ValueError("lesson has no scenes")
-    for s in steps:
-        if s["scene"] not in ids and not (s["scene"] == "concept" and cid):
-            s["scene"] = ""
-    allowed = ids | ({"concept"} | {f"concept/{s['id']}" for s in src.get("scenes", [])} if cid else set())
-    spots = []
-    for sp in (raw.get("spots") if isinstance(raw.get("spots"), list) else []):
-        b = box(sp.get("box"), crop_box) if isinstance(sp, dict) else None
-        if not b or not isinstance(sp.get("key"), str) or sp["key"] not in keys:
-            continue
-        scene = sp["scene"] if isinstance(sp.get("scene"), str) and sp["scene"] in allowed else next((s["id"] for s in scenes if sp["key"] in s.get("spots", [])), "")
-        if scene:
-            spots.append({"key": sp["key"], "box": b, "scene": scene})
-    check = {"same": raw.get("same") if isinstance(raw.get("same"), bool) else True,
-             "mine": _s(raw["mine"].get("text") if isinstance(raw.get("mine"), dict) else raw.get("mine")), "note": _s(raw.get("note"))}
-    return {"goal": _goal(problem, raw.get("mine")), "check": check, "terms": terms, "spots": spots, "steps": steps,
-            "concept": cid, "scenes": scenes}, new

@@ -14,8 +14,9 @@ from unittest.mock import patch
 from easyread.app import config
 from easyread.library.store import Workspace
 from easyread.server import server
-from easyread.study import files, generate, prompts, visuals
-from easyread.study.jobs import StudyJobs, film_engine
+from easyread.study import files, generate, visuals
+from easyread.study.generate import drawing
+from easyread.study.jobs import StudyJobs
 from easyread.study.visuals import manim
 from easyread.study.visuals.film import coding
 from tests.study import sample
@@ -63,7 +64,7 @@ class UnavailableTest(unittest.TestCase):
     def test_missing_manim_turns_the_kind_off(self):
         with patch.object(visuals.get("manim"), "available", lambda: False), patch.object(manim, "available", lambda: False):
             self.assertFalse(visuals.settings({})["manim"])
-            self.assertNotIn("manim", visuals.guide({}, "한국어", want=True))
+            self.assertNotIn("manim", visuals.guide(None, "한국어"))
             with self.assertRaises(RuntimeError) as e:
                 manim.render(None, fig(), Path("."), {})
             self.assertIn("Manim", str(e.exception))
@@ -82,14 +83,13 @@ class KindTest(Base):
             self.assertFalse(visuals.needs_render({**fig(), "render": {"state": state, "key": key}}))
         self.assertTrue(visuals.needs_render({**fig(CODE2), "render": {"state": "done", "key": key}}))
 
-    def test_guide_follows_settings_and_reaches_prompt(self):
+    def test_guide_follows_settings(self):
         guide = visuals.guide({"visuals": {"manim": True, "archify": False}}, "한국어")
         self.assertIn('"brief"', guide)
         self.assertNotIn("class Lesson", guide)
         self.assertEqual(visuals.guide({"visuals": {"manim": False, "archify": False}}, "한국어"), "")
-        problem = files.problem(self.ws, PID)
-        self.assertIn(guide, prompts.lesson(problem, [], "", "한국어", guide))
-        self.assertNotIn('"manim"', prompts.lesson(problem, [], "", "한국어"))
+        self.assertIn('"brief"', visuals.guide(None, "한국어"))  # 채팅의 고치기는 설정과 상관없이 시키면 만든다
+        self.assertEqual(visuals.settings({}), {"manim": False, "archify": visuals._usable("archify")})  # 영상은 켤 때만
 
     def test_render_fixes_old_code(self):
         def run_scene(code, out_dir, name, cancel=None, timeout=0, mode=(), files=None):
@@ -188,11 +188,11 @@ class JobsTest(Base):
         (again,) = self.jobs.render_pending(self.ws, PID)
         wait_for(self.jobs, self.ws.id, again["id"])
 
-    def test_film_effort_only_when_not_chosen(self):
-        self.assertEqual(film_engine({"engine": "claude", "claude": {"model": "x"}})["claude"]["reasoning_effort"], "medium")
+    def test_draw_effort_only_when_not_chosen(self):
+        self.assertEqual(drawing({"engine": "claude", "claude": {"model": "x"}})["claude"]["reasoning_effort"], "medium")
         for kept in ({"engine": "claude", "claude": {"model": "x", "reasoning_effort": "high"}},
                      {"engine": "claude", "claude": {"model": "haiku"}}, {"engine": "claude"}):
-            self.assertIs(film_engine(kept), kept)
+            self.assertIs(drawing(kept), kept)
 
     def test_cancel_queued_marks_error(self):
         visuals.claim(self.ws, PID)
