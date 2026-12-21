@@ -132,8 +132,13 @@ def _scene(ws, problem_id: str, scene_id: str) -> tuple[dict, dict]:
     return next((s for s in scenes if s.get("id") == want), {}), concept
 
 
-def chat_context(ws, study) -> tuple[dict | None, str]:
-    """채팅 요청의 study={problem, scene} → (저장할 study, 프롬프트에 붙일 글). 틀리거나 없는 문제면 (None, "")."""
+def _plain(v) -> str:
+    """채팅 요청에서 온 짧은 글. 글이 아니면 비우고, 줄바꿈은 공백으로, 120자까지."""
+    return " ".join(v.split())[:120] if isinstance(v, str) else ""
+
+
+def chat_context(ws, study, tools: bool = False) -> tuple[dict | None, str]:
+    """채팅 요청의 study={problem, scene, at, step} → (저장할 study, 프롬프트에 붙일 글). tools 면 nuguna 도구로 고치라고 안내한다. 틀리거나 없는 문제면 (None, "")."""
     if not isinstance(study, dict):
         return None, ""
     pid, scene_id = study.get("problem"), study.get("scene") or ""
@@ -144,10 +149,11 @@ def chat_context(ws, study) -> tuple[dict | None, str]:
         return None, ""
     scene, concept = _scene(ws, pid, scene_id)
     lang = _lang(ws)
-    text = prompts.chat_context(problem, scene, concept, lang)
+    where = {k: _plain(study.get(k)) for k in ("at", "step")}  # 몇 번째 장면·어느 단계인지
+    text = prompts.chat_context(problem, scene, concept, lang, **where)
     lesson = files.load_lesson(ws, pid)
     if lesson:  # 설명이 있어야 고칠 수 있다. 그림 안내는 설정이 꺼져 있어도 넣는다（꺼짐은 자동 생성만 막는다）
         scenes = [(s["id"], s.get("title", "")) for s in lesson.get("scenes", []) if s.get("use") != "concept"]
         scenes += [("concept/" + s["id"], s.get("title", "")) for s in concept.get("scenes", [])]
-        text += prompts.chat_edits(pid, scene_id, scenes, visuals.guide(None, lang))
-    return {"problem": pid, "scene": scene_id}, text
+        text += prompts.chat_edits(pid, scene_id, scenes, visuals.guide(None, lang), tools)
+    return {"problem": pid, "scene": scene_id, **{k: v for k, v in where.items() if v}}, text
