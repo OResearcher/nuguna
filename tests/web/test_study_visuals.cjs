@@ -46,11 +46,13 @@ function load({ reduced = false } = {}) {
   ctx.matchMedia = () => ({ matches: reduced });
   ctx.document = { createElement: element, documentElement: { dataset: { theme: "dark" } }, querySelectorAll: () => shown };
   const data = { jobs: [] };
+  ctx.getComputedStyle = () => ({ getPropertyValue: (k) => ({ "--st-a": " #ffb066", "--st-t": "#8ac0ff", "--st-rule": "#555" }[k] || "") });
   ctx.PR = {
+    studyFigText: { mathCss: async () => ".katex{}" },
     esc: (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"),
     t: (s) => s,
     emit: (n, d) => emitted.push([n, d]),
-    study: { media: (f) => "/media/" + f, rich: (s) => s, plain: (s) => String(s || ""), tex: (s) => s, data, jobStatus: () => "1 分" },
+    study: { media: (f) => "/media/" + f, rich: (s) => String(s).replace(/\$([^$]+)\$/g, "<math>$1</math>"), plain: (s) => String(s || ""), tex: (s) => s, data, jobStatus: () => "1 分" },
   };
   ["figures.js", "fig-video.js", "fig-diagram.js"].forEach((f) => vm.runInContext(read(f), ctx));
   return { F: ctx.PR.studyFigures, listeners, emitted, shown, data };
@@ -190,8 +192,23 @@ test("다이어그램: 그 iframe 에서 온 메시지만 받고, 걸음과 밝�
   listeners.message({ source: win, data: { type: "nuguna-diagram", steps: 3, height: 500 } });
   assert.equal(F.steps(el), 3);
   assert.equal(frame.style.height, "500px");
-  assert.deepEqual(JSON.parse(JSON.stringify(win.got)), [{ type: "nuguna-theme", dark: true }, { type: "nuguna-step", n: 3 }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(win.got)), [{ type: "nuguna-theme", dark: true, colors: { a: "#ffb066", t: "#8ac0ff", line: "#555" } }, { type: "nuguna-step", n: 3 }]);
   assert.equal(emitted[0][0], "study-fig");
+  listeners.message({ source: win, data: { type: "nuguna-diagram", steps: 3, height: 500, fresh: true } });
+  assert.deepEqual(win.got.slice(2).map((m) => m.type), ["nuguna-theme", "nuguna-step"]);
+  assert.equal(emitted.length, 1);
   F.reveal(el, 1);
   assert.equal(win.got.at(-1).n, 1);
+});
+
+test("다이어그램 속 수식: 원문을 받아 KaTeX 로 그린 것과 글꼴을 한 번 보낸다", async () => {
+  const { F, listeners, shown } = load();
+  const el = F.draw({ kind: "archify", render: { state: "done", file: "d.html" } }, {});
+  shown.push(el);
+  const win = el.querySelector("iframe").contentWindow;
+  const say = () => listeners.message({ source: win, data: { type: "nuguna-diagram", steps: 1, height: 300, math: ["최댓값 $M$", 7, "$" + "x".repeat(500) + "$"] } });
+  say(); say();
+  await new Promise((ok) => setTimeout(ok, 0));
+  const sent = win.got.filter((m) => m.type === "nuguna-math");
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)), [{ type: "nuguna-math", css: ".katex{}", html: { "최댓값 $M$": "최댓값 <math>M</math>" } }]);
 });

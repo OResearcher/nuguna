@@ -2,7 +2,8 @@
 
 렌더러는 third_party/archify/（Node ESM, 외부 패키지 없음）. 데스크톱 앱은 NUGUNA_NODE（Electron 실행 파일）를 Node 로 쓴다.
 만든 HTML 에는 다리 스크립트를 끼운다. 화면은 sandbox="allow-scripts" iframe 과 postMessage 로만 말한다:
-  보냄 {type:"nuguna-diagram", steps, height}, 받음 {type:"nuguna-step", n} / {type:"nuguna-theme", dark}.
+  보냄 {type:"nuguna-diagram", steps, height, fresh?, math?}（fresh: 막 읽혔다）, 받음 {type:"nuguna-step", n} / {type:"nuguna-theme", dark, colors} / {type:"nuguna-math", css, html}.
+수식: archify 는 수식을 모르므로 글자로 푼 글（mathtext）로 칸을 잡고, 원문을 math 로 화면에 보내 KaTeX 로 그린 것을 받아 그 자리에 놓는다.
 단계는 archify 의 meta.views（최대 5개, focus 노드 목록）다. 없으면 1.
 """
 from __future__ import annotations
@@ -14,16 +15,20 @@ import subprocess
 import tempfile
 import threading
 import time
+import unicodedata
 from pathlib import Path
 
 from ...app.i18n import tr
 from . import Kind, add, fingerprint
+from .mathtext import plain, source
 
 ROOT = Path(__file__).resolve().parents[2] / "third_party" / "archify"
 TYPES = ("workflow", "sequence", "tree", "timeline", "lifecycle", "dataflow", "architecture", "class", "erd",
          "waterfall")
 MAX_IR = 30 * 1024
 TIMEOUT = 60
+LABEL = 28  # 이름표 하나의 폭（영문 글자 수, 한글·한자는 2）
+PAGE = 770  # 해설 종이의 폭 px. 글자가 13px 로 보일 때 이보다 넓은 배치는 옆으로 밀어야 보인다
 _LOCALES = {"zh": "zh-CN", "zh-Hant": "zh-TW"}  # 앱의 언어 코드 → archify locales/ 이름. 없는 언어는 en
 
 
@@ -40,10 +45,10 @@ def guide(lang: str) -> str:
     return f"""# 다이어그램 그림 (fig kind "archify")
 과정·순서·구조·관계·시간 흐름을 한눈에 보여 줄 때 씁니다（풀이 흐름 workflow, 개념의 갈래 tree, 순서 timeline, 상태 변화 lifecycle）. 문제 하나에 많아야 2 장면. 수식과 함수 그래프는 graph·lines 가 낫습니다.
 모양: {{"kind":"archify","type":"…","alt":"다이어그램이 보여 주는 것을 한 문장으로","ir":{{…}}}}
-ir 의 글자는 {lang}로, meta={{"title":"…","locale":"{locale}"}}. 노드 id 는 영문·숫자·_- 만, 가리키는 id 는 꼭 있어야 합니다. 아래에 없는 칸은 쓰지 않습니다. 노드는 적고 짧게（8개 이하）.
-단계별 강조（선택, 5개 이하）: meta.views=[{{"id":"s1","label":"…","focus":["노드 id"]}}]. 장면의 걸음과 맞추면 걸음마다 그 부분이 강조됩니다.
+ir 의 글자는 {lang}로, meta={{"title":"…","locale":"{locale}"}}. 노드 id 는 영문·숫자·_- 만, 가리키는 id 는 꼭 있어야 합니다. 아래에 없는 칸은 쓰지 않습니다. 노드는 적고 짧게: 8개 이하, 이름표는 한글 14자 이하（문장은 본문에）, 가로로는 3칸까지이고 더 있으면 다음 레인으로.
+글자 칸의 수식은 $…$ 로 씁니다（짧게）. 단계별 강조（선택, 5개 이하）: meta.views=[{{"id":"s1","label":"…","focus":["노드 id"]}}]. 장면의 걸음과 맞추면 걸음마다 그 부분이 강조됩니다.
 type 별 필수 칸（meta 말고）:
-workflow lanes[id,label] nodes[id,lane,col(0~5),type,label] edges[from,to,label?]
+workflow lanes[id,label（번호는 저절로 붙으니 쓰지 않음）] nodes[id,lane,col(0~5),type,label] edges[from,to,label?]
 tree nodes[id,label,parent?]（parent 가 없는 뿌리는 하나）
 timeline events[id,at,title], at 은 "2026-01-01T09:00Z" 같은 시각만（순서만 있고 시각이 없으면 workflow）
 lifecycle states[id,type,label] transitions[from,to,label?] mainPath[상태 id]
@@ -70,8 +75,25 @@ def normalize(fig: dict) -> dict | None:
     return {"kind": "archify", "type": kind_type, "alt": str(fig.get("alt") or "").strip(), "ir": ir}
 
 
+def _wide(text) -> int:
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in plain(text)) if isinstance(text, str) else 0
+
+
+def problems(fig: dict) -> list[str]:
+    """화면에서 잘릴 것을 만들기 전에 찾는다: 긴 이름표, 종이보다 넓은 흐름도."""
+    boxes = [b for rows in fig["ir"].values() if isinstance(rows, list) for b in rows if isinstance(b, dict) and "id" in b]
+    bad = [f'이름표가 김: "{b["label"]}". 한글 {LABEL // 2}자 이하로 줄이고 나머지는 본문에 맡김' for b in boxes if _wide(b.get("label")) > LABEL]
+    columns: dict = {}
+    for n in (compact_columns(candidate(fig)) or fig["ir"]).get("nodes") or [] if fig["type"] == "workflow" else []:
+        if isinstance(n, dict):
+            columns[n.get("col")] = max(columns.get(n.get("col"), 0), _wide(n.get("label")))
+    if sum(columns.values()) * 6.5 + len(columns) * 60 > PAGE:
+        bad.append(f"가로로 {len(columns)}칸이라 화면보다 넓음. 이름표를 줄이거나 다음 레인으로 내려 세로로 잇기")
+    return bad
+
+
 def key(fig: dict) -> str:
-    return fingerprint("archify", fig.get("type"), fig.get("ir"))
+    return fingerprint("archify", 3, fig.get("type"), fig.get("ir"))  # 3: 만든 파일의 모양이 바뀌면 올린다. 다음 render 작업이 다시 만든다
 
 
 def _without_brand(value):
@@ -81,6 +103,21 @@ def _without_brand(value):
     if isinstance(value, list):
         return [_without_brand(v) for v in value]
     return value
+
+
+def spell(value, math: dict | None = None):
+    """모든 글자 칸의 수식과 색 표시를 글자로 푼다. math 에는 {푼 글: 원문} 을 모은다."""
+    if isinstance(value, dict):
+        wide = isinstance(value.get("label"), str) and source(value["label"])  # 칸의 폭은 수식 원문의 길이로 정한 것이라 버린다
+        return {k: spell(v, math) for k, v in value.items() if not (wide and k == "width")}
+    if isinstance(value, list):
+        return [spell(v, math) for v in value]
+    if not isinstance(value, str) or not source(value):
+        return value
+    text = plain(value)
+    if math is not None:
+        math.setdefault(text, source(value))
+    return text
 
 
 def candidate(fig: dict) -> dict:
@@ -160,19 +197,62 @@ def _run(args: list[str], env: dict, cwd: str, cancel: threading.Event | None) -
 
 _BRIDGE = """<style>
 html[data-embed="true"],html[data-embed="true"] body{height:auto;min-height:0;margin:0}
-html[data-embed="true"][data-theme="light"] body,html[data-embed="true"][data-theme="light"] .diagram-container{background:#fff}
+html[data-embed="true"] body,html[data-embed="true"] .diagram-container{background:var(--bg)}
+html[data-embed="true"][data-theme="light"]{--bg:#fff}
 .page-feedback,.toolbar{display:none!important}
 /* archify 의 기본 글꼴은 고정폭이라 한글·한자가 좁고 빽빽하다. 앱의 글꼴로（자리 계산은 글자 수 기준이라 넘치지 않는다） */
 svg text,svg tspan{font-family:"Segoe UI",system-ui,-apple-system,"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR","PingFang SC","Microsoft YaHei UI",sans-serif!important;letter-spacing:0!important}
+/* 노드 종류의 아이콘（코드, 데이터베이스…）은 학습 화면에서 뜻이 없다 */
+.semantic-sigil{display:none}
 .ng-dim{opacity:.18}
 [data-node-id],[data-edge-from]{transition:opacity .25s}
+.st-ca{color:var(--ng-a)}.st-cb{color:var(--ng-b)}.st-cc{color:var(--ng-c)}.st-ct{color:var(--ng-t)}
+.ng-math{overflow:visible;pointer-events:none}
+.ng-math div{white-space:nowrap;line-height:1.2}.ng-math i{display:inline-block;width:0}.ng-math .katex{font-size:1.08em}
 html[data-embed="true"] .diagram-container{overflow-x:auto}
 </style>
 <script>
 (function(){
   var views=__VIEWS__, steps=views.length||1, last=0;
+  var math=__MATH__, drawn=[], W=1200;
   var root=document.documentElement;
-  function theme(dark){root.setAttribute("data-theme",dark?"dark":"light");}
+  function theme(dark,colors){
+    root.setAttribute("data-theme",dark?"dark":"light");
+    // 해설 종이의 색을 그대로 입는다: 화면이 준 색 → 그 색을 쓰는 archify 변수
+    var use={a:["--ng-a"],b:["--ng-b"],c:["--ng-c"],t:["--ng-t"],paper:["--bg","--panel","--mask"],ink:["--text"],
+      ink2:["--text-muted","--edge-label","--arrow"],line:["--lane-stroke"]};
+    Object.keys(use).forEach(function(k){if(colors&&colors[k])use[k].forEach(function(v){root.style.setProperty(v,colors[k]);});});
+    drawn.forEach(function(d){d.div.style.color=getComputedStyle(d.text).fill;});
+  }
+  // 글자로 푼 수식 자리에 화면이 그려 준 수식을 놓는다. 원래 글자는 숨기기만 해 색과 크기의 기준으로 남긴다.
+  function typeset(css,html){
+    if(drawn.length)return;
+    var style=document.createElement("style"), NS="http://www.w3.org/2000/svg";
+    style.textContent=css;document.head.insertBefore(style,document.head.firstChild);
+    document.querySelectorAll(".diagram-container svg text").forEach(function(t){
+      var got=html[math[t.textContent.trim()]];
+      if(!got)return;
+      var cs=getComputedStyle(t), size=parseFloat(cs.fontSize), rise=size*3, at={middle:W/2,end:W}[cs.textAnchor]||0;
+      var box=document.createElementNS(NS,"foreignObject"), div=document.createElement("div");
+      box.setAttribute("class","ng-math");
+      [["x",t.getAttribute("x")-at],["y",t.getAttribute("y")-rise],["width",W],["height",rise+size*2]].forEach(function(p){box.setAttribute(p[0],p[1]);});
+      div.style.cssText="text-align:"+({middle:"center",end:"right"}[cs.textAnchor]||"left")+";font-size:"+size+"px;font-weight:"+cs.fontWeight+";font-family:"+cs.fontFamily+";color:"+cs.fill;
+      div.innerHTML='<i style="height:'+rise+'px"></i><span>'+got+'</span>';
+      box.appendChild(div);t.parentNode.insertBefore(box,t.nextSibling);t.style.visibility="hidden";
+      drawn.push({text:t,div:div,size:size});
+    });
+    tighten();
+    if(document.fonts)document.fonts.ready.then(tighten);  // 수식 글꼴은 뒤늦게 읽혀 폭이 달라진다
+  }
+  function tighten(){
+    drawn.forEach(function(d){
+      var node=d.text.closest("[data-node-id]"), rect=node&&node.querySelector("rect"), scale=d.text.ownerSVGElement.getScreenCTM().a;
+      if(!rect)return;
+      d.div.style.fontSize=d.size+"px";
+      var wide=d.div.lastChild.getBoundingClientRect().width/scale, room=rect.getBBox().width-18;
+      if(wide>room)d.div.style.fontSize=d.size*room/wide+"px";
+    });
+  }
   function step(n){
     if(!views.length)return;
     var on={}, all=!(n>=1&&n<steps);
@@ -182,7 +262,7 @@ html[data-embed="true"] .diagram-container{overflow-x:auto}
     document.querySelectorAll(".diagram-container svg [data-edge-from]").forEach(function(el){
       el.classList.toggle("ng-dim",!all&&!(on[el.getAttribute("data-edge-from")]&&on[el.getAttribute("data-edge-to")]));});
   }
-  // 노드 글자가 화면에서 13px 이상이 되게: 상자에 남는 만큼 키우고, 빈 여백을 잘라 내고, 그래도 넓으면 옆으로 민다.
+  // 노드 글자가 화면에서 13px 이상이 되게: 상자에 남는 만큼 키우고（글자가 하나뿐이면 칸 가운데로）, 빈 여백을 잘라 내고, 그래도 넓으면 옆으로 민다.
   function fit(){
     var svg=document.querySelector(".diagram-container > svg[viewBox]");
     if(!svg)return;
@@ -195,6 +275,8 @@ html[data-embed="true"] .diagram-container{overflow-x:auto}
         var grown=Math.min(14,size*(box.getBBox().width-20)/len);
         if(grown>size){t.style.fontSize=grown+"px";size=grown;}
       }
+      var b=box.getBBox();
+      if(g.querySelectorAll("text").length===1)t.setAttribute("y",b.y+b.height/2+size*0.35);
       min=Math.min(min,size);
     });
     if(min===Infinity)min=11;
@@ -216,12 +298,16 @@ html[data-embed="true"] .diagram-container{overflow-x:auto}
     var h=Math.ceil(box.getBoundingClientRect().height);
     if(!h||(!force&&h===last))return;
     last=h;
-    parent.postMessage({type:"nuguna-diagram",steps:steps,height:h},"*");
+    var msg={type:"nuguna-diagram",steps:steps,height:h}, list=Object.keys(math).map(function(k){return math[k];});
+    if(force)msg.fresh=true;
+    if(force&&list.length)msg.math=list;
+    parent.postMessage(msg,"*");
   }
   window.addEventListener("message",function(e){
     if(e.source!==parent||!e.data)return;
     if(e.data.type==="nuguna-step")step(Number(e.data.n));
-    else if(e.data.type==="nuguna-theme")theme(!!e.data.dark);
+    else if(e.data.type==="nuguna-theme")theme(!!e.data.dark,e.data.colors);
+    else if(e.data.type==="nuguna-math")typeset(String(e.data.css||""),e.data.html||{});
   });
   window.addEventListener("load",function(){
     theme(false);
@@ -241,18 +327,19 @@ def views_of(ir: dict) -> list[list[str]]:
     return [[str(i) for i in v.get("focus") or []] for v in views if isinstance(v, dict)]
 
 
-def add_bridge(html: str, ir: dict) -> str:
+def add_bridge(html: str, ir: dict, math: dict | None = None) -> str:
     """archify 의 embed 모드를 켜고 </body> 앞에 다리 스크립트를 끼운다."""
     html = html.replace("<html ", '<html data-embed="true" ', 1)
-    data = json.dumps(views_of(ir)).replace("<", "\\u003c")
-    bridge = _BRIDGE.replace("__VIEWS__", data)
+    data = [json.dumps(v, ensure_ascii=False).replace("<", "\\u003c") for v in (views_of(ir), math or {})]
+    bridge = _BRIDGE.replace("__VIEWS__", data[0]).replace("__MATH__", data[1])
     at = html.rfind("</body>")
     return html + bridge if at < 0 else html[:at] + bridge + html[at:]
 
 
 def _build(fig: dict, out_dir: Path, cancel: threading.Event | None) -> str:
     node, env = node_command()
-    ir = candidate(fig)
+    math: dict = {}
+    ir = spell(candidate(fig), math)
     with tempfile.TemporaryDirectory(prefix="nuguna-archify-") as tmp:
         source, out = Path(tmp) / "in.json", Path(tmp) / "out.html"
 
@@ -270,7 +357,7 @@ def _build(fig: dict, out_dir: Path, cancel: threading.Event | None) -> str:
         html = out.read_text(encoding="utf-8")
     name = key(fig) + ".html"
     Path(out_dir).mkdir(parents=True, exist_ok=True)
-    (Path(out_dir) / name).write_text(add_bridge(html, ir), encoding="utf-8")
+    (Path(out_dir) / name).write_text(add_bridge(html, ir, math), encoding="utf-8")
     return name
 
 
@@ -303,4 +390,4 @@ def render(ws, fig: dict, out_dir, ctx: dict) -> dict:
         raise RuntimeError(tr("生成图表失败：{error}", error=error)) from error
 
 
-add(Kind(name="archify", guide=guide, normalize=normalize, key=key, render=render))
+add(Kind(name="archify", guide=guide, normalize=normalize, key=key, render=render, problems=problems))

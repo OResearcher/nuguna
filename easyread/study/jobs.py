@@ -1,4 +1,4 @@
-"""문제집 모드의 작업 줄: 문제 찾기(scan)·해설 만들기(lesson)·그림 만들기(render, visuals 엔진). 문서마다 최근 30개를 메모리에만 둔다.
+"""문제집 모드의 작업 줄: 문제 찾기(scan)·해설 만들기(lesson)·그려진 그림 보기(look)·그림 만들기(render, visuals 엔진). 문서마다 최근 30개를 메모리에만 둔다.
 기존 server/jobs.py의 작은 작업 줄(_small_loop, cancels)과 같은 방식이고, 모델을 부르는 일은 generate.py가 한다."""
 from __future__ import annotations
 
@@ -13,16 +13,15 @@ from ..engines import engines
 from ..library.store import now_iso
 from . import files, visuals
 
-KINDS = ("scan", "lesson", "render")
-MAX_KEYS = {"scan": 5, "lesson": 5, "render": 50}
+KINDS = ("scan", "lesson", "look", "render")
+MAX_KEYS = {"scan": 5, "lesson": 5, "look": 1, "render": 50}
 KEEP = 30
-ROLE = {"scan": "scan", "lesson": "lesson", "render": "lesson"}  # render 의 모델은 원본을 고칠 때만 쓴다  # 작업 종류 → 문제집 AI 역할
+ROLE = {"scan": "scan", "lesson": "lesson", "look": "lesson", "render": "lesson"}  # render 의 모델은 원본을 고칠 때만 쓴다  # 작업 종류 → 문제집 AI 역할
 # 작을수록 먼저 꺼낸다. 미리 만드는 해설(ahead)은 지금 보는 것들 뒤에 선다
 # render 는 영상 하나가 몇 분이라 자기 줄과 일꾼 하나를 쓴다. 그 줄에서는 다이어그램이 영상보다 먼저
-PRIO = {"lesson": 1, "scan": 2, "render": 2}
+PRIO = {"lesson": 1, "scan": 2, "look": 2, "render": 2}
 PRIO_DIAGRAM = 1
 PRIO_AHEAD = 3
-FILM_EFFORT = "medium"  # 추론 레벨을 고르지 않았을 때 영상 대본·코드에 쓸 단계. 더 높이면 몇 배 오래 걸리고 그림은 비슷하다
 ACTIVE = ("queued", "running")
 
 
@@ -34,19 +33,6 @@ def pick(cfg: dict, role: str, model: str = "", effort: str = "") -> tuple[str, 
     row = chat_models.study_of(cfg)[role]  # 목록에서 사라진 설정 id는 여기서 ""가 된다
     mid = row["model"] or chat_models.find(cfg, None).get("id") or ""
     return mid, effort or row["effort"], "settings" if row["model"] else "default"
-
-
-def film_engine(ecfg: dict) -> dict:
-    """추론 레벨을 고르지 않았으면 FILM_EFFORT 로. 고른 레벨은 그대로 두고, 그 단계를 안 받는 엔진은 기본값으로 둔다."""
-    name = ecfg.get("engine")
-    if not isinstance(ecfg.get(name), dict) or ecfg[name].get("reasoning_effort"):
-        return ecfg
-    out = {**ecfg, name: dict(ecfg[name])}
-    try:
-        chat_options.apply(out, {"reasoning_effort": FILM_EFFORT})
-    except ValueError:
-        return ecfg
-    return out
 
 
 class StudyJobs:
@@ -129,8 +115,10 @@ class StudyJobs:
                 self.seq += 1
                 job = {"id": f"j{self.seq}", "kind": kind, "role": role, "key": key, "state": "queued", "error": "", "model": label,
                        "at": now_iso(), "started": "", "done_at": "", "prio": PRIO_DIAGRAM if diagram else prio}
-                if kind == "render":
+                if kind != "scan":
                     job["stage"] = ""
+                if kind in ("lesson", "look"):  # 그림을 몇 장 중 몇 장 그렸나
+                    job["done"] = job["total"] = 0
                 if concept:
                     job["concept"] = concept
                 rows.append(job)
@@ -229,11 +217,19 @@ class StudyJobs:
         self.cancels.pop(job["id"], None)
         self.waiting.pop(job["id"], None)
 
+    def _tell(self, job: dict):
+        """만드는 쪽이 부른다: 지금 단계와 끝난 수."""
+        def tell(stage: str, done: int, total: int) -> None:
+            with self.lock:
+                if job["state"] == "running":
+                    job["stage"], job["done"], job["total"] = stage, done, total
+        return tell
+
     def _render_ctx(self, ws, job: dict, ecfg: dict, cancel) -> dict:
         from . import generate
         pid, sid = job["key"].split("/", 1)
         if visuals.kind_of(ws, pid, sid) == "manim":
-            ecfg = film_engine(ecfg)
+            ecfg = generate.drawing(ecfg)
 
         def ask(prompt, images=()):
             return engines.run(generate.vision(ecfg) if images else ecfg, prompt, ws.root, list(images), cancel, None)
@@ -262,12 +258,14 @@ class StudyJobs:
                 if job["kind"] == "scan":
                     generate.scan_page(ws, int(job["key"]), ecfg, by, cancel)
                 elif job["kind"] == "lesson":
-                    generate.make_lesson(ws, job["key"], ecfg, by, cancel)
+                    generate.make_lesson(ws, job["key"], ecfg, by, cancel, tell=self._tell(job))
                     # 끝났다고 알리기 전에 쌓는다: 화면이 작업이 없다고 보고 그만 묻지 않게
                     try:
                         self.render_pending(ws, job["key"], engine=(ecfg, by))
                     except Exception:  # noqa: BLE001  해설은 만들어졌다
                         log.exception("동영상·다이어그램 접수 실패 %s", job["key"])
+                elif job["kind"] == "look":
+                    generate.check_figures(ws, job["key"], ecfg, cancel, tell=self._tell(job))
                 else:
                     visuals.run(ws, *job["key"].split("/", 1), self._render_ctx(ws, job, ecfg, cancel))
                 state, error = "done", ""

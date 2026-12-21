@@ -6,10 +6,16 @@
 /* 칸 폭을 따라 viewBox 비율로 자란다. 높이 천장에 닿으면 비율대로 줄어 가운데에 선다 */
 .st-fig-in.st-fit { width: 100%; height: auto; max-height: var(--st-fig-max-h); max-width: calc(var(--st-fig-max-h) * var(--st-ar, 2)); margin-inline: auto; }
 .st-fig-in > svg { width: 100%; height: 100%; stroke: none; overflow: visible; }
-.st-fig-in text { fill: var(--st-ink); font-size: 19px; font-family: inherit; }
-.st-fig .s { font-size: 16px; } .st-fig .d { fill: var(--st-ink2); } .st-fig .h { font-weight: 700; } .st-fig .big { font-size: 25px; font-weight: 700; }
-.st-fig .fa { fill: var(--st-a); } .st-fig .fb { fill: var(--st-b); } .st-fig .fc { fill: var(--st-c); } .st-fig .ft { fill: var(--st-t); }
-.st-fig .pa { fill: var(--st-a-line); } .st-fig .pb { fill: var(--st-b-line); } .st-fig .pc { fill: var(--st-c-line); } .st-fig .pt { fill: var(--st-t-line); } .st-fig .pi { fill: var(--st-ink); }
+/* 그림 속 글자: <text> 와, 수식이 있어 KaTeX 로 다시 쓴 .st-mtext（fig-text.js）가 같은 크기와 색을 쓴다 */
+.st-fig-in text, .st-fig-in .st-mtext { fill: var(--st-ink); color: var(--st-ink); font-size: 19px; font-family: inherit; }
+.st-fig-in foreignObject { overflow: visible; pointer-events: none; }
+.st-mtext { line-height: 1.2; white-space: nowrap; } .st-mtext > i { display: inline-block; width: 0; } .st-mtext > span { display: inline-block; pointer-events: auto; } .st-mtext .katex { font-size: 1.08em; }
+.st-fig .s { font-size: 16px; } .st-fig .d { fill: var(--st-ink2); color: var(--st-ink2); } .st-fig .h { font-weight: 700; } .st-fig .big { font-size: 25px; font-weight: 700; }
+.st-fig .fa { fill: var(--st-a); color: var(--st-a); } .st-fig .fb { fill: var(--st-b); color: var(--st-b); } .st-fig .fc { fill: var(--st-c); color: var(--st-c); } .st-fig .ft { fill: var(--st-t); color: var(--st-t); }
+.st-fig .pa { --st-fill: var(--st-a-line); } .st-fig .pb { --st-fill: var(--st-b-line); } .st-fig .pc { --st-fill: var(--st-c-line); } .st-fig .pt { --st-fill: var(--st-t-line); } .st-fig .pi { --st-fill: var(--st-ink); }
+.st-fig :is(.pa, .pb, .pc, .pt, .pi) { fill: var(--st-fill); }
+/* 글자가 놓인 면: 진한 색 위의 글자는 어느 테마에선가 안 보인다. 옅은 바탕과 색 테두리로 바꾼다（fig-text.js 의 ground） */
+.st-fig .st-under { fill: color-mix(in srgb, var(--st-fill) 13%, var(--st-paper)); stroke: var(--st-fill); stroke-width: 2.4; }
 .st-fig .ln { fill: none; stroke: var(--st-ink); stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; }
 .st-fig .ln.thin { stroke-width: 1.8; stroke: var(--st-rule); } .st-fig .ln.dash { stroke-dasharray: 1 8; stroke-width: 2.6; }
 .st-fig .ln.sa { stroke: var(--st-a-line); } .st-fig .ln.sb { stroke: var(--st-b-line); } .st-fig .ln.sc { stroke: var(--st-c-line); } .st-fig .ln.st { stroke: var(--st-t-line); }
@@ -53,9 +59,9 @@
 }
 
 /* 그림 글자: 낮은 창에서 조금 키우고, 칸이 좁을수록 더 키운다（viewBox 단위라 그림과 같이 줄어든다）. 폭 규칙이 뒤에 있어 이긴다 */
-@media (max-height: 800px) { .st-fig-in text { font-size: 21px; } .st-fig .s { font-size: 18px; } }
-@container st-main (max-width: 760px) { .st-fig-in text { font-size: 23px; } .st-fig .s { font-size: 20px; } .st-fig .big { font-size: 28px; } }
-@container st-main (max-width: 560px) { .st-fig-in text { font-size: 28px; } .st-fig .s { font-size: 25px; } .st-fig .big { font-size: 33px; } }
+@media (max-height: 800px) { .st-fig-in text, .st-fig-in .st-mtext { font-size: 21px; } .st-fig .s { font-size: 18px; } }
+@container st-main (max-width: 760px) { .st-fig-in text, .st-fig-in .st-mtext { font-size: 23px; } .st-fig .s { font-size: 20px; } .st-fig .big { font-size: 28px; } }
+@container st-main (max-width: 560px) { .st-fig-in text, .st-fig-in .st-mtext { font-size: 28px; } .st-fig .s { font-size: 25px; } .st-fig .big { font-size: 33px; } }
 /* 넓은 종이에서 그림이 해설 옆 칸（종이의 약 60%）으로 가면 그림이 줄어드니 글자를 키운다（study.css 의 나란히 놓기와 같은 조건） */
-@container st-main (min-width: 1120px) { .st-scene:has(> .st-fig:not(:empty)):has(> .st-body) > .st-fig .st-fig-in text { font-size: 24px; } .st-scene:has(> .st-fig:not(:empty)):has(> .st-body) > .st-fig .st-fig-in .s { font-size: 21px; } .st-scene:has(> .st-fig:not(:empty)):has(> .st-body) > .st-fig .st-fig-in .big { font-size: 30px; } }
+@container st-main (min-width: 1120px) { .st-scene:has(> .st-fig:not(:empty)):has(> .st-body) > .st-fig .st-fig-in :is(text, .st-mtext) { font-size: 24px; } .st-scene:has(> .st-fig:not(:empty)):has(> .st-body) > .st-fig .st-fig-in .s { font-size: 21px; } .st-scene:has(> .st-fig:not(:empty)):has(> .st-body) > .st-fig .st-fig-in .big { font-size: 30px; } }
 

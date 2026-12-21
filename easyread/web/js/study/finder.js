@@ -159,6 +159,7 @@
       return q ? t("为第 {page} 页 {no} 题做图示", { page: q.page, no: q.no }) : t("做图示");
     }
     const p = S.problem(j.key);
+    if (j.kind === "look") return p ? t("检查第 {page} 页 {no} 题的图", { page: p.page, no: p.no }) : t("检查图");
     return p ? t("为第 {page} 页 {no} 题做讲解", { page: p.page, no: p.no }) : t("做讲解");
   }
   /* 한 줄: 점（상태）· 할 일 / 상태와 시간（data-clock, core.js 가 1초마다 바꾼다）· 모델 · 단추 */
@@ -183,13 +184,13 @@
   }
   /* 하는 중·오류는 늘 보이고, 끝난 것（완료·취소）은 접어 두고 한꺼번에 지운다 */
   function jobs() {
-    const all = (data().jobs || []).filter((j) => ["scan", "lesson", "render"].includes(j.kind));
+    const all = (data().jobs || []).filter((j) => ["scan", "lesson", "look", "render"].includes(j.kind));
     const rank = (j) => (j.state === "running" ? 0 : j.state === "queued" ? 1 : 2);
     const now = all.filter((j) => live(j) || j.state === "error").sort((a, b) => rank(a) - rank(b) || S.jobOrder(a) - S.jobOrder(b));
     const done = all.filter((j) => j.state === "done" || j.state === "cancelled").reverse();  // 최근 것부터
     const box = $(".sf-work"), n = now.filter(live).length, notes = [];
     if (now.some((j) => j.state === "queued")) notes.push(t("同时做 {n} 个，其余排队。", { n: PARALLEL }));
-    if (now.some((j) => j.kind === "lesson" && live(j)) && !S.typical(all, "lesson")) notes.push(t("讲解一道题可能要几分钟。可以先看别的题，做好了会自动出现。"));
+    if (now.some((j) => j.kind === "lesson" && live(j)) && !S.typical(all, "lesson")) notes.push(t("几分钟后文字先出现，图随后一张张补上。可以先看别的题。"));
     keep(box, () => {
       box.hidden = !all.length;
       box.innerHTML = (n ? '<div class="sf-wh"><h3>' + t("进行中的工作") + '</h3><span class="sf-wn">' + n + "</span></div>" : "") +
@@ -210,6 +211,7 @@
         await S.api("render", { problem: j.key.slice(0, at), scene: j.key.slice(at + 1) });
         await S.load();
       }
+      else if (j.kind === "look") await S.relesson(j.key);  // 그림은 이미 있다. 다시 찍어 보낼지는 fig-check.js 가 정한다
       else await S.run("lesson", { problems: [j.key], again: !!(S.problem(j.key) || {}).lesson });
       await S.clearJobs(id);  // 새 작업이 대신하니 실패한 줄은 뺀다
     } catch (err) { say(err.message, true); }

@@ -13,6 +13,7 @@ function load(now, lessons = {}) {
     t: (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => v[k]),
     on: (name, fn) => { on[name] = fn; },
     study: {
+      plain: (s) => String(s == null ? "" : s).replace(/\[\[[abct]\|([^\]]*)\]\]/g, "$1").replace(/\*\*|\$/g, ""),  // 진짜 함수의 시험은 test_study_core.cjs
       now, lessons,
       problem: (id) => (id === "p012-01" ? { id, page: 12, no: 1, lesson: true } : null),
       lesson: () => Promise.resolve(),

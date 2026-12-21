@@ -4,6 +4,7 @@ from __future__ import annotations
 from ..app.i18n import tr
 from ..study import edits, files, live, manage, visuals, whys
 from ..study.jobs import MAX_KEYS
+from ..study.teach import run
 
 
 def get(app, ws, rest: list[str]) -> dict | None:
@@ -16,7 +17,7 @@ def get(app, ws, rest: list[str]) -> dict | None:
         lesson = files.load_lesson(ws, rest[1])
         concept = files.concepts(ws).get((lesson or {}).get("concept") or "")
         # 설정이 꺼져 있어도 사용자가 직접 만들 수는 있다
-        can = bool(concept) and not visuals.has_film(concept) and visuals.get("manim").available()
+        can = visuals.can_film(lesson, concept) and visuals.get("manim").available()
         return {"lesson": lesson, "concept": concept, "can": {"film": can}}
     if len(rest) == 2 and rest[0] == "edits":
         return {"edits": edits.history(ws, rest[1])}
@@ -61,6 +62,12 @@ def post(app, ws, rest: list[str], body: dict) -> dict | None:
         ids = _list(body, "problems", "lesson")
         return _submit(app, ws, "lesson", [i for i in ids if again or files.load_lesson(ws, i) is None], body,
                        ahead=body.get("ahead") is True)
+    if action == "figures":  # 화면이 그려진 그림을 찍어 보냈다: 글과 견줘 고친다（teach/look.py）
+        pid = str(body.get("problem") or "")
+        busy = any(j["kind"] in ("lesson", "look") and j["key"] == pid and j["state"] in ("queued", "running") for j in app.study.list(ws.id))
+        if busy or not files.problem(ws, pid) or not run.receive(ws, pid, body.get("shots"), str(body.get("at") or "")):
+            return {"jobs": []}
+        return _submit(app, ws, "look", [pid], body)
     if action == "render":  # 다시 만들기: scene 이 없으면 문제의 모든 그림
         pid = str(body.get("problem") or "")
         if not files.problem(ws, pid):
@@ -68,14 +75,18 @@ def post(app, ws, rest: list[str], body: dict) -> dict | None:
         redo = visuals.fresh if body.get("fresh") is True else visuals.reset
         redo(ws, pid, str(body.get("scene") or "")[:90])
         return {"jobs": app.study.render_pending(ws, pid, str(body.get("model") or ""), str(body.get("effort") or ""))}
-    if action == "film":  # 그 문제의 개념에 영상 넣기
+    if action == "film":  # 영상 넣기: 옛 해설은 공통 개념에, 새 해설은 가장 어려운 까닭의 장면 뒤에
         pid = str(body.get("problem") or "")
-        cid = (files.load_lesson(ws, pid) or {}).get("concept") if files.problem(ws, pid) else ""
-        if not cid or cid not in files.concepts(ws):
+        lesson = files.load_lesson(ws, pid) if files.problem(ws, pid) else None
+        cid = (lesson or {}).get("concept") or ""
+        if not lesson or (cid and cid not in files.concepts(ws)):
             raise ValueError(tr("这道题还没有讲解"))
         if not visuals.get("manim").available():
             raise ValueError(tr("这台电脑没有安装视频工具 Manim。请安装：pip install \".[video]\""))
-        visuals.ensure_film(ws, cid, force=True)  # 사용자가 시킨 것
+        if cid:
+            visuals.ensure_film(ws, cid, force=True)  # 사용자가 시킨 것
+        else:
+            visuals.lesson_film(ws, pid)
         return {"jobs": app.study.render_pending(ws, pid, str(body.get("model") or ""), str(body.get("effort") or ""))}
     if action == "cancel":
         return {"jobs": app.study.cancel(ws.id, str(body.get("job") or ""))}

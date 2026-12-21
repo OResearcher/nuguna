@@ -10,8 +10,9 @@ from PIL import Image
 
 from easyread.engines import engines
 from easyread.library.store import Workspace
-from easyread.study import generate, pictures, prompts
+from easyread.study import files, generate, pictures, prompts
 from tests.study import sample
+from tests.study.fake_teacher import TEXT, Teacher
 
 FIX = Path(__file__).resolve().parent / "fixtures"
 BY = {"model": "Claude Sonnet", "engine": "claude", "effort": "low"}
@@ -159,82 +160,82 @@ class ScanTest(Base):
 
 
 class LessonTest(Base):
+    """모델 부르기·책 그림·정답 저장의 이음매. 엔진 자체는 test_teach.py."""
+
     def setUp(self):
         super().setUp()
-        page = fixture("page-012.json")
-        self.problem = page["problems"][0]
-        self.patch_files(problem=lambda ws, pid: self.problem if pid == self.problem["id"] else None)
+        self.problem = fixture("page-012.json")["problems"][0]
+        p = mock.patch.object(generate.files, "problem", side_effect=lambda ws, pid: self.problem if pid == self.problem["id"] else None)
+        self.addCleanup(p.stop)
+        p.start()
 
-    def make(self, ecfg=None, *answers):
-        run = self.run_engine(*(answers or (fixture("model-lesson.json"),)))
-        generate.make_lesson(self.ws, "p012-01", ecfg or cfg(), BY, threading.Event())
-        return run
+    def make(self, ecfg=None, **answers):
+        teacher = Teacher(**answers)
+        with mock.patch.object(generate.engines, "run", teacher):
+            generate.make_lesson(self.ws, "p012-01", ecfg or cfg(), BY, threading.Event())
+        return teacher
 
     def test_crops_problem_and_names_it_in_prompt(self):
-        run = self.make()
+        first = self.make().calls[0]
         out = self.ws.root / "study" / "work" / "p012-01.jpg"
-        self.assertTrue(out.is_file())
-        self.assertIn("study/work/p012-01.jpg", run.calls[0]["prompt"])
-        self.assertEqual(run.calls[0]["images"], [])
+        self.assertIn("study/work/p012-01.jpg", first[1])
+        self.assertEqual(first[2], [])
         with Image.open(out) as im:
             self.assertEqual(im.format, "JPEG")
 
-    def test_attached_mode_sends_the_crop(self):
-        run = self.make(cfg("codex"))
-        self.assertEqual(run.calls[0]["images"], [self.ws.root / "study" / "work" / "p012-01.jpg"])
+    def test_attached_mode_sends_the_crop_only_to_steps_that_read_the_book(self):
+        crop = [self.ws.root / "study" / "work" / "p012-01.jpg"]
+        self.assertEqual({s: x for s, _, x in self.make(cfg("codex")).calls}, {"write": crop, "facts": [], "outline": crop, "stage": [], "scene": []})
 
-    def test_saves_lesson_and_new_concept(self):
-        self.make()
-        lesson, concept = self.saved["save_lesson"].call_args.args[1:]
-        self.assertEqual((lesson["schema"], lesson["id"], lesson["by"]), (1, "p012-01", BY))
-        self.assertTrue(lesson["at"])
-        self.assertEqual(lesson["goal"]["no"], 2)
-        self.assertEqual(concept["id"], lesson["concept"])
-        self.assertEqual((concept["by"], concept["from"], concept["at"]), (BY, "p012-01", lesson["at"]))
-        self.assertEqual(list(concept)[:5], ["id", "name", "one", "at", "by"])
-        self.saved["set_ai_answer"].assert_not_called()  # 책에 답이 있었다
+    def test_only_figures_use_the_lighter_effort_and_only_when_none_is_chosen(self):
+        for chosen, text, figures in (("", None, "medium"), ("high", "high", "high")):
+            teacher, used = Teacher(), {}
 
-    def test_spots_are_in_page_coordinates(self):
+            def run(ecfg, prompt, *a):
+                got = teacher(ecfg, prompt, *a)
+                used[teacher.calls[-1][0]] = ecfg["claude"].get("reasoning_effort") or None
+                return got
+            with mock.patch.object(generate.engines, "run", run):
+                generate.make_lesson(self.ws, "p012-01", cfg(claude={"model": "sonnet", "reasoning_effort": chosen}), BY, threading.Event())
+            self.assertEqual((used["write"], used["facts"], used["outline"]), (text,) * 3)
+            self.assertEqual((used["stage"], used["scene"]), (figures,) * 2)
+
+    def test_saves_the_lesson(self):
         self.make()
+        lesson = files.load_lesson(self.ws, "p012-01")
+        self.assertEqual((lesson["schema"], lesson["id"], lesson["by"], lesson["concept"]), (2, "p012-01", BY, ""))
         crop = pictures.problem_image(self.ws, self.problem)[1]
-        spot = self.saved["save_lesson"].call_args.args[1]["spots"][0]
-        self.assertTrue(crop[0] <= spot["box"][0] < spot["box"][2] <= crop[2])
+        box = lesson["spots"][0]["box"]
+        self.assertTrue(crop[0] <= box[0] < box[2] <= crop[2])
 
-    def test_known_concepts_given_to_prompt_and_used(self):
-        cid = "c-9"
-        known = {cid: {"id": cid, "name": "시정수", "one": "뜻", "terms": [{"key": "b", "sym": "L", "name": "코일", "note": ""}], "scenes": [], "short": {}}}
-        self.saved["concepts"].return_value = known
-        raw = {**fixture("model-lesson.json"), "concept": {"use": cid}}
-        with mock.patch.object(generate.prompts, "lesson", wraps=generate.prompts.lesson) as spy:
-            self.make(None, raw)
-        self.assertEqual(spy.call_args.args[1], [{"id": cid, "name": "시정수", "one": "뜻", "terms": known[cid]["terms"]}])
-        lesson, concept = self.saved["save_lesson"].call_args.args[1:]
-        self.assertEqual((lesson["concept"], concept), (cid, None))
-        self.assertEqual({t["sym"]: t["key"] for t in lesson["terms"]}["L"], "b")
+    def test_ai_answer_only_when_the_book_has_none(self):
+        with mock.patch.object(generate.files, "set_ai_answer") as put:
+            self.make()
+            put.assert_not_called()  # 책에 답이 있었다
+            self.problem = {**self.problem, "answer": {"no": 0, "text": "", "box": None, "from": ""}, "choices": ["가", "나", "다"]}
+            self.make()
+        self.assertEqual(put.call_args.args[1:], ("p012-01", {"no": 2, "text": "나", "box": None, "from": "ai"}))
 
-    def test_no_book_answer_sets_ai_answer_before_saving(self):
-        self.problem = {**self.problem, "answer": {"no": 0, "text": "", "box": None, "from": ""}, "choices": ["가", "나", "다"]}
-        order = []
-        self.saved["set_ai_answer"].side_effect = lambda *a: order.append("ai")
-        self.saved["save_lesson"].side_effect = lambda *a: order.append("lesson")
+    def test_film_only_when_turned_on(self):
         self.make()
-        self.assertEqual(order, ["ai", "lesson"])
-        self.assertEqual(self.saved["set_ai_answer"].call_args.args[1:], ("p012-01", {"no": 2, "text": "나", "box": None, "from": "ai"}))
+        self.assertNotIn("film", [s["id"] for s in files.load_lesson(self.ws, "p012-01")["scenes"]])
+        with mock.patch.object(generate.files, "load_state", return_value={"settings": {"visuals": {"manim": True}}}), mock.patch.object(generate.visuals, "_usable", return_value=True):
+            self.make()
+        self.assertIn("film", [s["id"] for s in files.load_lesson(self.ws, "p012-01")["scenes"]])
 
     def test_missing_problem(self):
-        self.run_engine({})
         with self.assertRaises(ValueError):
             generate.make_lesson(self.ws, "p099-01", cfg(), BY, threading.Event())
 
     def test_unusable_answer_raises_and_saves_nothing(self):
         with self.assertRaises(ValueError):
-            self.make(None, {"steps": [], "scenes": []})
-        self.saved["save_lesson"].assert_not_called()
+            self.make(write={"scenes": []})
+        self.assertIsNone(files.load_lesson(self.ws, "p012-01"))
 
-    def test_broken_json_retry(self):
-        run = self.make(None, "{깨진", fixture("model-lesson.json"))
-        self.assertEqual(len(run.calls), 2)
-        self.saved["save_lesson"].assert_called_once()
+    def test_broken_json_is_asked_again(self):
+        answers = ["{깨진", TEXT]
+        self.assertEqual(self.make(write=lambda p: answers.pop(0)).stages()[:2], ["write", "write"])
+        self.assertTrue(files.load_lesson(self.ws, "p012-01"))
 
 
 class ChatContextTest(Base):

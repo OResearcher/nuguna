@@ -173,7 +173,7 @@ test("설명이 없으면 만들기 단추 하나, 작업 중이면 취소", asy
   assert.ok(busy.scene().includes('data-st-cancel="j1"') && !busy.scene().includes("data-st-make"));
   /* 시간은 알림 영역 밖（1초마다 바뀌어도 읽어 주지 않게）, 보통 걸리는 시간을 모르면 몇 분 걸린다는 안내 */
   assert.ok(/<span role="status">[^<]*<\/span><span class="st-clock" data-clock="j1" data-bare>1 分 5 秒<\/span>/.test(busy.scene()));
-  assert.ok(busy.scene().includes("讲解一道题可能要几分钟"));
+  assert.ok(busy.scene().includes("几分钟后文字先出现"));
 
   const failed = boot({ empty: ["p012-01"], jobs: [{ id: "j2", kind: "lesson", key: "p012-01", state: "error", error: "시간 초과" }] });
   failed.S.go({ problem: "p012-01" }); await tick();
@@ -195,6 +195,31 @@ test("개념 영상: 접으면 short 대신 film, 영상은 제목 바로 아래
   assert.ok(html.includes("data-st-film"));
   assert.ok(html.indexOf('class="st-title"') < html.indexOf('class="st-fig"'));
   assert.ok(html.indexOf('class="st-fig"') < (html.indexOf('class="st-terms"') + 1 || Infinity));
+});
+
+test("새 해설: 장면의 생각 이름, 어려운 까닭의 장면에만 영상 단추, 공통 개념 자리가 없다", async () => {
+  const { S, L, scene, route } = boot();
+  const lesson = Object.assign(fixture("lesson.json"), { schema: 2, id: "p012-01", concept: "", why: { q: "왜?", scene: "" } });
+  lesson.scenes = lesson.scenes.filter((s) => !/^(concept|road|whole)$/.test(s.id) && !(s.fig && s.fig.kind === "road"));
+  const [first, hard] = lesson.scenes;
+  first.idea = "$I$ 물통"; lesson.why.scene = hard.id;
+  S.lesson = async () => ({ lesson, concept: null, can: { film: true } });
+  S.go({ problem: "p012-01" }); await tick();
+  S.go({ scene: first.id });
+  assert.ok(scene().includes('class="st-eyebrow"') && scene().includes("<r>$I$ 물통</r>") && !scene().includes("data-st-film"));
+  S.go({ scene: hard.id });
+  assert.ok(scene().includes("data-st-film"));
+  assert.ok(!L.state().scenes.some((s) => s.fromConcept));
+  assert.ok(route().includes("先弄懂这些") && !route().includes("答案和路线"));
+});
+
+test("글이 먼저 나오면 빈 화면이 바로 해설로 바뀐다", async () => {
+  const opts = { empty: ["p012-01"] }, { S, PR, L } = boot(opts);
+  S.go({ problem: "p012-01" }); await tick();
+  assert.equal(L.state().state, "empty");
+  opts.empty.length = 0;
+  PR.emit("study-lesson", { problem: "p012-01" }); await tick();
+  assert.equal(L.state().state, "ready");
 });
 
 test("마지막 장면에서 검은 단추 글은 다음 문제가 된다", () => {

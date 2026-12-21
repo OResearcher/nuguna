@@ -7,9 +7,12 @@ with_study=True면 tests/study/fixtures의 자료를 study/ 폴더에 깐다(12�
 """
 from __future__ import annotations
 
+import atexit
+import functools
 import json
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 PID = "demo0study01"
@@ -62,11 +65,13 @@ def draw_page(n: int):
     return img
 
 
-def make(library: Path, with_study: bool = True) -> Path:
-    """예제 문서 폴더를 만들고 그 경로를 돌려준다. 이미 있으면 새로 만든다."""
+@functools.lru_cache(maxsize=1)
+def _book() -> Path:
+    """학습 자료가 없는 예제 책. 13쪽을 그려 WebP 로 줄이는 데 4초가 들어 한 번만 만들고 make 가 복사해 쓴다."""
     from easyread.pdf import pdfwork
-    root = Path(library) / PID
-    shutil.rmtree(root, ignore_errors=True)
+    folder = tempfile.mkdtemp(prefix="nuguna-sample-")
+    atexit.register(shutil.rmtree, folder, ignore_errors=True)
+    root = Path(folder) / PID
     root.mkdir(parents=True)
     pages = [draw_page(n) for n in range(1, PAGES + 1)]
     pages[0].save(root / "source.pdf", "PDF", resolution=150, save_all=True, append_images=pages[1:])
@@ -75,6 +80,14 @@ def make(library: Path, with_study: bool = True) -> Path:
                                     "source": "sample.pdf", "pdf": "source.pdf", "target": "ko"},
              "blocks": [], "translation": {}}
     (root / "paper.json").write_text(json.dumps(paper, ensure_ascii=False, indent=1), encoding="utf-8")
+    return root
+
+
+def make(library: Path, with_study: bool = True) -> Path:
+    """예제 문서 폴더를 만들고 그 경로를 돌려준다. 이미 있으면 새로 만든다."""
+    root = Path(library) / PID
+    shutil.rmtree(root, ignore_errors=True)
+    shutil.copytree(_book(), root)
     if with_study:
         study = root / "study"
         for sub in ("pages", "lessons"):

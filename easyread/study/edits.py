@@ -88,6 +88,8 @@ def _edited(old: dict, op: dict, keys: set[str], steps: int | None) -> dict:
     if not new:
         raise ValueError(tr("改完之后这一步是空的"))
     new["id"] = old["id"]
+    if old.get("idea"):
+        new["idea"] = old["idea"]
     if "fig" not in op:
         new["fig"] = fig  # 손대지 않은 그림은 만든 결과（render）째로 둔다
     return new

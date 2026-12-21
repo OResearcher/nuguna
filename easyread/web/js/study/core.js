@@ -43,8 +43,9 @@
   };
   /* 화면 낭독기와 title 에 넣을 글: 수식 표시를 벗긴다 */
   S.plain = (text) => String(text == null ? "" : text)
+    .replace(/\\(?:c[abct]|text|mathrm|mathbf|operatorname)\{([^{}]*)\}/g, "$1").replace(/\\(?:left|right|d?quad)(?![a-zA-Z])|\\[,;:! ]/g, " ")
     .replace(/\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g, "($1)/($2)").replace(/\\sqrt\{([^{}]*)\}/g, "√($1)")
-    .replace(/\\times/g, "×").replace(/\\([a-zA-Z]+)/g, "$1").replace(/\[\[[abct]\|([^\]\n]+)\]\]/g, "$1").replace(/\*\*|[${}\\]/g, "");
+    .replace(/\\times/g, "×").replace(/\\div/g, "÷").replace(/\\cdot(?![a-z])/g, "·").replace(/\\Omega/g, "Ω").replace(/\\tau/g, "τ").replace(/\\([a-zA-Z]+)/g, "$1").replace(/\[\[[abct]\|([^\]\n]+)\]\]/g, "$1").replace(/\*\*|[${}\\]/g, "");
   S.paras = (list) => [].concat(list || []).filter(Boolean).map((p) => "<p>" + S.rich(p) + "</p>").join("");
 
   /* ---------- 자료 ---------- */
@@ -185,7 +186,8 @@
 
   /* ---------- 작업 ---------- */
   const busy = (jobs) => (jobs || []).some((j) => j.state === "queued" || j.state === "running");
-  S.jobsSig = (jobs) => (jobs || []).map((j) => j.id + ":" + j.state + (j.stage ? ":" + j.stage : "")).join(",");
+  const jobSig = (j) => j.state + (j.stage ? ":" + j.stage + (j.total ? ":" + j.done + "/" + j.total : "") : "");
+  S.jobsSig = (jobs) => (jobs || []).map((j) => j.id + ":" + jobSig(j)).join(",");
   S.pollDelay = (elapsedMs) => (elapsedMs < 20000 ? 1500 : elapsedMs < 60000 ? 3000 : 5000);
   /* ms만큼 쉰다. 탭이 숨어 있으면 타이머 없이 기다리다가, 다시 보이면 바로 끝낸다 */
   const pause = (ms) => new Promise((resolve) => {
@@ -207,13 +209,19 @@
     try {
       while (!finished && busy(S.data.jobs)) {
         await pause(S.pollDelay(Date.now() - busySince));
-        const before = new Map(S.data.jobs.map((j) => [j.id, j.state]));
+        const before = new Map(S.data.jobs.map((j) => [j.id, j.state])), sigs = new Map(S.data.jobs.map((j) => [j.id, jobSig(j)]));
         const { jobs } = await S.api("jobs").catch(() => ({ jobs: S.data.jobs }));
         const changed = S.jobsSig(jobs) !== S.jobsSig(S.data.jobs);
         S.data.jobs = jobs;
         if (changed) PR.emit("study-jobs", jobs);
         const done = jobs.filter((j) => before.get(j.id) !== j.state && j.state === "done");
         done.forEach((j) => { if (j.kind === "lesson") { delete S.lessons[j.key]; inflight.delete(j.key); } });
+        /* 해설은 글이 먼저 저장되고 그림이 하나씩 채워진다: 그릴 때마다, 그림을 보고 고친 뒤에 다시 읽는다 */
+        jobs.filter((j) => sigs.get(j.id) !== jobSig(j) && ((j.kind === "lesson" && (j.stage === "draw" || j.state === "done")) || (j.kind === "look" && j.state === "done"))).forEach((j) => {
+          const p = S.problem(j.key);
+          if (p) p.lesson = true;
+          S.relesson(j.key);
+        });
         finished = done.length > 0;
         /* 그림 작업은 실패해도 설명에 적히니 다시 읽는다. key = "<문제>/<장면>" 또는 "<문제>/concept/<장면>" */
         jobs.filter((j) => j.kind === "render" && before.get(j.id) !== j.state && (j.state === "done" || j.state === "error"))
@@ -239,7 +247,7 @@
       if (stage) stage.innerHTML = '<p class="st-fatal" role="alert">' + PR.esc(e.message) + "</p>";
     });
   };
-  /* kind: scan | lesson. body는 계약서 4절. 모델과 추론 강도는 이 문서의 역할별 설정을 쓴다 */
+  /* kind: scan | lesson | figures（그려진 그림 확인）. body는 계약서 4절. 모델과 추론 강도는 이 문서의 역할별 설정을 쓴다 */
   S.run = async function (kind, body) {
     const r = await S.api(kind, Object.assign(S.roleSetting(kind === "scan" ? "scan" : "lesson"), body));
     const seen = new Set(r.jobs.map((j) => j.id));
@@ -285,6 +293,7 @@
     } else if (j.state === "running") {
       const spent = S.took(j.started, "", now), usual = S.typical(all, j.kind);
       if (!bare) out.push(t("进行中"));
+      if (j.stage === "draw" && j.total) out.push(t("画图 {n}/{total}", { n: j.done, total: j.total }));
       if (spent) out.push(t("已 {t}", { t: S.dur(spent) }));
       if (usual) out.push(t("通常约 {t}", { t: S.dur(usual, true) }));
     } else if (j.state === "done") {

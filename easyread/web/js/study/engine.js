@@ -90,14 +90,14 @@
       eff + (role === "lesson" ? visualsHtml() : "");
   }
 
-  /* 설명에 넣을 그림 종류（study/visuals）. 없으면 둘 다 켬 */
-  E.visuals = () => Object.assign({ manim: true, archify: true }, PR.study.setting("visuals", {}));
+  /* 설명에 넣을 그림 종류（study/visuals）. 없으면 다이어그램만 켬. 영상은 해설마다 하나라 오래 걸려 직접 켤 때만 */
+  E.visuals = () => Object.assign({ manim: false, archify: true }, PR.study.setting("visuals", {}));
   const toggle = (key, name, sub, on) => '<button type="button" role="switch" class="se-switch" data-visual="' + key + '" aria-checked="' + on + '"><span class="se-switch-text"><span class="se-name">' + esc(name) + "</span>" +
     (sub ? '<span class="se-sub">' + esc(sub) + "</span>" : "") + '</span><i aria-hidden="true"></i></button>';
   function visualsHtml() {
     const v = E.visuals();
     return '<section class="se-sec se-visuals" aria-labelledby="seH-visuals"><h3 class="se-h" id="seH-visuals">' + esc(PR.t("讲解里的图")) + "</h3>" +
-      toggle("manim", PR.t("讲解里加入视频（Manim）"), PR.t("每个概念做一个讲清“为什么”的视频。一个大约需要 5～7 分钟。"), v.manim) + toggle("archify", PR.t("讲解里加入图解"), "", v.archify) +
+      toggle("manim", PR.t("讲解里加入视频（Manim）"), PR.t("每篇讲解做一个讲清“为什么”的视频。一个大约需要 5～7 分钟。"), v.manim) + toggle("archify", PR.t("讲解里加入图解"), "", v.archify) +
       '<p class="se-hint">' + esc(PR.t("开启后，AI 会在需要的场景做出来放进去。制作会多花一些时间。")) + "</p></section>";
   }
   const tabHtml = (role, title) => '<button type="button" role="tab" class="se-role" id="seTab-' + role + '" data-tab="' + role + '" aria-selected="' + (tab === role) + '" aria-controls="sePanel" tabindex="' + (tab === role ? 0 : -1) + '">' +

@@ -79,6 +79,7 @@ function boot(opts = {}) {
   const data = { problems, jobs: [] };
   if (PR.mode === "study") {
     PR.study = {
+      plain: (s) => String(s == null ? "" : s).replace(/\[\[[abct]\|([^\]]*)\]\]/g, "$1").replace(/\*\*|\$/g, ""),  // 진짜 함수의 시험은 test_study_core.cjs
       data, now: Object.assign({ mode: "learn", problem: "p1", scene: "s1" }, opts.now),
       lessons: { p1: { lesson: { scenes: [{ id: "s1", title: "**작은** $m$은" }, { id: "s2", title: "둘째" }] }, concept: null } },
       problem: (id) => problems.find((p) => p.id === id) || null,

@@ -12,7 +12,7 @@
     const concept = d.concept || {}, shared = /^concept\//.test(scene);
     const list = shared ? [].concat(concept.scenes || [], concept.short || []) : (d.lesson && d.lesson.scenes) || [];
     const id = shared ? scene.slice("concept/".length) : scene;
-    return (list.find((s) => s.id === id) || {}).title || "";
+    return S.plain((list.find((s) => s.id === id) || {}).title);
   }
 
   PR.chatContext = function () {

@@ -24,7 +24,7 @@
   const scope = (only) => { const el = rendered(); return el && (!only || el.getAttribute("data-st-anchor") === only) ? el : null; };
   const textRoots = (el) => Array.from(el.querySelectorAll("[data-st-text]"));
   /* 장면 제목의 글 표시（**, $, [[a|…]]）는 이름에 넣지 않는다 */
-  const plain = (s) => String(s || "").replace(/\[\[[abct]\|([^\]]*)\]\]/g, "$1").replace(/\*\*|\$/g, "");
+  const plain = (s) => S().plain(s);
   const label = (p, title) => PR.t("第 {page} 页 {no} 题", { page: p.page, no: p.no }) + (title ? " · " + plain(title) : "");
 
   /* ---------- 고른 글 ---------- */

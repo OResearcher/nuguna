@@ -48,7 +48,7 @@ def demo_jobs(library: Path, seconds: float):
         if cancel is not None and cancel.wait(seconds):
             raise Cancelled()
 
-    def make_lesson(ws, pid, ecfg, by, cancel, meter=None):
+    def make_lesson(ws, pid, ecfg, by, cancel, meter=None, tell=None):
         wait(cancel)
         files.save_lesson(ws, {**copy.deepcopy(lesson), "id": pid, "by": by}, None)
 

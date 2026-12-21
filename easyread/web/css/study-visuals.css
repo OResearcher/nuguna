@@ -93,3 +93,7 @@
   .st-film-track i { background: Highlight; }
   .st-stages [aria-current], .st-film-chapters button[aria-current] { text-decoration: underline; }
 }
+/* 그림 확인용 판（fig-check.js）: 화면 밖에서 그리고 찍는다. 자리는 있어야 잴 수 있어 display:none 을 쓰지 않는다 */
+.st-shoot { position: fixed; left: -4000px; top: 0; width: 960px; padding: 10px; background: var(--st-paper); pointer-events: none; }
+/* 넓은 종이에서 그림 옆에 글이 설 때의 글자 크기（study-figures.css 의 마지막 규칙）로 잰다: 가장 커서 겹치기 쉬운 때다 */
+.st-shoot .st-fig .st-fig-in :is(text, .st-mtext) { font-size: 24px; } .st-shoot .st-fig .st-fig-in .s { font-size: 21px; } .st-shoot .st-fig .st-fig-in .big { font-size: 30px; }

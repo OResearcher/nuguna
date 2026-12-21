@@ -31,7 +31,8 @@
     const seen = new Set(), all = (cur.lesson.terms || []).concat(sc && sc.fromConcept && cur.concept ? cur.concept.terms || [] : []);
     return all.filter((x) => !seen.has(x.name) && seen.add(x.name));
   };
-  const stepName = (at) => (at === "intro" ? t("答案和路线") : at === "end" ? t("总结") : at + " " + ((((cur.lesson.steps || [])[at - 1]) || {}).name || ""));
+  /* 단계 이름은 수식이 들 수 있다: 보이는 곳은 S().rich, 낭독기·채팅에는 S().plain */
+  const stepName = (at) => (at === "intro" ? (cur.lesson.schema === 2 ? t("先弄懂这些") : t("答案和路线")) : at === "end" ? t("总结") : at + " " + ((((cur.lesson.steps || [])[at - 1]) || {}).name || ""));
   function order() { return PR.studySchedule.order((S().data && S().data.problems) || [], S().setting("order", "concept")); }
   function neighbor(d) { const l = order(), i = l.findIndex((p) => p.id === cur.id); return l[i + d] || null; }
   const conceptCount = () => { const p = S().problem(cur.id), topic = (p && p.topic) || ""; return topic ? ((S().data && S().data.problems) || []).filter((x) => x.topic === topic).length : 0; };
@@ -50,15 +51,15 @@
     const groups = stepGroups(), now = cur.scenes[cur.idx];
     const track = groups.map((g) => '<span class="st-track-g" style="--n:' + g.dots.length + '">' + g.dots.map((i) =>
       '<button type="button" data-st-go="' + esc(cur.scenes[i].id) + '" class="' + (i < cur.idx ? "past" : "") + '"' + (i === cur.idx ? ' aria-current="step"' : "") +
-      ' aria-label="' + esc(cur.scenes[i].title) + '" title="' + esc(cur.scenes[i].title) + '"></button>').join("") + "</span>").join("");
+      ' aria-label="' + esc(S().plain(cur.scenes[i].title)) + '" title="' + esc(S().plain(cur.scenes[i].title)) + '"></button>').join("") + "</span>").join("");
     const rows = groups.map((g) => {
       const fold = g.concept && cur.concept ? '<button type="button" class="st-txt" data-st-fold aria-expanded="' + !folded(cur.concept) + '">' +
         esc(folded(cur.concept) ? t("展开为 {n} 张", { n: (cur.concept.scenes || []).length }) : t("收起为 1 张")) + "</button>" : "";
       return '<div class="st-steps-row"><button type="button" class="st-steps-go" data-st-jump="' + esc(cur.scenes[g.dots[0]].id) + '"' + (g.dots.includes(cur.idx) ? ' aria-current="step"' : "") +
-        "><b>" + esc(stepName(g.at)) + "</b><span>" + g.dots.length + "</span></button>" + fold + "</div>";
+        "><b>" + S().rich(stepName(g.at)) + "</b><span>" + g.dots.length + "</span></button>" + fold + "</div>";
     }).join("");
     const goal = goalText(cur.lesson.goal);
-    return '<div class="st-route-top"><button type="button" class="st-step-name" data-st-steps aria-haspopup="true" aria-expanded="' + cur.menu + '"><span>' + esc(stepName(now.at)) + "</span>" + svg(ICON.down) + "</button>" +
+    return '<div class="st-route-top"><button type="button" class="st-step-name" data-st-steps aria-haspopup="true" aria-expanded="' + cur.menu + '"><span>' + S().rich(stepName(now.at)) + "</span>" + svg(ICON.down) + "</button>" +
       '<span class="st-route-n">' + (cur.idx + 1) + " / " + cur.scenes.length + "</span>" +
       '<span class="st-route-end"><span class="st-goal-label">' + esc(t("正确答案")) + '</span><span class="st-goal">' + S().rich(goal) + "</span></span></div>" +
       '<div class="st-track">' + track + "</div>" +
@@ -82,17 +83,21 @@
   function sceneHtml(sc) {
     const terms = termsOf(sc);
     const chips = terms.map((x, i) => '<button type="button" class="st-chip' + (x.key ? " st-c" + x.key : "") + '" data-st-term="' + i + '" aria-expanded="false">' +
-      (x.sym && x.sym.length <= 4 && !/[\uac00-\ud7a3]/.test(x.sym) ? "<i>" + S().tex(x.sym, false) + "</i>" : "") + "<b>" + esc(x.name) + "</b></button>").join("");
+      (x.sym && x.sym.length <= 4 && !/[\uac00-\ud7a3]/.test(x.sym) ? "<i>" + S().tex(x.sym, false) + "</i>" : "") + "<b>" + S().rich(x.name) + "</b></button>").join("");
     const concept = sc.fromConcept && cur.concept
-      ? '<p class="st-eyebrow"><span>' + esc(t("公共概念")) + " · " + esc(cur.concept.name) + "</span>" + (conceptCount() > 1 ? "<span>" + esc(t("用到这个概念的题 {n} 道", { n: conceptCount() })) + "</span>" : "") +
+      ? '<p class="st-eyebrow"><span>' + esc(t("公共概念")) + " · " + S().rich(cur.concept.name) + "</span>" + (conceptCount() > 1 ? "<span>" + esc(t("用到这个概念的题 {n} 道", { n: conceptCount() })) + "</span>" : "") +
         (cur.can.film ? '<button type="button" class="st-quiet" data-st-film>' + esc(t("制作概念视频")) + "</button>" : "") + "</p>" : "";
+    /* 새 해설（schema 2）: 이 장면이 가르치는 생각의 이름. 가장 어려운 까닭의 장면에 영상 만들기 단추 */
+    const film2 = cur.can.film && !cur.concept && cur.lesson.why && cur.lesson.why.scene === sc.id;
+    const idea = !concept && (sc.idea || film2) ? '<p class="st-eyebrow">' + (sc.idea ? "<span>" + S().rich(sc.idea) + "</span>" : "") +
+      (film2 ? '<button type="button" class="st-quiet" data-st-film>' + esc(t("制作视频")) + "</button>" : "") + "</p>" : "";
     /* lines 그림이 이미 식 목록이라 식 띠를 또 그리지 않는다 */
     const eq = sc.eq && !(sc.fig && sc.fig.kind === "lines") ? '<div class="st-strip"><div class="st-eq" data-st-text>' + S().tex(sc.eq, true) + "</div></div>" : "";
     /* [data-st-text]: 고르고 칠할 수 있는 글（study/surface.js） */
     const words = chips ? '<div class="st-terms">' + chips + '</div><p class="st-term-note" hidden></p>' : "";
     /* 개념 영상 장면은 제목 → 영상 → 글: 낱말 칩은 영상 아래로 */
-    const film = sc.id === "concept/film", fig = '<div class="st-fig"></div>';
-    return bandHtml(sc) + concept + '<h1 class="st-title" data-st-text aria-live="polite">' + esc(sc.title) + "</h1>" +
+    const film = sc.id === "concept/film" || sc.id === "film", fig = '<div class="st-fig"></div>';
+    return bandHtml(sc) + concept + idea + '<h1 class="st-title" data-st-text aria-live="polite">' + S().rich(sc.title) + "</h1>" +
       (film ? fig + words : words + fig) + eq + '<div class="st-body" data-st-text>' + S().paras(sc.body) + "</div>";
   }
   const anchorOf = (sc) => PR.studyAnchor.encode(sc.fromConcept && cur.concept
@@ -113,10 +118,10 @@
   }
   function paintFig() {
     const sc = cur.scenes[cur.idx], box = $(".st-fig");
-    const el = sc.fig && F().draw(sc.fig, { steps: cur.lesson.steps, goal: goalText(cur.lesson.goal), problem: cur.id, scene: sc.id, concept: sc.fromConcept && cur.concept ? cur.concept.id : "" });
-    box.innerHTML = "";
+    const el = sc.fig && F().place(box, sc.fig, { steps: cur.lesson.steps, goal: goalText(cur.lesson.goal), problem: cur.id, scene: sc.id, concept: sc.fromConcept && cur.concept ? cur.concept.id : "" });
+    if (!el) box.innerHTML = "";
     cur.max = 0; cur.figEl = el || null;
-    if (el) { box.appendChild(el); cur.max = F().steps(el); F().reveal(el, cur.rev); }
+    if (el) { cur.max = F().steps(el); F().reveal(el, cur.rev); }
   }
   function renderScene() {
     if (cur.state !== "ready") return;
@@ -154,7 +159,7 @@
       h += '<p class="st-wait"><span role="status">' + esc(live.state === "queued" ? t("排队中…") : t("讲解生成中…")) + "</span>" +
         '<span class="st-clock" data-clock="' + esc(live.id) + '" data-bare>' + esc(S().jobStatus(live, null, true)) + "</span></p>" +
         (live.model ? '<p class="st-wait-m">' + esc(live.model) + "</p>" : "") +
-        (usual ? "" : '<p class="st-wait-note">' + esc(t("讲解一道题可能要几分钟。可以先看别的题，做好了会自动出现。")) + "</p>") +
+        (usual ? "" : '<p class="st-wait-note">' + esc(t("几分钟后文字先出现，图随后一张张补上。可以先看别的题。")) + "</p>") +
         '<button type="button" class="st-quiet" data-st-cancel="' + esc(live.id) + '">' + esc(t("取消")) + "</button>";
     }
     else {
@@ -222,8 +227,9 @@
     else if (d.stTerm != null) {
       const x = termsOf(cur.scenes[cur.idx])[+d.stTerm], note = $(".st-term-note"), open = b.getAttribute("aria-expanded") !== "true";
       document.querySelectorAll("#stLesson .st-chip").forEach((c) => c.setAttribute("aria-expanded", "false"));
-      b.setAttribute("aria-expanded", String(open)); note.hidden = !open; note.innerHTML = open ? "<b>" + esc(x.name) + "</b> " + S().rich(x.note || "") : "";
+      b.setAttribute("aria-expanded", String(open)); note.hidden = !open; note.innerHTML = open ? "<b>" + S().rich(x.name) + "</b> " + S().rich(x.note || "") : "";
     } else if ("stFilm" in d) { makeFilm(b); }
+    else if ("stRedraw" in d) { b.disabled = true; S().run("lesson", { problems: [cur.id], again: true }).then(() => { if (cur.state === "ready") paintFig(); }).catch(() => { b.disabled = false; }); }
     else if ("stMake" in d) { S().run("lesson", { problems: [cur.id] }).then(() => paintEmpty()).catch((err) => paintEmpty(err.message)); }
     else if (d.stCancel) S().cancel(d.stCancel).then(paintEmpty);
   }
@@ -282,11 +288,16 @@
   }
   function onJobs() {
     if (S().now.mode !== "learn") return;
-    if (cur.state === "empty") paintEmpty();
+    if (cur.state === "empty") return paintEmpty();
+    /* 그리는 작업이 끝나거나 멈추면 "그리는 중" 자리를 다시 그린다 */
+    const sc = cur.state === "ready" && cur.scenes[cur.idx], live = !!S().jobFor("lesson", cur.id);
+    if (sc && sc.fig && sc.fig.kind === "wait" && cur.drawing !== live) { cur.drawing = live; paintFig(); }
   }
   /* 저장된 설명이 바뀜: 장면 글이 그대로면 그 그림만 바꿔 그린다（스크롤·초점 그대로） */
   function onLesson(d) {
-    if (cur.state !== "ready" || d.problem !== cur.id) return;
+    if (d.problem !== cur.id) return;
+    if (cur.state === "empty" && S().now.mode === "learn") return void load(cur.id);  // 글이 막 나왔다
+    if (cur.state !== "ready") return;
     const text = (s) => JSON.stringify(Object.assign({}, s, { fig: null })), fig = (s) => JSON.stringify((s && s.fig) || null);
     const old = cur.scenes[cur.idx], film = !!cur.can.film;
     cur.lesson = d.lesson; cur.concept = d.concept; cur.can = d.can || {};
@@ -314,7 +325,7 @@
   /* 채팅이 읽는 지금 위치: "<번호>/<전체>"와 길의 단계 이름 */
   PR.studyLessonPos = (id) => {
     if (cur.state !== "ready" || cur.id !== id || !cur.scenes[cur.idx]) return null;
-    return { at: (cur.idx + 1) + "/" + cur.scenes.length, step: stepName(cur.scenes[cur.idx].at) };
+    return { at: (cur.idx + 1) + "/" + cur.scenes.length, step: S().plain(stepName(cur.scenes[cur.idx].at)) };
   };
   /* 고친 장면이 지금 보이면 잠깐 눈에 띄게 */
   let flashTimer = 0;
@@ -326,34 +337,11 @@
     flashTimer = setTimeout(() => el.classList.remove("st-just-edited"), 1600);
   }
 
-  /* 지금 장면의 그림 판（svg·graph）을 화면에 보이는 그대로 PNG 로 찍는다. AI 가 배우는 사람과 같은 그림을 본다.
-     class 로 정한 색과 굵기는 계산된 값으로 옮겨 적고, 걸음마다 나타나는 조각（data-step）은 모두 보이게 한다. */
-  const SHOT_PROPS = ["fill", "fill-opacity", "stroke", "stroke-width", "stroke-dasharray", "stroke-linecap", "stroke-linejoin", "stroke-opacity",
-    "opacity", "font-size", "font-weight", "font-family", "font-style", "text-anchor", "dominant-baseline", "visibility", "display"];
+  /* 지금 장면의 그림 판（svg·graph）을 화면에 보이는 그대로 PNG 로 찍는다（찍는 일은 fig-text.js） */
   async function shot() {
     const sc = cur.state === "ready" && cur.scenes[cur.idx];
-    const svg = sc && cur.figEl && (cur.figEl.matches("svg") ? cur.figEl : cur.figEl.querySelector("svg"));
-    const box = svg && svg.getBoundingClientRect();
-    if (!box || box.width < 8 || box.height < 8) return null;
-    const copy = svg.cloneNode(true), from = [svg, ...svg.querySelectorAll("*")], to = [copy, ...copy.querySelectorAll("*")];
-    from.forEach((el, i) => {
-      const cs = getComputedStyle(el), later = el.closest("[data-step]");
-      to[i].setAttribute("style", SHOT_PROPS.filter((k) => !(later && k === "display")).map((k) => k + ":" + cs.getPropertyValue(k)).join(";"));
-      to[i].removeAttribute("class");
-    });
-    const w = Math.round(box.width), h = Math.round(box.height), scale = Math.min(2, 1600 / w);
-    copy.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-    copy.setAttribute("width", w); copy.setAttribute("height", h);
-    const img = new Image();
-    await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(copy)); });
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
-    const g = canvas.getContext("2d");
-    const bg = getComputedStyle(document.getElementById("stLesson") || document.body).backgroundColor;
-    g.fillStyle = !bg || bg === "transparent" || bg === "rgba(0, 0, 0, 0)" ? "#fff" : bg;
-    g.fillRect(0, 0, canvas.width, canvas.height);
-    g.drawImage(img, 0, 0, canvas.width, canvas.height);
-    return { problem: cur.id, scene: sc.id, image: canvas.toDataURL("image/png") };
+    const image = sc && cur.figEl ? await PR.studyFigText.capture(cur.figEl, getComputedStyle(document.getElementById("stLesson") || document.body).backgroundColor) : "";
+    return image ? { problem: cur.id, scene: sc.id, image } : null;
   }
 
   const api = { expand, mainText, state: () => cur, advance, retreat, load, flash, shot };
