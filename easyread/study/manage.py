@@ -10,8 +10,8 @@ def inventory(ws, jobs: list[dict]) -> dict:
     raise NotImplementedError
 
 
-def purge(ws, what: str, problem: str = "") -> dict:
-    """캐시 비우기. what: work | orphans | history. W4 가 채운다."""
+def purge(ws, what: str, problem: str = "", jobs: list[dict] = ()) -> dict:
+    """캐시 비우기. what: work | orphans | history. jobs 는 이 논문의 작업 목록. W4 가 채운다."""
     raise NotImplementedError
 
 

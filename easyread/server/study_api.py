@@ -82,7 +82,7 @@ def post(app, ws, rest: list[str], body: dict) -> dict | None:
     if action == "clear":  # 끝난 작업 지우기（job을 주면 그 하나만）
         return {"jobs": app.study.clear(ws.id, str(body.get("job") or ""))}
     if action == "purge":  # 캐시 비우기（manage.py）
-        return manage.purge(ws, str(body.get("what") or ""), str(body.get("problem") or ""))
+        return manage.purge(ws, str(body.get("what") or ""), str(body.get("problem") or ""), app.study.list(ws.id))
     if action == "drop":  # 해설 지우기
         return manage.drop(app, ws, _list(body, "problems", "lesson"))
     if action == "reveal":  # study 폴더 열기
