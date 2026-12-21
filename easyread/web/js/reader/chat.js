@@ -295,7 +295,7 @@
           if (ev.study_turn) msg.study_turn = ev.study_turn;
           if (ev.study_edit) { (msg.study_edits ||= []).push(ev.study_edit); PR.emit("study-edited", ev.study_edit); }
           if (ev.study_edit_error) { (msg.study_edit_errors ||= []).push(ev.study_edit_error); PR.chatBlocks?.repaint(); }
-          if (ev.answer_style)msg.answer_style = t.answer_style = ev.answer_style;
+          if (ev.answer_style) msg.answer_style = t.answer_style = ev.answer_style;
           if (ev.answer_style_name) msg.answer_style_name = ev.answer_style_name;
           if (ev.t) { msg.content += ev.t; renderLiveSoon(); }
           if (ev.done) { msg.id = ev.id; if (ev.usage) msg.usage = ev.usage; if (ev.usage && ev.usage.limits) st.limits = { limits: ev.usage.limits, at: Date.now() / 1000 }; }

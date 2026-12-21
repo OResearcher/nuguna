@@ -282,7 +282,7 @@ def image_paths(ws: Workspace, messages: list[dict]) -> list[Path]:
 
 def stream(ecfg: dict, text: str, cwd: Path, cancel: threading.Event, on_model=None, meter=None, images: list[Path] | None = None, *, library_scope=False, mcp: dict | None = None) -> Iterator[str]:
     """on_model(实际模型名)：Claude Code 开头会报它实际用的模型。meter：传了就记下这次回答的 token 用量。
-    mcp：文献集的 MCP 服务（study.mcp_server.launch_spec）。只有 Claude Code 和 Codex 的问答会用，其余引擎忽略。"""
+    mcp：题库模式的 MCP 服务（study.mcp_server.launch_spec）。只有 Claude Code 和 Codex 的问答会用，其余引擎忽略。"""
     e = ecfg.get("engine")
     bad = netcheck.problem(ecfg)
     if bad:
