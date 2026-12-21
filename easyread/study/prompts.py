@@ -175,19 +175,24 @@ def lesson(problem: dict, concepts: list[dict], see: str, lang: str, visuals: st
 {shape}"""
 
 
-def chat_context(problem: dict, scene: dict, concept: dict, lang: str) -> str:
+def chat_context(problem: dict, scene: dict, concept: dict, lang: str, at: str = "", step: str = "") -> str:
     """"AI에게 질문" 프롬프트 뒤에 붙이는 지금 보는 문제. 채팅 화면은 색 표시를 그리지 못하므로 MARKUP 대신 따로 적는다."""
     seen = f"보던 장면: {_json({k: scene.get(k) for k in ('title', 'body', 'eq')})}" if scene \
         else "특정 장면이 아니라 문제 전체를 보고 있습니다."
     idea = f"이 문제의 개념: {_json({k: concept.get(k) for k in ('name', 'one')})}\n" if concept else ""
+    place = ""
+    if at or step:
+        title = scene.get("title") if scene else ""
+        place = "지금 보는 곳: " + " ".join(x for x in (f"{at} 장면" if at else "", f"「{title}」" if title else "", f"단계 {step}" if step else "") if x) + "\n"
     return f"""
 
 # 지금 보는 문제
 배우는 사람이 문제집에서 아래 문제를 보며 질문합니다. 질문은 이 문제에 대한 것으로 읽고 {lang}로 답합니다.
 
 문제: {_json({k: problem.get(k) for k in ("text", "choices", "answer")})}
-{seen}
-{idea}
+{place}{seen}
+{idea}여기서 해설·설명은 책에 인쇄된 풀이가 아니라, 앱이 배우기에서 만든 설명(위 장면들)을 가리킵니다.
+
 {LEARNER}
 
 {WRITING}
@@ -199,18 +204,26 @@ def chat_context(problem: dict, scene: dict, concept: dict, lang: str) -> str:
 네 문단 이하로 짧게 답합니다. 첫 문장에서 바로 이유를 말합니다. 식을 늘리지 말고 그림이 떠오르는 예를 하나 듭니다."""
 
 
-def chat_edits(pid: str, scene_id: str, scenes: list[tuple[str, str]], visual_guide: str) -> str:
+def chat_edits(pid: str, scene_id: str, scenes: list[tuple[str, str]], visual_guide: str, tools: bool = False) -> str:
     """chat_context 뒤에 붙이는 '설명 고치기 제안' 규칙. 화면은 ```nuguna-edit 블록을 제안 카드로 그린다（study/edits.js）."""
     listed = "\n".join(f"- {sid}: {title}" for sid, title in scenes)
     shape = _json({"problem": pid, "ops": [
         {"op": "edit", "scene": "<장면 id>", "title": "…", "body": ["…"], "eq": "…"},
         {"op": "add", "after": "<장면 id>", "scene": {"title": "…", "body": ["…"], "eq": "", "fig": None}},
         {"op": "remove", "scene": "<장면 id>"}]})
+    how = """
+
+## 도구로 고치기
+`nuguna` 도구가 있으므로 블록보다 도구를 먼저 씁니다. `view` 로 지금 보는 곳을 확인하고, `read_lesson` 으로 설명을 읽은 뒤, `edit_lesson` 으로 고칩니다.
+- `edit_lesson` 이 오류를 돌려주면 내용을 고쳐 한 번만 다시 시도합니다.
+- 배우는 사람이 되돌려 달라고 하면 `undo_edit` 을 부릅니다.
+- 도구로 고친 답에는 ```nuguna-edit 블록을 함께 쓰지 않습니다.""" if tools else ""
     extra = f"\n\n## fig 로 넣을 수 있는 동영상·다이어그램\n{visual_guide}" if visual_guide else ""
     return f"""
 
 # 설명 고치기 제안
-배우는 사람이 설명을 고치거나 장면을 더하거나 빼 달라고 할 때, 또는 동영상·다이어그램으로 만들어 달라고 할 때만, 답 끝에 ```nuguna-edit 블록 하나로 제안합니다. 사용자가 [적용]을 눌러야 반영되므로 "고쳤습니다"라고 말하지 않습니다. 그런 요청이 아니면 블록을 쓰지 않습니다. 블록이 있을 때 답의 글은 무엇을 바꾸는지 한두 문장이면 됩니다.
+배우는 사람이 설명을 고치거나 장면을 더하거나 빼 달라고 할 때, 또는 동영상·다이어그램으로 만들어 달라고 할 때만, 답 끝에 ```nuguna-edit 블록 하나로 고칩니다. 질문만 할 때는 고치지 않고 답만 합니다. 블록이 있을 때 답의 글은 무엇을 바꾸는지 한두 문장이면 됩니다.
+- 고치기는 바로 적용됩니다. 앱이 블록이 닫히는 순간 적용하고 배우기 화면을 다시 그립니다. 확인을 묻지 않고 [적용] 버튼도 말하지 않습니다. 고친 뒤에는 무엇이 바뀌었는지 한 문장으로 말합니다. 되돌리기는 채팅 카드에 있습니다.
 
 블록 모양（```nuguna-edit 다음 줄부터 JSON 하나, ops 는 8개까지, 필요한 op 만）:
 ```nuguna-edit
@@ -220,8 +233,8 @@ def chat_edits(pid: str, scene_id: str, scenes: list[tuple[str, str]], visual_gu
 - add 의 after 를 빼면 끝부분에 들어갑니다. 새 장면의 id 는 적지 않습니다.
 - fig 는 지금까지의 설명과 같은 종류（graph, table, lines, svg）나 아래의 동영상·다이어그램입니다.
 - 블록 안의 글은 설명에 그대로 들어갑니다. 수식은 $TeX$, 색 표시 [[a|…]] 를 써도 됩니다. JSON 문자열이므로 TeX의 \\ 는 두 번 적습니다. 굵게(**), 제목(#), 목록 같은 마크다운은 쓰지 않습니다.
-- 동영상·다이어그램은 [적용]을 누르면 앱이 원본을 실행해 만들고, 실패하면 한 번 고쳐 다시 만듭니다. 미리 실행해 보지 못했다는 말은 하지 않습니다.
+- 동영상·다이어그램은 적용되면 앱이 원본을 실행해 만들고, 실패하면 한 번 고쳐 다시 만듭니다. 미리 실행해 보지 못했다는 말은 하지 않습니다.
 
 지금 설명의 장면（id: 제목）. 지금 보는 장면: {scene_id or "없음"}
-{listed}{extra}"""
+{listed}{extra}{how}"""
 

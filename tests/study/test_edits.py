@@ -119,6 +119,62 @@ class EditsTest(unittest.TestCase):
         made = [self.apply({"op": "edit", "scene": "read", "title": str(n)})["version"] for n in range(edits.KEEP + 3)]
         self.assertEqual([h["version"] for h in edits.history(self.ws, PID)], made[-edits.KEEP:])
 
+    def test_result_and_history_list_changed_added_removed(self):
+        out = self.apply({"op": "edit", "scene": "read", "title": "새"}, {"op": "add", "after": "read", "scene": {"title": "덧", "body": ["글"]}},
+                         {"op": "remove", "scene": "put"}, {"op": "edit", "scene": "concept/end", "title": "끝"})
+        added = [i for i in self.ids() if i not in ("open", "road", "read", "put", "picks", "whole", "concept")]
+        self.assertEqual(len(added), 1)
+        self.assertEqual(out["scenes"], ["read", "concept/end", added[0]])
+        self.assertEqual(out["removed"], ["put"])
+        self.assertEqual(out["show"], added[0])
+        last = edits.history(self.ws, PID)[-1]
+        self.assertEqual((last["scenes"], last["removed"]), (out["scenes"], ["put"]))
+
+    def test_show_is_first_changed_without_additions(self):
+        out = self.apply({"op": "edit", "scene": "read", "title": "새"})
+        self.assertEqual((out["scenes"], out["removed"], out["show"]), (["read"], [], "read"))
+
+    def test_concept_scene_removed_carries_prefix(self):
+        out = self.apply({"op": "remove", "scene": "concept/wheel"})
+        self.assertEqual((out["scenes"], out["removed"], out["show"]), ([], ["concept/wheel"], ""))
+
+    def test_old_snapshot_without_fields_gives_empty_lists(self):
+        out = self.apply({"op": "edit", "scene": "read", "title": "새"})
+        path = edits._dir(self.ws, PID) / f"{out['version']}.json"
+        snap = json.loads(path.read_text(encoding="utf-8"))
+        del snap["scenes"], snap["removed"]
+        path.write_text(json.dumps(snap), encoding="utf-8")
+        last = edits.history(self.ws, PID)[-1]
+        self.assertEqual((last["scenes"], last["removed"]), ([], []))
+
+
+class ParseBlockTest(unittest.TestCase):
+    """js/study/edits.js 의 texSafe·parse 와 같은 결과."""
+
+    def title(self, raw):
+        return edits.parse_block('{"problem":"p","ops":[{"op":"edit","scene":"a","title":"%s"}]}' % raw)["ops"][0]["title"]
+
+    def test_repairs_single_backslash_tex(self):
+        self.assertEqual(self.title(r"\frac{1}{2} \tau"), "\\frac{1}{2} \\tau")
+
+    def test_json_escapes_stay_escapes(self):
+        self.assertEqual(self.title(r"x\ny \n"), "x\ny \n")
+        self.assertEqual(self.title(r"a\tb"), "a\\tb")  # \t 다음에 글자가 오면 TeX（\tau 같은 것）로 본다
+        self.assertEqual(self.title(r"a\t "), "a\t ")
+
+    def test_already_doubled_is_kept(self):
+        d = edits.parse_block(r'{"problem":"p","ops":[{"op":"edit","scene":"a","title":"\\frac"}]}')
+        self.assertEqual(d["ops"][0]["title"], "\\frac")
+
+    def test_nu_neq_nabla_not_are_fixed_when_a_letter_follows(self):
+        self.assertEqual(self.title(r"\nuk \neqx \nablax \notx"), "\\nuk \\neqx \\nablax \\notx")
+        self.assertEqual(self.title(r"\new"), "\new")
+
+    def test_invalid_is_none(self):
+        for bad in ("", "not json", "[]", '{"problem":1,"ops":[{"op":"edit"}]}', '{"problem":"p","ops":[]}',
+                    '{"problem":"p","ops":[{"op":"zap"}]}', '{"problem":"p","ops":[{"op":"add"}]}', '{"problem":"p","ops":["x"]}'):
+            self.assertIsNone(edits.parse_block(bad), bad)
+
 
 if __name__ == "__main__":
     unittest.main()
