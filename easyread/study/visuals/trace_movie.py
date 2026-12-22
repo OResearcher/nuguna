@@ -21,16 +21,17 @@ class Lesson(Film):
                 text.scale_to_fit_width(width)
             return text.move_to([x, y, 0])
         self.add(Line(point(rows[0][0],0), point(rows[-1][0],0)),
-                 Line(point(rows[0][0],low), point(rows[0][0],high or 1)),
+                 Line(point(rows[0][0],low), point(rows[0][0],high if high > low else 1)),
                  label(data["x"],4.8,-2.45), label(data["y"],-5.1,2.45))
-        colors = [BLUE, GOLD, GREEN, RED]
+        palette = dict(a="#ffb066", b="#ff93b5", c="#6fd6c3", t="#8ac0ff")
+        colors = [palette.get(role, WHITE) for role in data["roles"]]
         for i, name in enumerate(data["labels"]):
             self.beat(name, name+"의 처음 값은 "+format(rows[0][i+1],".4g")+"입니다.")
             curve = VMobject(color=colors[i], stroke_width=6)
             curve.set_points_as_corners([point(row[0],row[i+1]) for row in rows])
             legend = label(name, (i-(len(data["labels"])-1)/2)*3.1, 3, 2.8).set_color(colors[i])
             self.play(FadeIn(legend), Create(curve), run_time=1.8)
-            self.say(format(rows[-1][0],".4g")+"에서 "+name+"의 값은 "+format(rows[-1][i+1],".4g")+"입니다.")
+            self.say(format(rows[-1][0],".5g")+"에서 "+name+"의 값은 "+format(rows[-1][i+1],".5g")+"입니다.")
             self.wait(1.8)
 '''
 

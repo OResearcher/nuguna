@@ -66,6 +66,7 @@ def build(problem):
         return None
     u, v, p, q, rows, choices, mine = solved
     no = mine["no"]
+    formula = "$" + _clean(mine["text"]) + "$"
     a, b, c = [_value(r[-1]) for r in rows]
     pieces = rf"\frac{{A}}{{s}}+\frac{{B}}{{s+{p}}}+\frac{{C}}{{s+{q}}}"
     identity = f"(s+{u})(s+{v})=A(s+{p})(s+{q})+Bs(s+{q})+Cs(s+{p})"
@@ -80,7 +81,7 @@ def build(problem):
             recall.append({"n": len(scenes), "name": title, "plan": question, "ask": ask, "answer": reason})
 
     add("answer", "시간의 식", "어떤 값을 되찾는 문제일까요?", [
-        f"정답은 {no}번이에요. {mine['text']}",
+        f"정답은 {no}번이에요. {formula}",
         "시간을 하나 고를 때마다 값이 하나씩 정해지는 규칙을 함수라고 해요. 시간을 $t$라고 쓰면 그때의 값은 $f(t)$예요. $f(2)$는 시간 자리에 2를 넣어 얻은 값이에요.",
         "이 규칙을 계산하기 편하게 바꿔 적는 방법이 라플라스 변환이에요. 바꾼 쪽의 입력은 $s$, 결과는 $F(s)$라고 써요. 두 함수 이름 뒤의 괄호는 입력을 알려 줘요. 곱하기로 읽으면 안 돼요.",
     ], "‘역’은 그 변환을 거꾸로 따라간다는 뜻이에요.", "주어진 $F(s)$를 보고 원래 시간에 따른 값 $f(t)$를 찾아요.")
@@ -102,7 +103,8 @@ def build(problem):
     add("clear", "분모 없애기", "왜 분모부터 없애야 할까요?", [
         f"양쪽에 $s(s+{p})(s+{q})$를 곱해요. $A/s$에서는 $s$가 약분되고 나머지 두 묶음만 남아요. 다른 두 분수도 자기 분모만 지워져요.",
         "원래 분수에서 0으로 나눌 수는 없어요. 이제 양쪽은 더하기와 곱하기만 남은 식이에요. 두 값은 끊김 없이 변하고 바로 옆에서 늘 같으니 원래 분모가 0이 되는 자리에서도 같아요. 그래서 이 새 식에만 그 수를 넣어요.",
-    ], "한 묶음을 0으로 만들면 그 묶음을 곱한 두 항이 함께 사라져요.",
+        "오른쪽에서 더하는 세 덩어리를 각각 항이라고 해요. 두 항에 공통으로 곱해진 묶음을 0으로 만들면 어떤 일이 생길까요? 그 두 항이 사라지고 하나만 남아요.",
+    ], "오른쪽에서 더하는 세 덩어리를 항이라고 해요. 두 항에 공통으로 곱해진 묶음이 0이 되도록 입력을 골라요.",
         f"분모를 없앤 식에 $0$, $-{p}$, $-{q}$를 차례로 넣어 한 수씩 남겨요.", identity,
         ask="두 항을 한꺼번에 없애려면 어떤 수를 넣을까요?")
     for i, (name, r, row) in enumerate(zip("ABC", (0, p, q), rows)):
@@ -113,21 +115,21 @@ def build(problem):
             sign = "두 음수를 나누면 양수예요. 나눈 답에 음수인 나누는 수를 다시 곱해야 처음의 음수가 되기 때문이에요."
         elif den * num < 0:
             sign = "두 수 중 하나에만 마이너스가 있으니 나눈 답도 음수예요."
-        add(f"part-{name.lower()}", f"{name} 구하기", f"$s={-r}$을 넣으면 왜 ${name}$만 남을까요?", [
-            f"${factor}$가 0이 돼요. 오른쪽에서 이 묶음이 없는 항은 ${name}$이 들어간 항 하나예요.",
+        add(f"part-{name.lower()}", f"{name} 구하기", f"$s={-r}$일 때 왜 ${name}$만 남을까요?", [
+            f"${factor}=0$이에요. 오른쪽에서 이 묶음이 없는 항은 ${name}$이 들어간 항 하나예요.",
             rf"왼쪽은 $({u-r})\times({v-r})={num}$이에요. 오른쪽에서 ${name}$에 곱해진 수는 $({left})\times({right})={den}$이에요.",
-            f"양쪽을 ${den}$로 나누면 ${name}$만 남아요. {sign}".strip(),
-        ], f"${factor}$를 곱한 다른 두 항은 0이 되고 ${den}$에 ${name}$을 곱한 값이 ${num}$이 돼요.",
+            f"${name}$ 앞에 곱해진 수가 ${den}$이므로 양쪽을 이 수로 나눠요. {sign}".strip(),
+        ], f"${factor}$ 때문에 다른 두 항은 0이 되고 $({den})\\times {name}={num}$만 남아요.",
             f"${name}={_value(value)}$예요.", rf"{name}=\frac{{{num}}}{{{den}}}={_value(value)}",
-            ask=f"왜 ${-r}$을 넣어서 ${name}$을 구하나요?" if i == 1 else "")
+            ask=f"$s={-r}$일 때 어떻게 ${name}$만 구할 수 있나요?" if i == 1 else "")
     duration = 5 / min(p, q)
     exprs = [a, f"({b})*exp(-{p}*x)", f"({c})*exp(-{q}*x)"]
     items = [{"type": "curve", "expr": expr, "from": 0, "to": duration, "role": role, "label": label}
-             for expr, role, label in zip([*exprs, "+".join(exprs)], "abct", ["A", "B항", "C항", "합"])]
+             for expr, role, label in zip([*exprs, "+".join(exprs)], "abct", ["A항", "B항", "C항", "합"])]
     add("measure", "세 값 더하기", "세 조각이 시간에 따라 어떻게 합쳐질까요?", [
-        f"표에서 첫 줄은 그대로 ${a}$예요. 둘째 줄에는 ${b}$를, 셋째 줄에는 ${c}$를 곱해요. 각 조각의 앞에 붙은 부호까지 그대로 옮겨요.",
+        f"표의 세 줄에 앞에서 구한 수를 곱해요. A항은 ${a}$로 일정해요. B항은 $({b})e^{{-{p}t}}$, C항은 $({c})e^{{-{q}t}}$예요.",
         f"처음에는 줄어드는 두 모양도 각각 1이라서 $({a})+({b})+({c})=1$이에요. 시간이 충분히 지나면 두 조각이 0에 가까워져 ${a}$만 남아요.",
-    ], "각각 변환표의 짝을 읽고 앞에 곱해진 수를 유지한 채 더해요.", f"세 값을 더한 식이 {no}번 {mine['text']}예요.",
+    ], "각각 변환표의 짝을 읽고 앞에 곱해진 수를 유지한 채 더해요.", f"세 값을 더한 식이 {no}번 {formula}예요.",
         fig={"kind": "graph", "alt": f"세 항의 합은 1에서 시작해 {a}에 가까워져요.",
              "x": {"label": "시간 t", "max": duration, "ticks": [round(duration * i / 4, 3) for i in range(1, 5)]},
              "y": {"label": "값", "max": max(1, float(a)), "ticks": [1]}, "items": items},

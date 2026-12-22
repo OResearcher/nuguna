@@ -118,7 +118,9 @@ class LessonIntegration(unittest.TestCase):
         self.assertIsNone(laplace.build(variant))
         variant.update(text=r"\frac{(s+3)(s+4)}{s(s+1)(s+2)}의 역라플라스 변환은?",
                        choices=[choices[0], "$6+e^{-2t}-6e^{-1t}$"])
-        self.assertEqual(laplace.build(variant)[0]["mine"]["no"], 2)
+        text, _, _ = laplace.build(variant)
+        self.assertEqual(text["mine"]["no"], 2)
+        self.assertIn("$6+e^{-2t}-6e^{-1t}$", text["scenes"][0]["body"][0])
 
     def test_field_direction_uses_current_not_camera(self):
         details = {"rule": "narrative"}

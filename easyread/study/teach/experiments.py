@@ -53,7 +53,8 @@ def _trace(scene):
     if not all(math.isfinite(v) and abs(v) < 1e12 for row in frames for v in row):
         return None
     labels = [c["label"] or f"곡선 {i}" for i, c in enumerate(curves, 1)]
-    return {"kind": "trace", "scene": scene["id"], "x": fig["x"]["label"] or "x",
+    return {"kind": "trace", "scene": scene["id"], "roles": [c["role"] for c in curves],
+            "x": fig["x"]["label"] or "x",
             "y": fig["y"]["label"] or "y", "labels": labels, "frames": frames}
 
 
