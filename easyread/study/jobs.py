@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import queue
 import threading
+import time
 
 from ..app import config
 from ..app.i18n import tr
@@ -12,6 +13,7 @@ from ..chat import chat_models, chat_options
 from ..engines import engines
 from ..library.store import now_iso
 from . import files, visuals
+from .meter import METERED, StudyMeter, save_job
 
 KINDS = ("scan", "lesson", "look", "render")
 MAX_KEYS = {"scan": 5, "lesson": 5, "look": 1, "render": 50}
@@ -177,6 +179,7 @@ class StudyJobs:
 
     def cancel(self, pid: str, job_id: str) -> list[dict]:
         dropped = ""
+        queued_job = None
         with self.lock:
             job = next((j for j in self.jobs.get(pid, []) if j["id"] == job_id), None)
             if not job or job["state"] not in ACTIVE:
@@ -186,12 +189,19 @@ class StudyJobs:
                 ev.set()
             if job["state"] == "queued":  # 대기 중이면 바로 멈춘 것으로 친다. 큐에서 꺼낼 때 건너뛴다
                 self._finish(job, "cancelled")
+                queued_job = dict(job)
                 if job["kind"] == "render":
                     dropped = job["key"]
             rows = [dict(j) for j in self.jobs.get(pid, [])]
-        ws = self.lib.ws(pid) if dropped else None
+        ws = self.lib.ws(pid) if (dropped or (queued_job and queued_job["kind"] in METERED)) else None
         if ws:  # 안 돌 작업이라 그림이 queued 로 남지 않게
-            visuals.fail(ws, *dropped.split("/", 1), tr("已取消"))
+            if dropped:
+                visuals.fail(ws, *dropped.split("/", 1), tr("已取消"))
+            if queued_job and queued_job["kind"] in METERED:
+                try:
+                    save_job(ws, queued_job, StudyMeter(""), "cancelled", elapsed_s=0.0, doc=pid)
+                except Exception:  # noqa: BLE001  계측 저장 실패가 취소를 막지 않게
+                    log.exception("사용량 저장 실패 %s %s", queued_job["kind"], queued_job["key"])
         return rows
 
     def clear(self, pid: str, job_id: str = "") -> list[dict]:
@@ -225,14 +235,16 @@ class StudyJobs:
                     job["stage"], job["done"], job["total"] = stage, done, total
         return tell
 
-    def _render_ctx(self, ws, job: dict, ecfg: dict, cancel) -> dict:
+    def _render_ctx(self, ws, job: dict, ecfg: dict, cancel, meter=None) -> dict:
         from . import generate
         pid, sid = job["key"].split("/", 1)
         if visuals.kind_of(ws, pid, sid) == "manim":
             ecfg = generate.drawing(ecfg)
 
         def ask(prompt, images=()):
-            return engines.run(generate.vision(ecfg) if images else ecfg, prompt, ws.root, list(images), cancel, None)
+            if meter is not None:
+                meter.attempt(job.get("stage") or "render")  # 렌더는 generate._ask를 거치지 않는다
+            return engines.run(generate.vision(ecfg) if images else ecfg, prompt, ws.root, list(images), cancel, meter)
 
         def stage(name):
             with self.lock:
@@ -250,6 +262,10 @@ class StudyJobs:
                 if job["state"] != "queued":
                     continue
                 job["state"], job["started"] = "running", now_iso()  # 화면이 "몇 분째"를 센다
+            t0 = time.perf_counter()
+            ws, meter = None, None
+            if job["kind"] in METERED:
+                meter = StudyMeter(by.get("engine") or ecfg.get("engine") or "")
             try:
                 ws = self.lib.ws(pid)
                 if not ws:
@@ -258,16 +274,16 @@ class StudyJobs:
                 if job["kind"] == "scan":
                     generate.scan_page(ws, int(job["key"]), ecfg, by, cancel)
                 elif job["kind"] == "lesson":
-                    generate.make_lesson(ws, job["key"], ecfg, by, cancel, tell=self._tell(job))
+                    generate.make_lesson(ws, job["key"], ecfg, by, cancel, meter=meter, tell=self._tell(job))
                     # 끝났다고 알리기 전에 쌓는다: 화면이 작업이 없다고 보고 그만 묻지 않게
                     try:
                         self.render_pending(ws, job["key"], engine=(ecfg, by))
                     except Exception:  # noqa: BLE001  해설은 만들어졌다
                         log.exception("동영상·다이어그램 접수 실패 %s", job["key"])
                 elif job["kind"] == "look":
-                    generate.check_figures(ws, job["key"], ecfg, cancel, tell=self._tell(job))
+                    generate.check_figures(ws, job["key"], ecfg, cancel, meter=meter, tell=self._tell(job))
                 else:
-                    visuals.run(ws, *job["key"].split("/", 1), self._render_ctx(ws, job, ecfg, cancel))
+                    visuals.run(ws, *job["key"].split("/", 1), self._render_ctx(ws, job, ecfg, cancel, meter))
                 state, error = "done", ""
             except engines.Cancelled:
                 state, error = "cancelled", ""
@@ -276,3 +292,8 @@ class StudyJobs:
                 log.exception("문제집 작업 오류 %s %s", job["kind"], job["key"])
             with self.lock:
                 self._finish(job, state, error)
+            if meter is not None and ws is not None:
+                try:
+                    save_job(ws, job, meter, state, elapsed_s=time.perf_counter() - t0, doc=pid, by=by)
+                except Exception:  # noqa: BLE001  계측 저장 실패가 작업 결과를 덮지 않게
+                    log.exception("사용량 저장 실패 %s %s", job["kind"], job["key"])
