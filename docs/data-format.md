@@ -155,6 +155,8 @@ PDF 的 `paper.json` 在同一次写入中保存正文、`translation.done_pages
 
 ## study/（题集模式）
 
+`laplace.simple@1` 表示已核对选项和系数的部分分式模板。`experiment.kind = "trace"` 也适用于通用讲解。它以 `scene` 指向曲线图，`labels` 对应各曲线，`frames` 每行是同一横坐标上的 `[x, y1, …, yn]`。网页滑块和 Manim 视频共用这些采样值。
+
 `settings.structured` 默认开启。新讲解保留 `schema: 2` 和已有的 `scenes`、`steps`，可选的 `explanation` 带 `version: 1`、生成规则 `rule`、输入指纹和按场景 ID 索引的 `steps`。每步记录 `question`、`reason`、`conclusion` 和 `more`。通用讲解另存条件和依据，`basis[id].needs` 指向先前场景。串联 RL 模板的 `values` 按 Ω、H、s 保存 R、L、tau。`experiment.frames` 是显示用的演示数据，`fig.rise` 让视频复用同一组数据。编辑后标记 `edited` 并移除关联的实验和派生视频，撤销时恢复。没有这个字段的旧讲解仍逐场景显示。
 
 题集模式的数据放在论文目录的 `study/` 下。每个文件只有一方写，所以不会互相覆盖；所有写入都在 `study/` 目录锁内读、改、原子写。示例 JSON 见 `tests/study/fixtures/`。

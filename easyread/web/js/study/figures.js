@@ -61,7 +61,7 @@
   }
   function plot(f) {
     const [x0, x1] = range(f, 0), [y0, y1] = range(f, 1);
-    return { X: (v) => OX + ((v - x0) / (x1 - x0)) * PW, Y: (v) => OY - ((v - y0) / (y1 - y0)) * PH, W, H, below: y0 < 0, left: x0 < 0 };
+    return { X: (v) => OX + ((v - x0) / (x1 - x0)) * PW, Y: (v) => OY - ((v - y0) / (y1 - y0)) * PH, W, H, top: OY - PH, bottom: OY, below: y0 < 0, left: x0 < 0 };
   }
   const wrapStep = (it, inner) => (it.step > 0 ? '<g data-step="' + (+it.step | 0) + '">' + inner + "</g>" : inner);
   const label = (it, x, y, cls) => (it.label ? '<text class="h ' + cls + '" x="' + num(x) + '" y="' + num(y) + '">' + esc(it.label) + "</text>" : "");
@@ -80,7 +80,7 @@
       if (it.type === "curve") {
         const d = (it.points || []).map((p, k) => (k ? "L" : "M") + num(X(p[0])) + " " + num(Y(p[1]))).join("");
         twins[r] = (twins[r] || 0) + 1;  // 같은 색의 둘째 곡선은 점선이라야 어느 것인지 안다
-        s = '<path class="ln' + (twins[r] > 1 ? " dash" : "") + sr + '" d="' + d + '"/>' + label(it, X(at[0]), Y(at[1]), fr);
+        s = '<path class="ln' + (twins[r] > 1 ? " dash" : "") + sr + '" d="' + d + '"/>' + (it.at ? label(it, X(at[0]), Y(at[1]), fr) : "");
       } else if (it.type === "line") {
         const a = it.from || [0, 0], b = it.to || [0, 0];
         s = '<path class="ln' + (it.dash ? " dash" : "") + sr + '" d="M' + num(X(a[0])) + " " + num(Y(a[1])) + "L" + num(X(b[0])) + " " + num(Y(b[1])) + '"/>' + label(it, X(at[0]), Y(at[1]), fr);

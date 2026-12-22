@@ -2388,6 +2388,8 @@
   "回答你的疑问": "Answering your question",
   "进行中": "In progress",
   "再试一次": "Try again",
+  "讲解格式不完整。请重试，已完成的步骤会保留。": "Part of the explanation was unreadable. Try again to resume from the last completed step.",
+  "讲解还有没讲清的地方，未保存。请重试，会根据检查结果重新撰写。": "The explanation needs more work and was not saved. Try again to rewrite it using the review feedback.",
   "已结束 {n} 项": "{n} finished",
   "有讲解": "Has explanation",
   "生成中": "Creating",

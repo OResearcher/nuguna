@@ -9,7 +9,7 @@ from unittest.mock import patch
 from easyread.library.store import Workspace
 from easyread.study import edits, files, generate, visuals
 from easyread.study.meter import StudyMeter
-from easyread.study.teach import experiments
+from easyread.study.teach import experiments, laplace
 from tests.study import sample
 from tests.study.test_narrative import Fake, PROBLEM
 
@@ -85,7 +85,42 @@ class LessonIntegration(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "근거 누락"):
                 self.make(pid, Fake(review_raw=issue, repair_raw={"change": []}, recheck_raw=issue))
         self.assertEqual(files.load_lesson(self.ws, pid), original)
-        self.assertFalse((files.folder(self.ws) / "work" / ("lesson-" + pid)).exists())
+        work = files.folder(self.ws) / "work" / ("lesson-" + pid)
+        self.assertEqual({path.stem for path in work.iterdir()}, {"plan", "feedback"})
+        teacher = Fake()
+        with patch.object(files, "problem", return_value=p):
+            self.make(pid, teacher)
+        self.assertEqual([s for s, _ in teacher.calls], ["write", "review"])
+        self.assertIn("근거 누락", teacher.prompts[0][1])
+        self.assertFalse(work.exists())
+
+    def test_partial_fractions_share_web_and_movie_samples(self):
+        pid = "p012-01"
+        choices = ["$-0.25+0.5e^{-7t}+2.25e^{-8t}$", "$1.25+2e^{-7t}-2.25e^{-8t}$"]
+        p = {**files.problem(self.ws, pid), "choices": choices, "answer": {"no": 2, "from": "book"},
+             "text": r"$F(s)=\frac{(s+5)(s+14)}{s(s+7)(s+8)}$의 역 라플라스 변환은?"}
+        with patch.object(files, "problem", return_value=p):
+            doc, usage = self.make(pid)
+        self.assertEqual(usage["usage"]["attempts"], 0)
+        self.assertEqual(doc["goal"], {"no": 2, "text": choices[1]})
+        trace = doc["explanation"]["experiment"]
+        self.assertEqual(trace["frames"][0], [0, 1.25, 2, -2.25, 1])
+        for x, a, b, c, total in trace["frames"]:
+            self.assertAlmostEqual(a + b + c, total, delta=.00002)
+        self.assertTrue(visuals.lesson_film(self.ws, pid))
+        film = next(s for s in files.load_lesson(self.ws, pid)["scenes"] if s["id"] == "film")
+        self.assertEqual(film["fig"]["rise"], trace)
+        self.assertIsNone(laplace.build({**p, "choices": choices[::-1]}))
+        self.assertIsNone(laplace.build({**p, "choices": [choices[1]] * 2}))
+        self.assertIsNone(laplace.build({**p, "text": p["text"].replace("+8", "+7")}))
+        variant = {**p, "text": r"\frac{(s+2)(s+3)}{s(s+1)(s+4)}의 역라플라스 변환은?",
+                   "choices": [choices[0], "$1.5+0.166666e^{-4t}-0.666666e^{-1t}$"]}
+        self.assertIsNone(laplace.build(variant))
+        variant.update(text=r"\frac{(s+3)(s+4)}{s(s+1)(s+2)}의 역라플라스 변환은?",
+                       choices=[choices[0], "$6+e^{-2t}-6e^{-1t}$"])
+        text, _, _ = laplace.build(variant)
+        self.assertEqual(text["mine"]["no"], 2)
+        self.assertIn("$6+e^{-2t}-6e^{-1t}$", text["scenes"][0]["body"][0])
 
     def test_field_direction_uses_current_not_camera(self):
         details = {"rule": "narrative"}

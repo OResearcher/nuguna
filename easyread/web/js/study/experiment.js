@@ -82,6 +82,59 @@
     }).catch(() => show());
   }
 
+  function trace(root, data, state, graph) {
+    const holder = root.closest(".st-read-step")?.querySelector(".st-fig svg");
+    const { frames, labels } = data;
+    if (!holder || !graph || !Array.isArray(labels) || !frames.length ||
+        !frames.every(row => Array.isArray(row) && row.length === labels.length + 1 && row.every(Number.isFinite))) return;
+    const { X, Y, top, bottom } = PR.studyFigures.plot(graph);
+    const number = v => v.toLocaleString("ko-KR", { maximumSignificantDigits: 5 });
+    const paths = holder.querySelectorAll("path.ln:not(.thin)");
+    if (paths.length !== labels.length) return;
+    const mark = document.createElementNS(holder.namespaceURI, "g");
+    holder.appendChild(mark);
+    root.innerHTML = '<label class="sx-label"><span></span><output></output></label>' +
+      '<input type="range" min="0" step="1"><div class="sx-controls st-glass" role="group" aria-label="곡선 강조"></div>';
+    const range = root.querySelector("input"), group = root.querySelector(".sx-controls");
+    root.querySelector("span").textContent = data.x;
+    range.max = frames.length - 1;
+    range.value = state.index;
+    range.setAttribute("aria-label", data.x);
+    const buttons = labels.map((name, i) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.style.setProperty("--curve-color", getComputedStyle(paths[i]).stroke);
+      button.onclick = () => { state.selected = state.selected === i ? null : i; show(); };
+      group.appendChild(button);
+      return button;
+    });
+    function show() {
+      state.index = Number(range.value);
+      const [x, ...ys] = frames[state.index];
+      const px = X(x);
+      root.querySelector("output").textContent = number(x);
+      range.setAttribute("aria-valuetext", [number(x), ...labels.map((key, i) => key + " " + number(ys[i]))].join(", "));
+      mark.innerHTML = '<path d="M' + px + ' ' + top + 'V' + bottom + '" stroke="currentColor" stroke-width="2" stroke-dasharray="5 5"/>';
+      buttons.forEach((button, i) => {
+        const selected = state.selected === i;
+        const visible = selected || state.selected == null;
+        paths[i].style.opacity = visible ? "1" : ".18";
+        button.textContent = labels[i] + " " + number(ys[i]);
+        button.setAttribute("aria-pressed", String(selected));
+        if (visible) {
+          const dot = document.createElementNS(holder.namespaceURI, "circle");
+          dot.setAttribute("cx", px);
+          dot.setAttribute("cy", Y(ys[i]));
+          dot.setAttribute("r", selected ? 12 : 8);
+          dot.setAttribute("fill", getComputedStyle(paths[i]).stroke);
+          mark.appendChild(dot);
+        }
+      });
+    }
+    range.oninput = show;
+    show();
+  }
+
   PR.studyExperiment = {
     mount(root, lesson) {
       const data = lesson.explanation?.experiment;
@@ -90,6 +143,9 @@
       states.set(lesson, state);
       if (data.kind === "rl") rise(root, data, state);
       if (data.kind === "coil") coil(root, data, state);
+      if (data.kind === "trace") {
+        trace(root, data, state, lesson.scenes.find(s => s.id === data.scene)?.fig);
+      }
     }
   };
 })(window.PR);

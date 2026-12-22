@@ -55,7 +55,7 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 | POST | `/api/p/{id}/study/clear` | 从列表里去掉结束的任务：`{"job": "j3"}` 只去掉这一个（进行中的不动），不传则去掉所有完成、取消的（出错的留着）。返回 `{"jobs": […]}` |
 | GET | `/open?sha256=<完整 SHA-256>&block=<段落 id>` | 按指纹打开论文；也可用 `id=<论文 id>`。找到就跳到阅读页，找不到回文献库 |
 
-讲解的 `schema` 仍为 2。带 `explanation.version = 1` 时按顺序显示所有场景。设置 `structured` 是文档级布尔值，缺省为真。书本或用户指定的答案与独立求解冲突、复查仍有错误或生成期间原题或讲解已改变时，任务返回 `error`，原讲解保留。连贯讲解仅在支持的串联 RL 模板上提供视频，入口以 `can.film` 为准。
+讲解的 `schema` 仍为 2。带 `explanation.version = 1` 时按顺序显示所有场景。设置 `structured` 是文档级布尔值，缺省为真。书本或用户指定的答案与独立求解冲突、复查仍有错误或生成期间原题或讲解已改变时，任务返回 `error`，原讲解保留。重试时可复用同一输入的已验证计划和复查意见。串联 RL 及支持的同轴曲线可制作视频，入口以 `can.film` 为准。
 
 题集模式的任务是 `{"id", "kind": "scan"|"lesson"|"look"|"render", "key", "state": "queued"|"running"|"done"|"error"|"cancelled", "error", "model", "at", "started", "done_at", "prio"}`。`at` 是提交时间，`started` 是开始执行的时间（排队时为空），`prio` 越小越先执行（讲解 1、找题 2、预先生成的讲解 3）。制作图的任务（`render`，`key` 是“题 id/场景 id”）另走一条队列、一次做一个，图表（1）排在视频（2）前面；它带 `stage`（`""`、`plan` 写脚本、`code` 写代码、`render` 渲染），概念场景还带 `concept`（概念 id），同一概念的视频只建一个任务。生成讲解（`lesson`）的 `stage` 是 `write`（写文字和检查）、`draw`（画图，另带 `done`、`total`），检查图（`look`）的是 `fix`。同一 `kind` 和 `key` 在排队或运行时不会重复建立，直接返回原任务。`model` 取“问 AI”模型名单（`GET /api/chat/models`）里的 `id`，为空用设置里这一用途的模型（`chat.study`，见该接口的 `study`），再没有就用默认模型；任务的 `role` 是 `scan`（找题）或 `lesson`（讲解）。题集模式的问 AI 用 `POST /api/p/<id>/chat`（带 `study`）。`effort` 为空表示默认，不被该模型接受的值返回 400。
 
