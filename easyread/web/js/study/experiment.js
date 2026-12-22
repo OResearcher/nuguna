@@ -68,7 +68,8 @@
       root.querySelector("p").textContent = (state.back ? "뒤" : "앞") + "에서 보면 자기장은 " + arrow +
         ". 지금 코일 안의 자기장은 " + (right ? "B" : "A") + " 쪽이에요. 시점만 돌려도 향하는 끝은 같아요.";
       if (draw) draw(right, state.back);
-      else view.textContent = (state.back ? "B" : "A") + " 〰 " + arrow + " 〰 " + (state.back ? "A" : "B");
+      else view.textContent = (state.back ? "B" : "A") + "　전류 " + (right !== state.back ? "↓" : "↑") +
+        " · 자기장 " + arrow + "　" + (state.back ? "A" : "B");
     }
     back.onclick = () => { state.back = !state.back; show(); };
     flip.onclick = () => { state.flip = !state.flip; show(); };
