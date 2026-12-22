@@ -35,13 +35,15 @@ b.bd-ref { font-weight: 650; }
 
 .bd-eq { text-align: center; overflow-x: auto; overflow-y: hidden; padding: 6px 0; font-size: 1.12em; }
 .bd-eq .katex-display { margin: 0; }
-.bd-eq-note { color: var(--bd-soft); font-size: 15px; line-height: 1.55; }
+.bd-eq-note { margin-top: 6px; color: var(--bd-soft); font-size: 15px; line-height: 1.55; }
 .bd-eq.is-list { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 28px; row-gap: 14px; align-items: center; text-align: left; }
 .bd-eq.is-list .bd-eq-row { display: contents; }
 .bd-eq.is-list .bd-eq-tex { grid-column: 1; }
-.bd-eq.is-list .bd-eq-note { grid-column: 2; }
+.bd-eq.is-list .bd-eq-note { grid-column: 2; margin-top: 0; }
+/* 좁은 칸: 식 바로 밑에 그 줄의 말. 둘 다 왼쪽에 맞춰 어느 줄의 말인지 보이게 한다 */
 .bd-row .bd-eq.is-list { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
-.bd-row .bd-eq.is-list .bd-eq-note { grid-column: 1; margin-bottom: 8px; }
+.bd-row .bd-eq.is-list .katex-display, .bd-row .bd-eq.is-list .katex-display > .katex { text-align: left; }
+.bd-row .bd-eq.is-list .bd-eq-note { grid-column: 1; margin-bottom: 14px; }
 
 .bd-row { display: grid; grid-template-columns: var(--cols, repeat(auto-fit, minmax(0, 1fr))); gap: 22px; align-items: center; }
 .bd-row.is-2 { grid-template-columns: var(--cols, repeat(2, minmax(0, 1fr))); }
@@ -130,7 +132,8 @@ b.bd-ref { font-weight: 650; }
   .bd { font-size: 16px; }
   .bd-row, .bd-row.is-2, .bd-row.is-3 { grid-template-columns: minmax(0, 1fr); }
   .bd-eq.is-list { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
-  .bd-eq.is-list .bd-eq-note { grid-column: 1; margin-bottom: 8px; }
+  .bd-eq.is-list .katex-display, .bd-eq.is-list .katex-display > .katex { text-align: left; }
+  .bd-eq.is-list .bd-eq-note { grid-column: 1; margin-bottom: 14px; }
   .bd-goal-foot { flex-direction: column; gap: 4px; }
 }
 @media (prefers-reduced-motion: reduce) { .bd-part.is-new { animation: none; } .bd * { transition: none !important; } }

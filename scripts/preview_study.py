@@ -4,7 +4,7 @@
     electron scripts/board_room.cjs http://127.0.0.1:18830     # only needed to make or edit lessons
 
 Then open http://127.0.0.1:18830/study/demo0study01 . Page 12 is already scanned and its first problem
-has a lesson; page 11 has an inverse Laplace problem without one. Models already set up on this PC
+has a lesson; page 11 has an inverse Laplace problem and page 3 five problems of different kinds, all without one. Models already set up on this PC
 (Claude Code, Codex) can be used; settings are written to the disposable home only.
 
 --demo-jobs replaces the models with a fake: finding problems and making lessons take --job-seconds
@@ -27,11 +27,27 @@ LAPLACE = {"id": "p011-01", "page": 11, "no": "7", "boxes": [[0.07, 0.095, 0.62,
            "answer": {"no": 2, "text": "$e^{-t}-e^{-4t}$", "box": None, "from": "book"}, "kind": "calc", "topic": "역 라플라스 변환", "source": "", "figure": False}
 
 
+
+def _kind(i: int, box: list, text: str, choices: list, no: int, topic: str, kind: str = "calc") -> dict:
+    return {"id": f"p003-{i:02d}", "page": 3, "no": str(i), "boxes": [box], "text": text, "choices": choices, "answer": {"no": no, "text": choices[no - 1], "box": None, "from": "book"},
+            "kind": kind, "topic": topic, "source": "", "figure": False}
+
+
+KINDS = [  # 회로, 전자기, 확률, 제어, 암기: 해설이 분야를 가리지 않는지 본다
+    _kind(1, [0.07, 0.095, 0.48, 0.215], "저항 $3\\,\\Omega$, 코일의 리액턴스 $8\\,\\Omega$, 콘덴서의 리액턴스 $4\\,\\Omega$을 직렬로 잇고 교류 $100\\,\\mathrm{V}$를 걸 때 전류[A]는?", ["10", "20", "25", "33.3"], 2, "RLC 직렬 회로"),
+    _kind(2, [0.07, 0.325, 0.48, 0.445], "진공 중의 점전하에서 $2\\,\\mathrm{m}$ 떨어진 곳의 전계의 세기가 $90\\,\\mathrm{V/m}$이다. 같은 전하에서 $6\\,\\mathrm{m}$ 떨어진 곳의 전계[V/m]는?", ["10", "15", "30", "45"], 1, "점전하의 전계"),
+    _kind(3, [0.07, 0.555, 0.49, 0.7], "부품의 1 %가 불량이다. 검사기는 불량품을 99 % 잡아내지만 좋은 부품도 5 %는 불량이라고 한다. 불량이라고 나온 부품이 정말 불량일 확률은 약 몇 %인가?", ["99", "95", "50", "17"], 4, "조건부 확률"),
+    _kind(4, [0.51, 0.095, 0.95, 0.195], "전달함수가 $G(s)=\\dfrac{25}{s^2+6s+25}$인 2차 제어계의 감쇠비는?", ["0.3", "0.6", "1.2", "3"], 2, "감쇠비"),
+    _kind(5, [0.51, 0.325, 0.95, 0.42], "전선의 색으로 구분할 때 중성선(N)의 색으로 옳은 것은?", ["갈색", "흑색", "회색", "청색"], 4, "전선의 색", "memory"),
+]
+
+
 def more(study: Path, copies: int) -> None:
-    """11쪽의 역 라플라스 문제, 그리고 copies 개의 해설 있는 문제."""
+    """11쪽의 역 라플라스 문제, 3쪽의 다섯 문제, 그리고 copies 개의 해설 있는 문제."""
     from tests.study import sample
-    page = {"schema": 1, "page": 11, "at": "2026-12-17T10:00:00.000+09:00", "by": {"model": "sonnet"}, "problems": [LAPLACE]}
-    (study / "pages" / "page-011.json").write_text(json.dumps(page, ensure_ascii=False), encoding="utf-8")
+    for n, problems in ((3, KINDS), (11, [LAPLACE])):
+        page = {"schema": 1, "page": n, "at": "2026-12-17T10:00:00.000+09:00", "by": {"model": "sonnet"}, "problems": problems}
+        (study / "pages" / f"page-{n:03d}.json").write_text(json.dumps(page, ensure_ascii=False), encoding="utf-8")
     base = json.loads((sample.FIXTURES / "page-012.json").read_text(encoding="utf-8"))
     left = copies
     for n in range(5, 11):

@@ -121,8 +121,13 @@ export class Axes2D {
     frame.labels.reserve({ left: originX - axisClearance, right: originX + axisClearance, top: 0, bottom: view.height });
     // Names sit at the ends of the axes, on the side without numbers.
     const ink = this.palette.foreground.css;
-    if (this.names.x) frame.labels.add({ text: this.names.x, x: view.width - 6, alignX: 1, y: Math.max(22, Math.min(view.height - 6, originY - 5)), alignY: 1, color: ink });
-    if (this.names.y) frame.labels.add({ text: this.names.y, x: Math.max(6, Math.min(view.width - 60, originX + 8)), alignX: 0, y: 3, alignY: 0, color: ink });
+    // The name of x moves up when a curve runs along the axis there.
+    const above = Math.max(22, Math.min(view.height - 6, originY - axisClearance - 3));
+    if (this.names.x) frame.labels.choose([0, 18, 36, 54].map(up => ({ text: this.names.x!, x: view.width - 6, alignX: 1, y: Math.max(22, above - up), alignY: 1, color: ink })));
+    if (this.names.y) {
+      const name = { text: this.names.y, y: 3, alignY: 0, color: ink };
+      frame.labels.choose([{ ...name, x: Math.max(6, originX + 8), alignX: 0 }, { ...name, x: Math.min(view.width - 6, originX - 8), alignX: 1 }]);
+    }
     const xAnchor = originY < 0 ? { y: 4, alignY: 0, opacity: 0.6 }
       : originY > view.height - 18 ? { y: view.height - 4, alignY: 1, opacity: originY > view.height ? 0.6 : 1 }
       : { y: originY + 4, alignY: 0, opacity: 1 };
