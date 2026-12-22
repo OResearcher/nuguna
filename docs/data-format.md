@@ -155,6 +155,8 @@ PDF 的 `paper.json` 在同一次写入中保存正文、`translation.done_pages
 
 ## study/（题集模式）
 
+`settings.structured` 默认开启。新讲解保留 `schema: 2` 和已有的 `scenes`、`steps`，可选的 `explanation` 带 `version: 1`、生成规则 `rule`、输入指纹和按场景 ID 索引的 `steps`。每步记录 `question`、`reason`、`conclusion` 和 `more`。通用讲解另存条件和依据，`basis[id].needs` 指向先前场景。串联 RL 模板的 `values` 按 Ω、H、s 保存 R、L、tau。`experiment.frames` 是显示用的演示数据，`fig.rise` 让视频复用同一组数据。编辑后标记 `edited` 并移除关联的实验和派生视频，撤销时恢复。没有这个字段的旧讲解仍逐场景显示。
+
 题集模式的数据放在论文目录的 `study/` 下。每个文件只有一方写，所以不会互相覆盖；所有写入都在 `study/` 目录锁内读、改、原子写。示例 JSON 见 `tests/study/fixtures/`。
 
 | 文件 | 谁写 | 内容 |
@@ -168,6 +170,7 @@ PDF 的 `paper.json` 在同一次写入中保存正文、`translation.done_pages
 | `answers.json` | 旧版模型任务、迁移 | 旧版“为什么？”的回答 `{schema, answers: {<提问 id>: {text, by, at}}, moved}`。打开题集时这些问答会搬进论文聊天（一道题一段对话），原记录不删，搬过的提问 id 记在 `moved`，不会重复搬（示例：`answers.json`） |
 | `work/*.jpg` | 服务 | 给模型看的页图，可重新生成 |
 | `work/lesson-<题 id>/` | 模型任务 | 生成讲解时每一步的结果，中断后从这里接着做，做完就删 |
+| `work/usage/*.json` | 任务队列 | 每条讲解、绘图检查和渲染任务一份用量摘要，按阶段记录尝试、供应商报告的 token 和费用以及耗时。未报告与零次调用分开统计，不存提示词、正文或异常内容 |
 | `media/*` | 制作图的任务 | 做好的视频、图表。格式见 `easyread/study/visuals/__init__.py` |
 
 坐标一律是相对页宽、页高的 0~1 比例，`[x0, y0, x1, y1]`，保留四位小数。

@@ -144,6 +144,10 @@ def _change_lesson(lesson: dict, ops: list[dict], gone_concept: set[str]) -> dic
         if step.get("scene") in gone:
             step["scene"] = ""
     out["spots"] = [s for s in out.get("spots") or [] if s.get("scene") not in gone]
+    if ops and out.get("explanation"):
+        # 계산에서 파생한 영상은 편집 전 판본과 함께 보존한다.
+        scenes[:] = [s for s in scenes if not (s.get("id") == "film" and (s.get("fig") or {}).get("rise"))]
+        out["explanation"] = {"version": 1, "rule": "edited", "steps": {}, "edited": True}
     return out
 
 

@@ -75,6 +75,10 @@ def _model(lesson: dict) -> str:
     return str(by["model"]) + (" · " + str(by["effort"]) if by.get("effort") else "")
 
 
+def _saved_media_refs(root: Path) -> str:
+    return "".join(_text(p) for folder in ("old", "edits") for p in _walk(root / folder))
+
+
 def inventory(ws, jobs: list[dict]) -> dict:
     """해설 관리 화면의 자료."""
     root = files.folder(ws)
@@ -82,7 +86,7 @@ def inventory(ws, jobs: list[dict]) -> dict:
     concept_file = root / "concepts.json"
     media = _walk(root / "media")
     texts = {p: _text(p) for p in lesson_files}
-    concept_text = _text(concept_file)
+    concept_text = _text(concept_file) + _saved_media_refs(root)
     concept_docs = files.concepts(ws)
     owned = {m for m in media if m.name in concept_text}  # 어떤 해설·개념이 쓰는 그림·영상
     rows = []
@@ -148,7 +152,7 @@ def purge(ws, what: str, problem: str = "", jobs: list[dict] = ()) -> dict:
             bases = [root / "edits", root / "old"]  # 고친 기록, 다시 만들기 전의 해설
             targets = [b / problem for b in bases if (b / problem).exists()] if problem else [p for b in bases if b.is_dir() for p in b.iterdir()]
         else:  # 아무 해설·개념도 이름을 대지 않은 그림·영상
-            text = "".join(_text(p) for p in _walk(root / "lessons")) + _text(root / "concepts.json")
+            text = "".join(_text(p) for p in _walk(root / "lessons")) + _text(root / "concepts.json") + _saved_media_refs(root)
             targets = [m for m in _walk(root / "media") if m.name not in text]
         freed, count = _remove(root, targets)
     return {"freed": freed, "files": count, "inventory": inventory(ws, list(jobs or ()))}

@@ -54,6 +54,7 @@ def _scene(code_file: Path):
     np.random.seed(0)
     space: dict = {"__name__": "nuguna_lesson"}
     exec("from manim import *\nfrom nuguna_manim import *\n", space)  # noqa: S102
+    space["__file__"] = str(code_file.resolve())
     exec(compile(code_file.read_text(encoding="utf-8"), watch.LESSON, "exec"), space)  # noqa: S102  AI 코드
     cls = space.get(SCENE)
     if not (isinstance(cls, type) and issubclass(cls, manim.Scene)):

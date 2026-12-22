@@ -153,6 +153,9 @@ def can_film(lesson: dict | None, concept: dict | None) -> bool:
     """영상 만들기 단추를 낼 수 있나. 옛 해설은 공통 개념에 하나, 새 해설（schema 2）은 해설에 하나."""
     if concept:
         return not has_film(concept)
+    details = (lesson or {}).get("explanation")
+    if details and (details.get("experiment") or {}).get("kind") != "rl":
+        return False
     return bool(lesson and lesson.get("schema") == 2 and (lesson.get("why") or {}).get("q") and not has_film(lesson))
 
 
@@ -168,6 +171,8 @@ def lesson_film(ws, pid: str) -> bool:
         i = next((k for k, s in enumerate(scenes) if s.get("id") == why.get("scene")), 0)
         near = scenes[i]
         scene = film_scene(near.get("title") or why["q"], list(near.get("body") or [])[:1], why["q"], {"question": why["q"], "show": "", "goal": near.get("title") or ""})
+        if lesson.get("explanation"):
+            scene["fig"]["rise"] = lesson["explanation"]["experiment"]
         scenes.insert(i + 1, {"id": "film", "at": near.get("at", "intro"), **{k: v for k, v in scene.items() if k != "id"}})
         added = True
         return lesson

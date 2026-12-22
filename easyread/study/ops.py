@@ -62,7 +62,7 @@ def _setting(key: str, v):
         if not isinstance(v, dict) or set(v) != set(visuals.DEFAULTS) or any(not isinstance(x, bool) for x in v.values()):
             raise ValueError(tr("设置值不对：{key}", key=key))
         return dict(v)
-    if key == "follow":
+    if key in ("follow", "structured"):
         if not isinstance(v, bool):
             raise ValueError(tr("设置值不对：{key}", key=key))
         return v

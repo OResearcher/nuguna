@@ -1,5 +1,5 @@
 # tags: rotor, formula
-# 묻는 것: 3.33 A 두 갈래가 만나는데 선 전류는 왜 6.67 A 가 아니라 5.77 A 인가
+# 묻는 것: 3.33 A 두 갈래가 만나는데 선 전류는 왜 6.66 A 가 아니라 5.77 A 인가
 from manim import *
 from nuguna_manim import *
 
@@ -23,12 +23,12 @@ class Lesson(Film):
         self.play(Create(up), Create(la), Create(lb), FadeIn(node), run_time=1.2)
         self.play(FadeIn(ta), FadeIn(tb), FadeIn(ask))
         self.play(*flow())
-        self.say("그냥 더하면 6.67 A 일 것 같지요.")
-        add = Formula("3.33", "+", "3.33", "=", "6.67", scale=1.5).move_to([3.3, 1.6, 0])
+        self.say("그냥 더하면 6.66 A 일 것 같지요.")
+        add = Formula("3.33", "+", "3.33", "=", "6.66", scale=1.5).move_to([3.3, 1.6, 0])
         add[0].set_color(A), add[2].set_color(B)
         self.play(self.put("sum", add, lambda f: Morph({0: ta, 2: tb}, f)), run_time=1.4)
         self.wait(1)
-        self.say("그런데 재 보면 5.77 A 예요. 0.9 A 는 어디로 갔을까요?")
+        self.say("그런데 재 보면 약 5.77 A예요. 왜 차이가 날까요?")
         wrong = Line(add[4].get_corner(DL), add[4].get_corner(UR), color=GOLD, stroke_width=8)
         self.play(Create(wrong), run_time=0.5)
         self.play(FadeOut(ask), FadeIn(real))
@@ -71,13 +71,13 @@ class Lesson(Film):
         self.play(GrowArrow(g), run_time=1.2)
         self.measure("line", g.get_length() / L * 3.33)
         self.wait(0.8)
-        self.say("곧게 펴면 6.67, 꺾인 채로 재면 5.77 이에요. 꺾인 만큼 짧아져요.")
+        self.say("곧게 펴면 6.66, 꺾인 채로 재면 5.77 이에요. 꺾인 만큼 짧아져요.")
         ghost = b.copy()
         self.play(Rotate(ghost, -PI / 3, about_point=K), run_time=1.4)
         y = -1.9
         long = VGroup(Line([O[0], y, 0], [K[0], y, 0], color=A), Line([K[0], y, 0], [K[0] + L, y, 0], color=B)).set_stroke(width=16)
         short = Line([O[0], y - 0.5, 0], [O[0] + L * np.sqrt(3), y - 0.5, 0], color=G, stroke_width=16)
-        n1, n2 = Tag(long, "6.67", RIGHT, INK, 36), Tag(short, "5.77", RIGHT, font_size=36)
+        n1, n2 = Tag(long, "6.66", RIGHT, INK, 36), Tag(short, "5.77", RIGHT, font_size=36)
         self.play(TransformFromCopy(VGroup(a, ghost), long), FadeOut(ghost), run_time=1.2)
         self.play(FadeIn(n1), run_time=0.5)
         self.play(TransformFromCopy(Line(O, E, color=G, stroke_width=12), short), run_time=1.4)

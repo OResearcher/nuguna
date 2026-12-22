@@ -160,10 +160,13 @@ class ScanTest(Base):
 
 
 class LessonTest(Base):
-    """모델 부르기·책 그림·정답 저장의 이음매. 엔진 자체는 test_teach.py."""
+    """종전 생성 경로의 모델 부르기·책 그림·정답 저장의 이음매."""
 
     def setUp(self):
         super().setUp()
+        legacy = mock.patch.object(generate, "_structured", return_value=False)
+        legacy.start()
+        self.addCleanup(legacy.stop)
         self.problem = fixture("page-012.json")["problems"][0]
         p = mock.patch.object(generate.files, "problem", side_effect=lambda ws, pid: self.problem if pid == self.problem["id"] else None)
         self.addCleanup(p.stop)

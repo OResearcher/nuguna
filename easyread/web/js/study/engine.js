@@ -97,7 +97,8 @@
   function visualsHtml() {
     const v = E.visuals();
     return '<section class="se-sec se-visuals" aria-labelledby="seH-visuals"><h3 class="se-h" id="seH-visuals">' + esc(PR.t("讲解里的图")) + "</h3>" +
-      toggle("manim", PR.t("讲解里加入视频（Manim）"), PR.t("每篇讲解做一个讲清“为什么”的视频。一个大约需要 5～7 分钟。"), v.manim) + toggle("archify", PR.t("讲解里加入图解"), "", v.archify) +
+      toggle("structured", PR.t("连贯讲解"), PR.t("先核对解题依据，再串起步骤。仅用于新生成的讲解。"), PR.study.setting("structured", true)) +
+      toggle("manim", PR.t("讲解里加入视频（Manim）"), PR.t("对有可用模板的讲解自动制作视频。"), v.manim) + toggle("archify", PR.t("讲解里加入图解"), "", v.archify) +
       '<p class="se-hint">' + esc(PR.t("开启后，AI 会在需要的场景做出来放进去。制作会多花一些时间。")) + "</p></section>";
   }
   const tabHtml = (role, title) => '<button type="button" role="tab" class="se-role" id="seTab-' + role + '" data-tab="' + role + '" aria-selected="' + (tab === role) + '" aria-controls="sePanel" tabindex="' + (tab === role ? 0 : -1) + '">' +
@@ -150,7 +151,11 @@
     if (t.dataset.tab) { tab = t.dataset.tab; render(); const nt = root.querySelector('[data-tab="' + tab + '"]'); if (nt) nt.focus(); return; }
     if (t.dataset.model !== undefined) { if (t.getAttribute("aria-disabled") !== "true") { E.chooseModel(t.dataset.role, t.dataset.model); render(); } return; }
     if (t.dataset.effort !== undefined) { E.chooseEffort(t.dataset.role, t.dataset.effort); render(); return; }
-    if (t.dataset.visual) { const v = E.visuals(), k = t.dataset.visual; PR.study.set({ visuals: Object.assign(v, { [k]: !v[k] }) }); render(); return; }
+    if (t.dataset.visual) {
+      const v = E.visuals(), k = t.dataset.visual;
+      PR.study.set(k === "structured" ? { structured: !PR.study.setting(k, true) } : { visuals: Object.assign(v, { [k]: !v[k] }) });
+      render(); root.querySelector('[data-visual="' + k + '"]')?.focus(); return;
+    }
     if (t.dataset.act === "settings") { setOpen(false); PR.openSettings("chat"); }
   });
   root.addEventListener("keydown", (e) => {
