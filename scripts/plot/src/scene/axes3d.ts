@@ -151,7 +151,7 @@ export class Axes3D {
         }
         if (index % stride === 0) this.place(frame, point, outward, labelGap, step.format(index), this.palette.label.css);
       }
-      this.place(frame, at((min[axis] + max[axis]) / 2), outward, nameGap, this.names[axisKeys[axis]] ?? axisKeys[axis], this.palette.foreground.css);
+      this.placeName(frame, (part: number) => at(min[axis] + (max[axis] - min[axis]) * part), outward, axis);
     }
     this.tickPositions.needsUpdate = true;
     this.tickMarks.geometry.setDrawRange(0, count * 2);
@@ -177,17 +177,27 @@ export class Axes3D {
     return { at: (value: number) => point(best.highFirst, best.highSecond, value), outward };
   }
 
+  /** The name sits beside the middle of its axis, or where it neither covers a number nor leaves the drawing. */
+  private placeName(frame: Frame, at: (part: number) => Vector3, outward: Vector3, axis: number): void {
+    const text = this.names[axisKeys[axis]] ?? axisKeys[axis], color = this.palette.foreground.css;
+    const beside = [0.5, 0.7, 0.3].map(part => this.beside(frame, at(part), outward, nameGap, text, color)).filter(label => label !== null);
+    const top = frame.toScreen(at(1));
+    const above = axis === 2 && onScreen(top, frame, 40) ? [{ text, color, x: top.x, y: top.y - labelGap, alignX: 0.5, alignY: 1 }] : [];
+    frame.labels.choose([...beside, ...above]);
+  }
+
   private place(frame: Frame, point: Vector3, outward: Vector3, gap: number, text: string, color: string): void {
+    const label = this.beside(frame, point, outward, gap, text, color);
+    if (label) frame.labels.add(label);
+  }
+
+  private beside(frame: Frame, point: Vector3, outward: Vector3, gap: number, text: string, color: string) {
     const anchor = frame.toScreen(point);
-    if (!onScreen(anchor, frame, 40)) return;
+    if (!onScreen(anchor, frame, 40)) return null;
     const reach = 0.02 * Math.max(...this.box.max.map((value, axis) => value - this.box.min[axis]));
     const away = frame.toScreen(point.clone().addScaledVector(outward.clone().normalize(), reach));
     const dx = away.x - anchor.x, dy = away.y - anchor.y, length = Math.hypot(dx, dy) || 1;
     const ux = dx / length, uy = dy / length;
-    frame.labels.add({
-      text, color,
-      x: anchor.x + ux * gap, y: anchor.y + uy * gap,
-      alignX: 0.5 - ux * 0.5, alignY: 0.5 - uy * 0.5,
-    });
+    return { text, color, x: anchor.x + ux * gap, y: anchor.y + uy * gap, alignX: 0.5 - ux * 0.5, alignY: 0.5 - uy * 0.5 };
   }
 }
