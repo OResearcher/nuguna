@@ -97,7 +97,7 @@
   }
   const eqHtml = (sc) => sc.eq && !(sc.fig && sc.fig.kind === "lines") ? '<div class="st-strip"><div class="st-eq" data-st-text>' + S().tex(sc.eq, true) + "</div></div>" : "";
   function sceneHtml(sc, i) {
-    if (cur.reading) return readHtml(sc, i || 0);
+    if (cur.reading && sc.id !== "film" && !sc.fromConcept) return readHtml(sc, i || 0);
     /* lines 그림이 이미 식 목록이라 식 띠를 또 그리지 않는다 */
     /* 개념 영상 장면은 제목 → 영상 → 글: 낱말 칩은 영상 아래로 */
     const film = sc.id === "concept/film" || sc.id === "film", fig = '<div class="st-fig"></div>', words = chipsHtml(sc);
@@ -113,7 +113,8 @@
   const stepOf = (sc) => { const all = cur.lesson && cur.lesson.explanation && cur.lesson.explanation.steps; return (all && sc && all[sc.id]) || {}; };
   const proseHtml = (v) => Array.isArray(v) ? S().paras(v) : String(v == null ? "" : v).split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean).map((x) => "<p>" + S().rich(x) + "</p>").join("");
   function readHtml(sc, i) {
-    const step = stepOf(sc), prev = i > 0 ? stepOf(cur.scenes[i - 1]) : null, terms = termsOf(sc);
+    const step = stepOf(sc), terms = termsOf(sc);
+    const previous = cur.scenes[i - 1], prev = previous && stepOf(previous);
     const question = String(step.question || sc.title || "");
     const from = i > 0 && prev.conclusion ? '<p class="st-from" data-st-prev="' + esc(cur.scenes[i - 1].id) + '"><span class="st-from-label">' + esc(t("上一步")) + "</span><span>" + S().rich(prev.conclusion) + "</span></p>" : "";
     const take = step.conclusion ? '<div class="st-take"><span class="st-take-label">' + esc(t("总结")) + '</span><div class="st-take-body" data-st-text>' + S().rich(step.conclusion) + "</div></div>" : "";
@@ -121,13 +122,18 @@
     const helpReason = step.reason ? '<div class="st-help-reason">' + proseHtml(step.reason) + "</div>" : "";
     const helpTerms = terms.length ? '<ul class="st-help-terms">' + terms.map((x) => "<li><b>" + S().rich(x.name) + "</b> " + S().rich(x.note || "") + "</li>").join("") + "</ul>" : "";
     const help = '<div class="st-help-row"><button type="button" class="st-quiet st-help-btn" data-st-help aria-expanded="false" aria-controls="st-help-' + i + '">' + esc(t("理由卡住了")) + '</button>' +
-      '<div class="st-help" id="st-help-' + i + '" hidden>' + helpReason + helpTerms + "<p>" + esc(t("现在看的题目和步骤会一起发给 AI。不懂哪一步、为什么，直接问。")) + "</p></div></div>";
-    return bandHtml(sc) + eyebrowHtml(sc) + from + '<h2 class="st-title" data-st-text data-st-q>' + S().rich(question) + "</h2>" +
-      chipsHtml(sc) + '<div class="st-fig"></div>' + '<div class="st-body" data-st-text>' + S().paras(sc.body) + "</div>" + eqHtml(sc) + take + more + help;
+      '<div class="st-help" id="st-help-' + i + '" hidden>' + from + helpReason + helpTerms + "<p>" + esc(t("现在看的题目和步骤会一起发给 AI。不懂哪一步、为什么，直接问。")) + "</p></div></div>";
+    const ex = cur.lesson.explanation;
+    const experiment = ex.experiment && EXP_RULES.includes(ex.rule) && sc.id === cur.experimentId;
+    const slot = experiment ? '<div class="st-experiment" tabindex="-1"></div>' :
+      (ex.experiment?.kind === "rl" && ["same-test", "why-not-flip", "check"].includes(sc.id) ?
+        '<button type="button" class="st-quiet st-return-plot" data-st-plot>그래프로 돌아가기</button>' : "");
+    return bandHtml(sc) + eyebrowHtml(sc) + '<h2 class="st-title" data-st-text data-st-q>' + S().rich(question) + "</h2>" +
+      (i === 0 ? chipsHtml(sc) : "") + '<div class="st-fig"></div>' + '<div class="st-body" data-st-text>' + S().paras(sc.body) + "</div>" + eqHtml(sc) + slot + take + more + (step.reason || terms.length ? help : "");
   }
   function readAllHtml() {
-    const ex = cur.lesson.explanation || {}, slot = EXP_RULES.includes(ex.rule) ? '<div class="st-experiment"></div>' : "";
-    return slot + cur.scenes.map((sc, i) => '<article class="st-read-step' + (i === cur.idx ? " is-current" : "") + '" data-st-id="' + esc(sc.id) + '" data-st-i="' + i + '"' +
+    cur.experimentId = (cur.scenes.find(s => s.id === "measure") || cur.scenes.find(s => s.at !== "intro" && s.id !== "film") || cur.scenes[0]).id;
+    return cur.scenes.map((sc, i) => '<article data-st-anchor="' + esc(anchorOf(sc)) + '" class="st-read-step' + (i === cur.idx ? " is-current" : "") + '" data-st-id="' + esc(sc.id) + '" data-st-i="' + i + '"' +
       (i === cur.idx ? ' aria-current="true"' : "") + ">" + sceneHtml(sc, i) + "</article>").join("");
   }
   function stepEl(id) {
@@ -146,7 +152,9 @@
   }
   function scrollStep(id) {
     const el = stepEl(id);
-    if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "start", behavior: "auto" });
+    if (!el) return;
+    const box = $(".st-scene");
+    box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - 14;
   }
   let readBox = null;
   function bindReadScroll(box) {
@@ -178,7 +186,7 @@
   const figOpts = (sc) => ({ steps: cur.lesson.steps, goal: goalText(cur.lesson.goal), problem: cur.id, scene: sc.id, concept: sc.fromConcept && cur.concept ? cur.concept.id : "" });
   function paintReadFig() {
     const box = $(".st-scene"), steps = box && typeof box.querySelectorAll === "function" ? Array.from(box.querySelectorAll(".st-read-step")) : [];
-    cur.readEls = {};
+    cur.readEls = Object.create(null);
     if (!steps.length) {
       const sc = cur.scenes[cur.idx], holder = $(".st-fig");
       const el = sc && sc.fig && holder ? F().place(holder, sc.fig, figOpts(sc)) : null;
@@ -209,7 +217,7 @@
       const r = typeof el.getBoundingClientRect === "function" ? el.getBoundingClientRect() : null;
       if (r && r.top <= line + 1) pick = k;
     });
-    if (box.scrollHeight && box.clientHeight && box.scrollTop + box.clientHeight >= box.scrollHeight - 2) pick = steps.length - 1;
+    if (box.scrollTop > 0 && box.clientHeight && box.scrollTop + box.clientHeight >= box.scrollHeight - 2) pick = steps.length - 1;
     const id = steps[pick].getAttribute && steps[pick].getAttribute("data-st-id");
     const idx = cur.scenes.findIndex((s) => s.id === id);
     if (idx >= 0 && idx !== cur.idx) { cur.scrollFromUser = true; S().go({ scene: id }); cur.scrollFromUser = false; }
@@ -236,7 +244,8 @@
     const moved = cur.shown !== sc.id;
     if (!cur.shown) {
       const top = cur.keepTop == null ? null : cur.keepTop; cur.keepTop = null;
-      const open = openState(box);
+      const open = cur.readingMounted ? openState(box) : { more: [], help: [] };
+      cur.readingMounted = true;
       cur.shown = sc.id;
       box.innerHTML = readAllHtml();
       restoreOpen(box, open);
@@ -247,20 +256,19 @@
         if (slot) PR.studyExperiment?.mount?.(slot, cur.lesson);
       }
       const anchor = anchorOf(sc);
-      box.setAttribute("data-st-anchor", anchor);
+      box.removeAttribute("data-st-anchor");
       cur.figEl = cur.readEls ? cur.readEls[sc.id] || null : null;
       if (top != null && box) box.scrollTop = top;
       else if (i > 0) scrollStep(sc.id);
       else if (box) box.scrollTop = 0;
-      PR.emit("study-scene", { anchor });
+      PR.emit("study-scene", { anchor, all: true });
     } else if (moved) {
       cur.shown = sc.id;
       markReading(sc.id);
       const anchor = anchorOf(sc);
-      box.setAttribute("data-st-anchor", anchor);
       cur.figEl = cur.readEls ? cur.readEls[sc.id] || null : null;
       if (!fromScroll) scrollStep(sc.id);
-      PR.emit("study-scene", { anchor });
+      PR.emit("study-scene", { anchor, moved: true });
     }
     syncRoute(); syncSay();
     const sp = { problem: cur.id, keys: sc.spots || [], cover: false, terms: termsOf(sc), spots: cur.lesson.spots || [] };
@@ -381,6 +389,11 @@
   function onClick(e) {
     const b = e.target.closest("button"); if (!b || !b.closest("#stLesson") || S().now.mode !== "learn") return;
     const d = b.dataset;
+    if ("stPlot" in d) {
+      const plot = $(".st-experiment");
+      if (plot) { plot.focus({ preventScroll: true }); plot.scrollIntoView({ block: "center" }); }
+      return;
+    }
     if ("stHelp" in d) {
       const row = b.closest && b.closest(".st-help-row"), panel = row && row.querySelector ? row.querySelector(".st-help") : null;
       if (panel) { const open = b.getAttribute("aria-expanded") !== "true"; b.setAttribute("aria-expanded", String(open)); panel.hidden = !open; }

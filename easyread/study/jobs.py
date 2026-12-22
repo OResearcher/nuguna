@@ -220,8 +220,8 @@ class StudyJobs:
             return any(j["state"] in ACTIVE for rows in self.jobs.values() for j in rows)
 
     # ---------- 실행 ----------
-    def _finish(self, job: dict, state: str, error: str = "") -> None:
-        job["state"], job["error"], job["done_at"] = state, error, now_iso()
+    def _finish(self, job: dict, state: str, error: str = "", done_at: str = "") -> None:
+        job["state"], job["error"], job["done_at"] = state, error, done_at or now_iso()
         if "stage" in job:
             job["stage"] = ""
         self.cancels.pop(job["id"], None)
@@ -290,10 +290,12 @@ class StudyJobs:
             except Exception as e:  # noqa: BLE001
                 state, error = "error", str(e)[:500]
                 log.exception("문제집 작업 오류 %s %s", job["kind"], job["key"])
-            with self.lock:
-                self._finish(job, state, error)
+            # 완료가 관찰되면 사용량 기록도 읽을 수 있어야 한다. 디스크 대기 중에는 큐 잠금을 잡지 않는다.
+            done_at = now_iso()
             if meter is not None and ws is not None:
                 try:
-                    save_job(ws, job, meter, state, elapsed_s=time.perf_counter() - t0, doc=pid, by=by)
+                    save_job(ws, dict(job, done_at=done_at), meter, state, elapsed_s=time.perf_counter() - t0, doc=pid, by=by)
                 except Exception:  # noqa: BLE001  계측 저장 실패가 작업 결과를 덮지 않게
                     log.exception("사용량 저장 실패 %s %s", job["kind"], job["key"])
+            with self.lock:
+                self._finish(job, state, error, done_at)

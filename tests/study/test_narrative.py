@@ -114,7 +114,8 @@ class NarrativeTest(unittest.TestCase):
         self.assertTrue(all(s["as"] == "none" and s["picture"] == "" for s in text["scenes"]))
         self.assertEqual((text["mine"], text["same"]), ({"no": 2, "text": "0.004초"}, True))
         self.assertEqual(guide["ids"], ["open", "rate", "calc"])
-        self.assertEqual(set(exp), {"version", "rule", "steps", "figures", "issues", "warnings"})
+        self.assertEqual(set(exp), {"version", "rule", "steps", "figures", "issues", "warnings", "conditions", "basis"})
+        self.assertEqual(exp["basis"]["calc"]["needs"], ["rate"])
         self.assertEqual((exp["version"], exp["rule"], exp["issues"], exp["warnings"]), (1, "narrative", [], []))
         self.assertEqual(list(exp["steps"]), guide["ids"])
         for sid in guide["ids"]:
@@ -130,7 +131,7 @@ class NarrativeTest(unittest.TestCase):
     def test_review_issue_repairs_only_flagged_scene_and_rechecks(self):
         issue = {"kind": "missing", "n": 2, "what": "전압이 지워지는 근거가 빠짐", "fix": "두 전압의 합이 전원 전압임을 밝혀요"}
         repair = {"change": [
-            {"n": 2, "title": "고친 둘째 장면", "body": ["직렬에서 두 전압의 합은 전원 전압이에요.", "처음 빠르기는 $V/L$, 마지막 높이는 $V/R$이라 $V$가 지워져요."],
+            {"n": 2, "title": "고친 둘째 장면", "recall": {"answer": "같은 전압을 약분해요."}, "body": ["직렬에서 두 전압의 합은 전원 전압이에요.", "처음 빠르기는 $V/L$, 마지막 높이는 $V/R$이라 $V$가 지워져요."],
              "reason": "두 전압의 합이 전원 전압이라 $V$가 지워져요."},
             {"n": 1, "title": "바뀌면 안 되는 첫 장면", "body": ["엉뚱한 수정"]},
         ]}
@@ -142,6 +143,7 @@ class NarrativeTest(unittest.TestCase):
         self.assertIn("전압이 지워지는 근거가 빠짐", repair_prompt)
         self.assertIn("둘째 장면: 높이와 빠르기", repair_prompt)
         self.assertNotIn("첫 장면: 답을 먼저 봐요", repair_prompt)
+        self.assertEqual(guide["steps"][1]["answer"], "같은 전압을 약분해요.")
         self.assertEqual(text["scenes"][1]["title"], "고친 둘째 장면")
         self.assertEqual(text["scenes"][0]["title"], "첫 장면: 답을 먼저 봐요")
         self.assertIn("두 전압의 합", exp["steps"]["rate"]["reason"])
@@ -213,6 +215,8 @@ class NarrativeTest(unittest.TestCase):
             build(Fake(plan_raw=unit_plan), problem=unit_problem)
         self.assertTrue(narrative._text_same("5 mH", "5 mH"))
         self.assertFalse(narrative._text_same("5 mH", "5 H"))
+        self.assertFalse(narrative._text_same("1 MΩ", "1 mΩ"))
+        self.assertFalse(narrative._text_same("0.5", "5"))
         self.assertFalse(narrative._text_same("−0.5", "0.5"))
         self.assertTrue(narrative._text_same("1/2", "0.5"))
 

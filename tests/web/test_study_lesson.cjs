@@ -213,6 +213,32 @@ test("새 해설: 장면의 생각 이름, 어려운 까닭의 장면에만 영�
   assert.ok(route().includes("先弄懂这些") && !route().includes("答案和路线"));
 });
 
+test("이어 읽기는 각 문단의 필기 위치와 실험을 유지하고 이전 결론을 도움말에 둔다", async () => {
+  const { S, L, scene, els, PR } = boot();
+  const lesson = Object.assign(fixture("lesson.json"), {
+    schema: 2, id: "p012-01", concept: "",
+    scenes: [
+      { id: "open", at: "intro", title: "시작", body: ["전류가 늘어요."] },
+      { id: "measure", at: 1, title: "시간", body: ["처음 기울기를 이어요."] },
+    ],
+    explanation: { version: 1, rule: "rl.series.tau@1", experiment: { kind: "rl" }, steps: {
+      open: { question: "언제까지 늘까요?", conclusion: "전류가 천천히 늘어요." },
+      measure: { reason: "기울기가 작아져요.", more: "한 번 더 살펴봐요." },
+    } },
+  });
+  let mounts = 0;
+  PR.studyExperiment = { mount: () => mounts++ };
+  S.lesson = async () => ({ lesson });
+  S.go({ problem: lesson.id }); await tick();
+  assert.match(scene(), /study\/p\/p012-01\/open.*언제까지 늘까요.*study\/p\/p012-01\/measure.*처음 기울기를 이어요.*st-experiment/);
+  assert.match(scene(), /id="st-help-1" hidden>.*전류가 천천히 늘어요.*기울기가 작아져요/);
+  assert.match(scene(), /data-st-more.*한 번 더 살펴봐요/);
+  assert.equal(els.get("#stLesson .st-scene").getAttribute("data-st-anchor"), null);
+  L.advance();
+  assert.equal(S.now.scene, "measure");
+  assert.equal(mounts, 1);
+});
+
 test("글이 먼저 나오면 빈 화면이 바로 해설로 바뀐다", async () => {
   const opts = { empty: ["p012-01"] }, { S, PR, L } = boot(opts);
   S.go({ problem: "p012-01" }); await tick();

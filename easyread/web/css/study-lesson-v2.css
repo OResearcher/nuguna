@@ -1,13 +1,14 @@
 /* 배우기 이어 읽기(schema 2 explanation v1): 장면을 한 줄기 원고로 펼친다.
    study.css 의 .st-scene 스크롤 안에서만 움직이고, 새 조작부는 기존의 조용한 단추와 토큰만 쓴다. */
-.st-scene > .st-experiment { width: 100%; min-width: 0; margin: 0 0 8px; }
+.st-read-step > .st-experiment { width: 100%; min-width: 0; margin-block: 24px 8px; grid-column: 1 / -1; }
+.st-read-step > .st-fig:empty { display: none; }
 .st-scene:has(> .st-read-step) { scroll-padding-block: 18px; }
 .st-read-step { position: relative; display: flex; flex-direction: column; align-items: stretch; min-width: 0; padding: 24px 0 32px; scroll-margin-top: 18px; }
 .st-read-step + .st-read-step { border-top: 1px solid var(--st-hair); }
 .st-read-step > * { min-width: 0; max-width: var(--st-prose); }
 .st-read-step > .st-band { margin-bottom: 12px; }
 .st-read-step > .st-eyebrow { margin: 0 0 10px; }
-.st-read-step > .st-from { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0 0 12px; padding: 8px 12px; border-radius: 10px; background: var(--st-inset); color: var(--st-ink2); font-size: .84rem; line-height: 1.55; }
+.st-help > .st-from { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0 0 12px; padding: 8px 12px; border-radius: 10px; background: var(--st-inset); color: var(--st-ink2); font-size: .84rem; line-height: 1.55; }
 .st-from-label { flex: none; font-size: .74rem; font-weight: 650; color: var(--st-ink2); }
 .st-read-step > .st-title { margin: 0 0 12px; max-width: min(34em, var(--st-prose)); font-size: clamp(1.3rem, 1.08rem + .45cqw, 1.5rem); line-height: 1.42; letter-spacing: -.015em; text-wrap: balance; }
 .st-read-step > .st-terms { margin: 0 0 4px; }
@@ -41,11 +42,10 @@
 
 /* 넓은 종이: 핵심 그림은 글 옆에 두고, 좁아지면 설명 바로 위에 둔다. */
 @container st-main (min-width: 1120px) {
-  .st-read-step:has(> .st-fig:not(:empty)):has(> .st-body) { display: grid; grid-template-columns: minmax(0, 3fr) minmax(22rem, 2fr); grid-template-areas: "band band" "eyebrow eyebrow" "from from" "title title" "terms terms" "note note" "fig body" "fig strip" "fig take" "fig more" "fig help"; column-gap: clamp(28px, 3cqw, 48px); align-content: start; }
+  .st-read-step:has(> .st-fig:not(:empty)):has(> .st-body) { display: grid; grid-template-columns: minmax(0, 3fr) minmax(22rem, 2fr); grid-template-areas: "band band" "eyebrow eyebrow" "title title" "terms terms" "note note" "fig body" "fig strip" "fig take" "fig more" "fig help"; column-gap: clamp(28px, 3cqw, 48px); align-content: start; }
   .st-read-step:has(> .st-fig:not(:empty)):has(> .st-body) > * { max-width: none; }
   .st-read-step:has(> .st-fig:not(:empty)):has(> .st-body) > .st-band { grid-area: band; }
   .st-read-step:has(> .st-fig:not(:empty)):has(> .st-body) > .st-eyebrow { grid-area: eyebrow; }
-  .st-read-step:has(> .st-fig:not(:empty)):has(> .st-body) > .st-from { grid-area: from; }
   .st-read-step:has(> .st-fig:not(:empty)):has(> .st-body) > .st-title { grid-area: title; }
   .st-read-step:has(> .st-fig:not(:empty)):has(> .st-body) > .st-terms { grid-area: terms; }
   .st-read-step:has(> .st-fig:not(:empty)):has(> .st-body) > .st-term-note { grid-area: note; }
@@ -69,3 +69,4 @@
 @media (prefers-reduced-motion: reduce) { .st-more > summary::after { transition: none; } .st-read-step.st-just-edited { animation: none !important; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--st-goal) 45%, transparent); } }
 @media (prefers-contrast: more) { .st-take, .st-help, .st-from { box-shadow: inset 0 0 0 1px var(--st-hair); } }
 @media (forced-colors: active) { .st-take, .st-help, .st-from, .st-more > summary, .st-help-btn { border: 1px solid GrayText; } .st-read-step + .st-read-step { border-top-color: CanvasText; } }
+.st-return-plot { align-self: flex-start; margin-top: 12px; }

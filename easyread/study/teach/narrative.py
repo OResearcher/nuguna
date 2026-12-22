@@ -58,7 +58,7 @@ def _canon_answer(s: str) -> str:
     s = re.sub(r"\\[,;:! ]|\\quad|~|\$", "", s)
     s = s.replace("\\times", "*").replace("\\cdot", "*").replace("\\div", "/")
     s = s.replace("×", "*").replace("÷", "/").replace("−", "-")
-    return re.sub(r"\s+", "", s).strip(".,").lower()
+    return re.sub(r"\s+", "", s).strip(".,")
 
 
 def _pure_value(s: str) -> float | None:
@@ -71,7 +71,7 @@ def _text_same(a: str, b: str) -> bool:
     if ca == cb:
         return True
     va, vb = _pure_value(ca), _pure_value(cb)
-    return va is not None and vb is not None and abs(va - vb) <= max(abs(va), abs(vb), 1.0) * 1e-9
+    return va is not None and vb is not None and abs(va - vb) <= max(abs(va), abs(vb)) * 1e-9
 
 
 def _book_answer(problem: dict) -> dict | None:
@@ -102,7 +102,7 @@ def _parse_answer(raw, problem: dict) -> dict:
         if not no:
             raise ValueError("plan's independent answer does not match a choice")
         chosen = _str(choices[no - 1])
-        if text and chosen and _canon_answer(text) != _canon_answer(chosen):
+        if not chosen or (text and _canon_answer(text) != _canon_answer(chosen)):
             raise ValueError(f"plan answer text conflicts with choice {no}: {text!r} != {chosen!r}")
         text = text or chosen
     elif not text:
@@ -138,25 +138,13 @@ def _check_needs(steps: list[dict]) -> None:
                 missing.append(f"{s['id']} -> {need}")
             elif pos[need] >= i:
                 order.append(f"{s['id']} -> {need}")
-    seen, stack = {}, []
+    # 영상과 글은 같은 선행 관계 검사기를 사용한다.
+    from ..visuals.film.model import Node, Script
+    from ..visuals.film.tree import cycles
 
-    def visit(u: str) -> None:
-        seen[u] = 1
-        stack.append(u)
-        for v in graph.get(u, []):
-            if v not in pos:
-                continue
-            if seen.get(v) == 1:
-                k = stack.index(v)
-                raise ValueError("plan needs cycle: " + " -> ".join(stack[k:] + [v]))
-            if not seen.get(v):
-                visit(v)
-        stack.pop()
-        seen[u] = 2
-
-    for s in steps:
-        if not seen.get(s["id"]):
-            visit(s["id"])
+    loops = cycles(Script(question="", nodes=[Node(id=k, title="", needs=v) for k, v in graph.items()]))
+    if loops:
+        raise ValueError("plan needs cycle: " + ", ".join(loops[0]))
     if missing:
         raise ValueError("plan needs unknown step: " + ", ".join(missing))
     if order:
@@ -173,13 +161,13 @@ def plan_prompt(problem: dict, see: str, lang: str, flow: bool = False) -> str:
 {see}
 {rules.DATA_ONLY}
 
-# 문제 (책의 답은 가렸습니다. 조건과 보기만으로 스스로 풉니다)
+# 문제 (정답 표시는 무시합니다. 조건과 보기만으로 스스로 풉니다)
 {write._json(_hidden_problem(problem))}
 
 {FLOOR}
 
 # 계획 규칙
-- 답 감추기: 책의 정답 표시를 보지 않고 조건만으로 독립적으로 풉니다. `answer`에는 직접 구한 답을 적습니다. 보기가 있으면 `answer.no`에 보기 번호(1부터)를 적고, `answer.text`에는 그 번호의 보기 글을 글자 그대로 옮깁니다. 번호를 모르면 0으로 두고 `answer.text`에 보기 글을 그대로 적습니다. 보기가 없으면 `answer.no`는 0, `answer.text`에 짧은 답을 적습니다. 답이 하나로 정해지지 않으면 임의로 정하지 말고 확인한 조건만으로 정해지는 답을 적습니다.
+- 답 감추기: 책의 정답 표시를 보지 않고 조건만으로 독립적으로 풉니다. `answer`에는 직접 구한 답을 적습니다. 보기가 있으면 `answer.no`에 보기 번호(1부터)를 적고, `answer.text`에는 그 번호의 보기 글을 글자 그대로 옮깁니다. 번호를 모르면 0으로 두고 `answer.text`에 보기 글을 그대로 적습니다. 보기가 없으면 `answer.no`는 0, `answer.text`에 짧은 답을 적습니다. 필수 조건이 빠졌거나 답이 모호하면 answer를 null로 둡니다.
 - 조건: 문제 글과 그림에서 확인한 값·조건·단위를 `conditions`에 `{{"id":"R","text":"저항 50 Ω"}}` 꼴로 적습니다. 지문에 없는 값을 지어내지 않습니다. 설명용 가정이 필요하면 text에 가정이라고 밝힙니다.
 - 독립 풀이: 조건에서 답까지 가는 계산·대조를 `steps`의 `reason`과 `conclusion`에 드러냅니다. 숫자와 단위를 맞추고 답이 보기와 맞는지 확인합니다. 책의 답에 맞추려고 계산을 꾸미지 않습니다.
 - steps: 장면 순서대로 1~{rules.MAX_SCENES}개입니다. 각 단계는 다음을 가집니다.
@@ -199,19 +187,20 @@ def plan_prompt(problem: dict, see: str, lang: str, flow: bool = False) -> str:
 {{"conditions":[{{"id":"R","text":"저항 50 Ω"}}],"answer":{{"no":2,"text":"0.004초"}},"steps":[{{"id":"open","question":"…","reason":"…","conclusion":"…","evidence":["R"],"needs":[],"more":"","figure":""}}],"wrong":[{{"text":"① …","why":"…"}}],"checks":["…"]}}"""
 
 
-def _figure_lines(flow: bool, lang: str) -> str:
+def _figure_lines(steps: list[dict], flow: bool, lang: str) -> str:
+    requested = {s["figure"] for s in steps}
+    if not any(requested):
+        return "계획에 필요한 그림이 없으므로 모든 fig는 null입니다."
     lines = [
         "# 그림 (`fig`, 없으면 null)",
         "- 결론을 보여 주는 그림만 장면마다 하나 넣습니다. 장식용 그림은 넣지 않습니다. 모든 장면은 as=\"none\", picture=\"\"로 두고 그림 지시문을 쓰지 않습니다.",
-        "1. 그래프: " + rules.GRAPH,
-        "2. 표: " + rules.TABLE,
-        "3. 계산: " + rules.LINES,
     ]
-    if flow:
+    lines.extend(getattr(rules, kind.upper()) for kind in FIG_KINDS if kind in requested)
+    if flow and "flow" in requested:
         guide = visuals.guide({"visuals": {"manim": False}}, lang)
         if guide.strip():
             lines.append('4. 흐름도: ' + guide + ' fig.kind는 "archify"입니다.')
-    lines.append("허용하는 kind는 " + ", ".join(FIG_KINDS + (("archify",) if flow else ())) +
+    lines.append("허용하는 kind는 " + ", ".join(k for k in (*FIG_KINDS, "archify") if ("flow" if k == "archify" else k) in requested) +
                  " 뿐입니다. 허용하지 않는 형식(예: svg)은 쓰지 않습니다. 그림이 없어도 핵심 근거가 글만으로 읽혀야 합니다.")
     return "\n".join(lines)
 
@@ -244,7 +233,7 @@ def write_prompt(problem: dict, plan: dict, see: str, lang: str, flow: bool = Fa
 
 {rules.MARKUP}
 
-{_figure_lines(flow, lang)}
+{_figure_lines(plan["steps"], flow, lang)}
 
 # 길잡이 (같은 JSON에 함께)
 1. steps: 답까지 가는 걸음 1~4개. n은 그 걸음을 시작하는 장면 번호이고 걸음마다 커집니다. name은 짧은 이름, plan은 하는 일 한 문장, need는 필요한 것, full은 이 문제의 숫자로 쓴 LaTeX 식 한 줄($ 없이, 식이 없으면 ""). ask와 answer는 나중에 해설을 가리고 떠올려 볼 질문과 답이며 계획의 확인 질문·오답을 반영합니다. ask와 answer는 비어 있으면 안 되고, 외운 식이 아니라 왜 그런지를 묻습니다.
@@ -282,7 +271,7 @@ def review_prompt(problem: dict, plan: dict, text: dict, guide: dict, steps: dic
                   lang: str, again: bool = False) -> str:
     """누락·사실·충돌을 독립적으로 검토하는 프롬프트. again 이면 고친 뒤 재검토."""
     rows = _rows(text["scenes"], guide["ids"], steps, figures)
-    brief = [{k: s.get(k) for k in ("n", "name", "ask", "answer")} for s in guide["steps"]]
+    brief = guide["steps"]
     lead = ("수정한 원고를 처음부터 다시 독립적으로 검토합니다. 남은 누락·사실 오류·충돌만 찾습니다."
             if again else "이제 다 쓴 원고를 문제와 계획에서 독립적으로 검토합니다. 칭찬이나 다시 쓰기는 하지 않고, 틀리거나 빠진 곳만 찾습니다.")
     head = "# 출력: 재검토 (JSON만)" if again else "# 출력: 독립 검토 (JSON만)"
@@ -321,6 +310,8 @@ def repair_prompt(problem: dict, plan: dict, text: dict, guide: dict, steps: dic
     """검토에서 짚인 장면만 고치게 하는 프롬프트."""
     wanted = {f["n"] for f in found}
     rows = _rows(text["scenes"], guide["ids"], steps, figures, wanted)
+    nearby = {j for i in wanted for j in (i - 1, i, i + 1)}
+    context = [s for i, s in enumerate(plan["steps"], 1) if i in nearby]
     brief = [{"n": f["n"], "kind": f.get("kind", ""), "what": f["what"], "fix": f.get("fix", "")} for f in found]
     return f"""\
 짚인 장면만 바르게 고칩니다. 짚이지 않은 장면과 나머지 문장은 그대로 둡니다. 지적이 맞지 않으면 고치지 않습니다. 고친 장면은 앞뒤 장면과 결론이 어긋나지 않게 합니다. 글은 {lang}로 씁니다.
@@ -329,8 +320,8 @@ def repair_prompt(problem: dict, plan: dict, text: dict, guide: dict, steps: dic
 # 문제 (정답 포함)
 {write._problem(problem)}
 
-# 풀이 계획
-{write._json(plan)}
+# 앞뒤 풀이 근거
+{write._json(context)}
 
 # 고칠 수 있는 장면 (여기 있는 n만 보냅니다)
 {write._json(rows)}
@@ -338,13 +329,17 @@ def repair_prompt(problem: dict, plan: dict, text: dict, guide: dict, steps: dic
 # 짚인 곳
 {write._json(brief)}
 
+# 연결된 복습 질문
+{write._json([s for s in guide["steps"] if s["n"] in wanted])}
+해당 걸음의 설명과 복습이 어긋나면 같은 n의 change 항목에 recall 객체를 넣어 ask, answer, plan, need, full 중 달라진 값만 적습니다.
+
 {FLOOR}
 
 {rules.WRITING}
 
 {rules.MARKUP}
 
-{_figure_lines(flow, lang)}
+{_figure_lines(context, flow, lang)}
 
 # 출력: 고칠 장면 (JSON만)
 {{"change":[{{"n":3,"title":"…","body":["…"],"eq":"","question":"…","reason":"…","conclusion":"…","more":"","fig":null}}]}}"""
@@ -366,6 +361,8 @@ def _parse_plan(raw, problem: dict, flow: bool) -> dict:
                 conditions.append({"id": _str(c.get("id")) or f"c{len(conditions) + 1}", "text": text})
     if not conditions:
         raise ValueError("plan has no conditions")
+    if len({c["id"] for c in conditions}) != len(conditions):
+        raise ValueError("plan condition id repeated")
 
     answer = _parse_answer(raw.get("answer"), problem)
 
@@ -384,6 +381,8 @@ def _parse_plan(raw, problem: dict, flow: bool) -> dict:
         q, r, c = _str(s.get("question")), _str(s.get("reason")), _str(s.get("conclusion"))
         if not (q and r and c):
             raise ValueError(f"plan step {sid} needs question, reason, conclusion")
+        if not isinstance(s.get("needs"), list):
+            raise ValueError(f"plan step {sid} needs an explicit dependency list")
         ev_raw = s.get("evidence")
         ev_items = ev_raw if isinstance(ev_raw, list) else [ev_raw] if isinstance(ev_raw, str) else []
         evidence = [x for x in (_str(e) for e in ev_items) if x]
@@ -510,6 +509,7 @@ def _repair_stage(raw, text: dict, guide: dict, steps: dict, figures: dict, foun
     items = [dict(s) for s in text["scenes"]]
     new_steps = {k: dict(v) for k, v in steps.items()}
     new_figures, warnings = dict(figures), []
+    recall = {s["n"]: dict(s) for s in guide["steps"]}
     for c in changes:
         if not isinstance(c, dict):
             continue
@@ -517,6 +517,12 @@ def _repair_stage(raw, text: dict, guide: dict, steps: dict, figures: dict, foun
         if n not in wanted:
             continue
         s, sid = items[n - 1], ids[n - 1]
+        if n in recall and isinstance(c.get("recall"), dict):
+            for k in ("ask", "answer", "plan", "need", "full"):
+                if k in c["recall"] and isinstance(c["recall"][k], str):
+                    value = c["recall"][k].strip()
+                    if value or k in ("need", "full"):
+                        recall[n][k] = value
         if title := _str(c.get("title")):
             s["title"] = title
         body = c.get("body")
@@ -542,7 +548,7 @@ def _repair_stage(raw, text: dict, guide: dict, steps: dict, figures: dict, foun
                     new_figures[sid] = fig
                 elif why:
                     warnings.append(f"[그림] 장면 {sid}: {why}")
-    return {"items": items, "steps": new_steps, "figures": new_figures, "warnings": warnings}
+    return {"items": items, "recall": list(recall.values()), "steps": new_steps, "figures": new_figures, "warnings": warnings}
 
 
 def _with_code(issues: list[dict], text: dict, guide: dict) -> list[dict]:
@@ -593,15 +599,20 @@ def build(problem: dict, ask, see: str, lang: str, flow: bool, work) -> tuple[di
             ask(repair_prompt(problem, plan, text, guide, steps, figures, found, lang, flow), False),
             text, guide, steps, figures, found, flow))
         text = {**text, "scenes": fixed["items"]}
+        guide = {**guide, "steps": fixed["recall"]}
         steps, figures = fixed["steps"], fixed["figures"]
         warnings += fixed.get("warnings") or []
         again = work.step("recheck", lambda: _parse_review(
             ask(review_prompt(problem, plan, text, guide, steps, figures, lang, again=True), False), ids))
         left = _with_code(again, text, guide)
 
+    plan_ids = [step["id"] for step in plan["steps"]]
     explanation = {
         "version": 1,
         "rule": "narrative",
+        "conditions": plan["conditions"],
+        "basis": {sid: {"needs": [ids[plan_ids.index(p)] for p in step["needs"]],
+                        "evidence": step["evidence"]} for sid, step in zip(ids, plan["steps"])},
         "steps": {sid: {k: steps[sid][k] for k in ("question", "reason", "conclusion", "more")} for sid in ids},
         "figures": {sid: figures[sid] for sid in ids if sid in figures},
         "issues": [_issue_text(f) for f in left],

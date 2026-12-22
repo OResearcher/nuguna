@@ -21,7 +21,14 @@
   const inStudy = () => PR.mode === "study" && !!S();
   const learning = () => inStudy() && S().now.mode === "learn";
   const rendered = () => (learning() ? document.querySelector("#stLesson [data-st-anchor]") : null);
-  const scope = (only) => { const el = rendered(); return el && (!only || el.getAttribute("data-st-anchor") === only) ? el : null; };
+  function scope(only) {
+    const el = rendered();
+    if (!el) return null;
+    if (!only) return el.closest(".st-scene") || el;
+    if (el.getAttribute("data-st-anchor") === only) return el;
+    return Array.from(document.querySelectorAll("#stLesson .st-read-step[data-st-anchor]"))
+      .find(step => step.getAttribute("data-st-anchor") === only) || null;
+  }
   const textRoots = (el) => Array.from(el.querySelectorAll("[data-st-text]"));
   /* 장면 제목의 글 표시（**, $, [[a|…]]）는 이름에 넣지 않는다 */
   const plain = (s) => S().plain(s);
@@ -63,7 +70,8 @@
     if (!d || !problem) return null;
     const roots = textRoots(scene), part = PR.selectionPart(roots, range, anchor, anchor);
     if (!part) return null;
-    const now = PR.studyLesson && PR.studyLesson.state(), sc = now && now.scenes[now.idx];
+    const now = PR.studyLesson && PR.studyLesson.state();
+    const sc = now && (now.scenes.find(s => s.id === (d.kind === "c" ? "concept/" : "") + d.scene) || now.scenes[now.idx]);
     return Object.assign(part, {
       quoteContent: contentOf(roots, range),
       markdown: PR.selectionMarkdown(range),
@@ -130,7 +138,17 @@
     const note = given && given.id ? given : id && PR.myNotes && PR.myNotes().find((n) => n.id === id);
     const problem = problemOf(d, note && note.place);
     if (!problem) return false;
-    if (scope(anchor) && S().now.problem === problem.id) { reveal(id); return true; }
+    const step = scope(anchor);
+    if (step && S().now.problem === problem.id) {
+      if (step.matches?.(".st-read-step")) {
+        step.querySelectorAll("details").forEach(panel => {
+          if (id && Array.from(panel.querySelectorAll("mark.hl")).some(m => m.dataset.note === id)) panel.open = true;
+        });
+        if (!id) step.scrollIntoView({ block: "start" });
+      }
+      reveal(id);
+      return true;
+    }
     pending = { anchor, id };
     S().go({ mode: "learn", problem: problem.id, scene: d.kind === "c" ? "concept/" + d.scene : d.scene });
     return true;
@@ -158,7 +176,7 @@
   });
 
   PR.on("study-scene", (e) => {
-    if (PR.applyMarks) PR.applyMarks(e.anchor);
+    if (PR.applyMarks && !e.moved) PR.applyMarks(e.all ? undefined : e.anchor);
     const want = pending; pending = null;
     if (want && want.anchor === e.anchor) reveal(want.id);
   });

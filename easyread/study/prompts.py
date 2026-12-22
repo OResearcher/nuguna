@@ -69,7 +69,7 @@ def fig_text(fig) -> str:
     """장면 그림의 원본（svg 글, graph·table·lines 자료, 동영상·다이어그램의 계획）. 화면에 그린 결과를 AI 가 읽을 수 있게."""
     if not isinstance(fig, dict):
         return "없음"
-    keep = {k: v for k, v in fig.items() if k not in ("render", "spots") and not k.startswith("_")}
+    keep = {k: v for k, v in fig.items() if k not in ("render", "spots", "rise") and not k.startswith("_")}
     text = _json(keep)
     return text if len(text) <= FIG_CHARS else text[:FIG_CHARS] + "…（길어서 줄임）"
 
@@ -106,7 +106,7 @@ def chat_context(problem: dict, scene: dict, concept: dict, lang: str, at: str =
 네 문단 이하로 짧게 답합니다. 첫 문장에서 바로 이유를 말합니다. 식을 늘리지 말고 그림이 떠오르는 예를 하나 듭니다."""
 
 
-def chat_edits(pid: str, scene_id: str, scenes: list[tuple[str, str]], visual_guide: str, tools: bool = False, colors: dict | None = None) -> str:
+def chat_edits(pid: str, scene_id: str, scenes: list[tuple[str, str]], visual_guide: str, tools: bool = False, colors: dict | None = None, compact=False) -> str:
     """chat_context 뒤에 붙이는 '설명 고치기 제안' 규칙. 화면은 ```nuguna-edit 블록을 제안 카드로 그린다（study/edits.js）."""
     listed = "\n".join(f"- {sid}: {title}" for sid, title in scenes)
     shape = _json({"problem": pid, "ops": [
@@ -121,6 +121,10 @@ def chat_edits(pid: str, scene_id: str, scenes: list[tuple[str, str]], visual_gu
 - 그림을 넣거나 고쳤으면 `view` 를 다시 불러 다시 그려진 사진을 봅니다. 도형이 안 보이거나 글자가 겹치거나 뜻이 전해지지 않으면 고칩니다. 사진을 보지 않고 "그렸다"고 말하지 않습니다.
 - 배우는 사람이 되돌려 달라고 하면 `undo_edit` 을 부릅니다.
 - 도구로 고친 답에는 ```nuguna-edit 블록을 함께 쓰지 않습니다.""" if tools else ""
+    if compact:
+        return (f"\n현재 단계 {scene_id}. 질문이면 설명만 합니다. 수정 요청에만 해당 단계의 글을 고칩니다. "
+                "앞 단계 결론에서 이어 왜 그런지 설명하고 수식은 $TeX$로 씁니다. 그림과 코드는 생성하지 않습니다.\n"
+                f"{listed}\n{how}" + ("" if tools else f"\n수정 형식은 답 끝에 한 블록입니다.\n```nuguna-edit\n{shape}\n```"))
     extra = ("\n\n## 동영상·다이어그램（배우는 사람이 직접 달라고 할 때만）\n"
              "배우는 사람이 동영상, 영상, 애니메이션, 다이어그램을 직접 말했을 때만 아래 종류를 씁니다. "
              "\"시각적으로\", \"그림으로\", \"쉽게\"는 동영상 요청이 아닙니다. 그때는 위의 그래프, 직접 그리기, 표, 계산으로 답합니다.\n"

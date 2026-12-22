@@ -92,9 +92,11 @@ def _look(ws, ecfg: dict, path: Path, page: int) -> tuple[str, list[Path]]:
     return look, [path] if mode == "attached" else []
 
 
-def _ask(ws, ecfg: dict, prompt: str, images: list[Path], cancel, meter):
+def _ask(ws, ecfg: dict, prompt: str, images: list[Path], cancel, meter, stage="model"):
     """모델을 부르고 JSON으로 읽는다. JSON이 깨졌으면 같은 프롬프트로 한 번만 다시 부르고, 또 깨지면 그 오류를 올린다."""
     for attempt in (1, 2):
+        if hasattr(meter, "attempt"):
+            meter.attempt(stage)
         out = engines.run(ecfg, prompt, ws.root, images, cancel, meter)
         try:
             return engines.parse_json(out)
@@ -113,19 +115,27 @@ def scan_page(ws, n: int, ecfg: dict, by: dict, cancel, meter=None) -> None:
 
 def _asker(ws, ecfg: dict, images: list[Path], cancel, meter):
     """teach 엔진에 넘기는 부르기: (프롬프트, 책의 문제 그림을 붙이나) → 읽은 JSON."""
-    return lambda prompt, with_page: _ask(ws, ecfg, prompt, images if with_page else [], cancel, meter)
+    return lambda prompt, with_page, stage="model": _ask(ws, ecfg, prompt, images if with_page else [], cancel, meter, stage)
+
+
+def _structured(ws) -> bool:
+    return files.load_state(ws).get("settings", {}).get("structured", True)
 
 
 def make_lesson(ws, pid: str, ecfg: dict, by: dict, cancel, meter=None, tell=None) -> None:
-    """문제 하나의 해설. 글이 먼저 저장되고 그림이 하나씩 채워진다（teach/run.py）. tell(단계, 끝난 수, 전체 수)로 어디까지 왔는지 알린다."""
+    """문제 하나의 해설. 기본은 검증된 원고와 그림을 함께 저장하고 설정에 따라 기존 생성기를 쓴다."""
     problem = files.problem(ws, pid)
     if not problem:
         raise ValueError(f"no such problem: {pid}")
     ecfg = vision(ecfg)
     path, crop = pictures.problem_image(ws, problem)
     look, images = _look(ws, ecfg, path, problem["page"])
-    lesson = run.make(ws, pid, problem, _asker(ws, ecfg, images, cancel, meter), look, crop, _lang(ws), by, cancel, tell, at=_now(),
-                      sketch=_asker(ws, drawing(ecfg), [], cancel, meter))
+    args = (ws, pid, problem, _asker(ws, ecfg, images, cancel, meter), look, crop, _lang(ws), by, cancel, tell)
+    if _structured(ws):
+        from .teach import lesson as structured
+        lesson = structured.make(*args, at=_now(), image=path)
+    else:
+        lesson = run.make(*args, at=_now(), sketch=_asker(ws, drawing(ecfg), [], cancel, meter))
     goal = lesson["goal"]
     if (problem.get("answer") or {}).get("from", "") == "" and (goal["no"] or goal["text"]):
         files.set_ai_answer(ws, pid, {"no": goal["no"], "text": goal["text"], "box": None, "from": "ai"})
@@ -148,7 +158,7 @@ def check_figures(ws, pid: str, ecfg: dict, cancel, meter=None, tell=None) -> No
             rows, see = [(n, f"`{p.relative_to(ws.root).as_posix()}`") for n, p in paths], "먼저 파일 읽기 도구로 현재 폴더의 아래 그림을 모두 보세요. 다른 파일은 읽지 않습니다. [번호]가 장면 번호입니다."
         else:
             rows, see = [(n, f"첨부한 {k}번째 그림") for k, (n, _) in enumerate(paths, 1)], "첨부한 그림을 모두 보세요. [번호]가 장면 번호입니다."
-        return _ask(ws, ecfg, prompt(rows, see), [p for _, p in paths] if mode == "attached" else [], cancel, meter)
+        return _ask(ws, ecfg, prompt(rows, see), [p for _, p in paths] if mode == "attached" else [], cancel, meter, "look")
 
     run.check_figures(ws, pid, None if mode == "text" else ask_pictures, _asker(ws, ecfg, [], cancel, meter), _lang(ws), tell)
 
@@ -188,5 +198,11 @@ def chat_context(ws, study, tools: bool = False, shot: str = "") -> tuple[dict |
     if lesson:  # 설명이 있어야 고칠 수 있다. 그림 안내는 설정이 꺼져 있어도 넣는다（꺼짐은 자동 생성만 막는다）
         scenes = [(s["id"], s.get("title", "")) for s in lesson.get("scenes", []) if s.get("use") != "concept"]
         scenes += [("concept/" + s["id"], s.get("title", "")) for s in concept.get("scenes", [])]
-        text += prompts.chat_edits(pid, scene_id, scenes, visuals.guide(None, lang), tools, lesson.get("colors"))
+        details = lesson.get("explanation")
+        if details:
+            step = details.get("steps", {}).get(scene_id)
+            if step:
+                text += "\n이 단계의 근거: " + json.dumps(step, ensure_ascii=False)
+        text += prompts.chat_edits(pid, scene_id, scenes, "" if details else visuals.guide(None, lang),
+                                   tools, lesson.get("colors"), compact=bool(details))
     return {"problem": pid, "scene": scene_id, **{k: v for k, v in where.items() if v}}, text

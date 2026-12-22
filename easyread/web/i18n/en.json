@@ -1,4 +1,7 @@
 {
+  "连贯讲解": "Connected explanations",
+  "先核对解题依据，再串起步骤。仅用于新生成的讲解。": "Check the reasoning before linking the steps. Applies to newly generated explanations.",
+  "对有可用模板的讲解自动制作视频。": "Automatically render videos for supported explanations.",
   "先弄懂这些": "Start here",
   "画图 {n}/{total}": "Drawing {n}/{total}",
   "正在画图…": "Drawing the figure…",

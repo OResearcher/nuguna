@@ -9,6 +9,7 @@
     "dev": "electron .",
     "start": "electron .",
     "build:editor": "node scripts/build_note_editor.cjs",
+    "build:coil": "node scripts/build-study-coil.mjs",
     "build:backend": "python scripts/build_backend.py",
     "dist": "npm run build:editor && npm run build:backend && electron-builder --publish never"
   },
@@ -34,7 +35,8 @@
     "markmap-view": "^0.18.12",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "sass": "^1.106.1"
+    "sass": "^1.106.1",
+    "three": "0.188.0"
   },
   "build": {
     "publish": [

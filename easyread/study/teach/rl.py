@@ -83,7 +83,7 @@ def _parse_num(token: str) -> Decimal | None:
         return None
     try:
         exp = int(m.group("exp") or 0)
-        if abs(exp) > 60:
+        if abs(exp) > 60 or len(m.group("mant")) > 32:
             return None
         with localcontext() as c:
             c.prec = 50
@@ -152,24 +152,27 @@ def _parse_choice_parts(raw):
             return None
         unit = _unit_info(m.group("unit")) if m.group("unit") else None
         return None if m.group("unit") and unit is None else {"num": num, "unit": unit, "raw": text, "step": _num_step(m.group("num"))}
+    # 산술식 검사기가 단위까지 지워 버리기 전에 해석하지 못한 단위를 거절한다.
+    if re.search(r"[a-zA-Z가-힣Ωμ]", re.sub(r"\\(?:frac|sqrt|times|div|cdot)", "", text)):
+        return None
     v = check._value(text.strip("$"))
     if isinstance(v, float) and math.isfinite(v):
         return {"num": Decimal(str(v)), "unit": None, "raw": text, "step": None}
     return None
 
 
-def _matches(part: dict, target: str, target_si: Decimal, target_scale: Decimal) -> tuple[bool, Decimal]:
+def _matches(part: dict, target: str, target_si: Decimal, target_scale: Decimal) -> bool:
     """보기·답안 글의 수가 계산값과 맞는지. 적힌 마지막 자리의 반올림 폭까지 본다."""
     if part["unit"] is None:
         si, dim, scale = part["num"] * target_scale, target, target_scale
     else:
         si, dim, scale = part["num"] * part["unit"]["scale"], part["unit"]["dim"], part["unit"]["scale"]
     if dim != target:
-        return False, si
+        return False
     step = part.get("step")
     tol = abs(target_si) * Decimal("1e-12") + (step * scale / 2 if step is not None else abs(target_si) * Decimal("1e-6"))
     tol = min(tol, abs(target_si) * Decimal("0.01"))
-    return abs(si - target_si) <= tol, si
+    return abs(si - target_si) <= tol
 
 
 def _q(a: Decimal, b: Decimal) -> Decimal:
@@ -319,7 +322,7 @@ def _prepare(problem: dict):
     text = problem.get("text")
     if not isinstance(text, str) or not text.strip():
         return None
-    if problem.get("figure") is True:  # 그림이 조건을 정하면 글만으로 추측하지 않는다
+    if problem.get("figure"):  # 그림이 조건을 정하면 글만으로 추측하지 않는다
         return None
     plain = _plain(text)
     if not _explicit_series_rl(plain):
@@ -352,7 +355,7 @@ def _prepare(problem: dict):
             return None
         given[dim] = {"si": raw * unit["scale"], "raw": raw, "unit": unit}
         prev_end = m.end()
-    if len(given) != 2:
+    if len(given) != 2 or re.search(r"\d", _VAL_UNIT.sub("", plain)):
         return None
     remaining = [(i, k) for i, k in enumerate(kws) if i not in used]
     rem_dims = {k[2] for _, k in remaining}
@@ -391,7 +394,7 @@ def _prepare(problem: dict):
     if not all(v.is_finite() and v > 0 for v in values.values()):
         return None
     target_si = values[target]
-    matches_idx = [i for i, p in enumerate(parts, 1) if _matches(p, target, target_si, target_unit["scale"])[0]]
+    matches_idx = [i for i, p in enumerate(parts, 1) if _matches(p, target, target_si, target_unit["scale"])]
     if len(matches_idx) != 1:
         return None
     choice_no = matches_idx[0]
@@ -402,7 +405,7 @@ def _prepare(problem: dict):
     claimed_text = ans.get("text") if ans else ""
     if isinstance(claimed_text, str) and claimed_text.strip():
         ap = _parse_choice_parts(claimed_text)
-        if ap is None or not _matches(ap, target, target_si, target_unit["scale"])[0]:
+        if ap is None or not _matches(ap, target, target_si, target_unit["scale"]):
             return None
     elif claimed_text not in (None, ""):
         return None
@@ -457,7 +460,10 @@ def _tau_lesson(ctx: dict):
     vT = ctx["answer_si"]  # 화면에 쓰는 시정수는 보기와 같은 반올림 값
     R_amt, L_amt = _g_amt(ctx, "R"), _g_amt(ctx, "L")
     R_si, L_si = _si_amt("R", vR), _si_amt("L", vL)
-    tau_si = _amount_text("tau", _fmt_c(vT), _ONE)
+    scale = ctx["given"]["L"]["unit"]["scale"]
+    conversion = f"이 코일의 인덕턴스는 {L_si}예요."
+    if scale != _ONE:
+        conversion = f"1 H는 {_fmt(_ONE / scale)} {ctx['given']['L']['unit']['label']}이므로 {_obj(L_amt)} 헨리로 바꾸면 {L_si}예요."
     R_n, L_n, tau_n = _fmt(vR), _fmt(vL), _fmt_c(vT)
     tau_ms = _amount_text("tau", _fmt_c(_q(vT, _MILLI)), _MILLI)
     tau_ms_n = _fmt_c(_q(vT, _MILLI))
@@ -481,9 +487,9 @@ def _tau_lesson(ctx: dict):
         ]),
         _scene("전류가 다 늘어나는 순간은 콕 집기 어려워요", [
             "전선 한 곳을 1초 동안 얼마나 많은 전기가 지나가는지 나타내는 양이 전류예요. 단위는 암페어(A)예요.",
-            "이 회로에 전지를 연결하면 처음엔 전류가 빠르게 늘고, 나중엔 거의 늘지 않아요. 그래서 다 늘어난 순간을 콕 집기 어려워요.",
+            "처음에 전류가 흐르지 않는 이 회로에 전지를 연결하면 처음엔 전류가 빠르게 늘고, 나중엔 거의 늘지 않아요. 그래서 다 늘어난 순간을 콕 집기 어려워요.",
             "그래프에서 가로는 시간, 세로는 전류예요. 맨 처음 올라가던 빠르기가 그대로 이어진다고 상상해 보세요. 점선을 그대로 따라가서 마지막 전류 높이에 닿을 때까지의 시간을 시정수라고 해요.",
-            "이제 두 가지만 구하면 돼요. 얼마나 높이 올라가는지, 처음에 얼마나 빨리 올라가는지예요.",
+            "아래 그래프의 5 V는 변화를 살펴보려고 정한 예시예요. 시간을 구하려면 두 가지를 알아야 해요. 얼마나 높이 올라가는지, 처음에 얼마나 빨리 올라가는지예요.",
         ], "\\tau=\\frac{\\text{마지막 전류}}{\\text{처음에 전류가 늘어나는 빠르기}}"),
         _scene("높이와 처음 빠르기는 전지와 두 부품이 정해요", [
             "전지가 전기를 밀어 주는 정도를 전압이라고 해요. 단위는 볼트(V)예요. 원문에는 전압 값이 없으니, 계산을 보여 줄 때만 예시로 5 V짜리 전지를 써 볼게요.",
@@ -491,14 +497,14 @@ def _tau_lesson(ctx: dict):
             "두 부품은 서로 다른 것에 반응해요. 저항은 지금 흐르는 전류가 클수록 더 큰 전압이 필요해요. 코일은 전류를 더 빨리 바꿀수록 더 큰 전압이 필요해요. 그래서 전류가 크더라도 그대로 유지하기만 할 때는 이상적인 코일에 전압이 필요 없어요.",
         ], "V_R+V_L=V"),
         _scene("한참 뒤 전류는 전압을 저항으로 나눈 값에 가까워져요", [
-            "한참 뒤에는 전류가 더는 변하지 않는다고 볼 수 있어요. 코일 쪽 전압이 0에 가까워지고 저항 쪽이 전지를 모두 차지해요.",
+            "한참 뒤에는 전류가 더는 변하지 않는다고 볼 수 있어요. 코일에 걸리는 전압이 0에 가까워져서 전지 전압의 거의 전부가 저항에 걸려요.",
             f"{R_amt}이라는 말은 전류 1 A당 {R_n} V가 필요하다는 뜻이에요. 그래서 예시 5 V에서 마지막 전류는 $\\frac{{5}}{{{R_n}}}={end1_A_n}$ A예요. 1 A는 1,000 mA이므로 {end1_mA_n} mA예요.",
             f"여기서 5 V는 원문에 없는 예시 값이고, 원문에서 읽은 값은 저항 {R_amt}과 코일 {L_amt}예요.",
         ], "I_{\\text{끝}}=\\frac{V}{R}"),
         _scene("막 켠 순간 전류가 늘어나는 빠르기는 전압을 코일 값으로 나눈 값이에요", [
             "막 켠 순간에는 전류가 0이라 저항에 걸리는 전압도 0이에요. 이번에는 코일에 예시 전지의 5 V가 모두 걸려요.",
             "코일에 적힌 값은 전류의 변화를 얼마나 어렵게 하는지 나타내요. 이 값을 인덕턴스라고 부르고 헨리(H)로 나타내요. 1 H짜리 코일에 1 V가 걸리면 전류는 1초에 1 A씩 변해요.",
-            f"이 코일은 {L_amt}예요. 작은 m은 천분의 일이니 {L_si}예요. 인덕턴스가 {L_si}이므로, 같은 5 V 예시 전압에서 전류는 1초에 {rate1_n} A씩 늘어나요. 처음 빠르기는 {rate1_n} A/s예요.",
+            f"{conversion} 코일에 걸린 5 V를 인덕턴스 {_instr(L_si)} 나누면 처음 기울기는 {rate1_n} A/s예요. 전류가 늘면서 이 기울기는 점점 작아져요.",
         ], f"\\frac{{V}}{{L}}=\\frac{{5}}{{{L_n}}}={rate1_n}"),
         _scene("그래프 눈금을 밀리암페어와 밀리초로 바꿔요", [
             f"그래프의 작은 눈금으로 옮겨 볼게요. 1 A는 1,000 mA라 마지막 전류는 {end1_mA_n} mA예요. 처음 빠르기는 1초에 {rate1_mA_s_n} mA예요.",
@@ -510,20 +516,20 @@ def _tau_lesson(ctx: dict):
             "그래서 시정수는 점선이 마지막 높이에 닿는 시간이지, 실제 전류가 그 시간에 마지막 높이까지 올라간다는 뜻은 아니에요.",
         ], f"\\frac{{{end1_mA_n}}}{{{rate1_n}}}={tau_ms_n}"),
         _scene("전지를 10 V로 바꿔도 시정수는 그대로예요", [
-            f"문제에 전압이 없는데 어떻게 풀죠? 예시로 전지를 10 V로 바꿔 보세요. 마지막 높이는 {end2_mA_n} mA, 처음 빠르기는 1밀리초에 {rate2_n} mA예요. 두 배 높이까지 두 배 빠르게 가니 여전히 {tau_ms}예요.",
+            f"그래프에서 전지를 10 V로 바꿔 보세요. 마지막 높이는 {end2_mA_n} mA, 처음 빠르기는 1밀리초에 {rate2_n} mA예요. 두 배 높이까지 두 배 빠르게 가니 여전히 {tau_ms}예요.",
             "전압이 바뀌면 마지막 높이와 처음 빠르기가 같은 비율로 함께 바뀌어요. 그래서 높이를 빠르기로 나눈 시간에서는 전압이 사라져요.",
         ]),
         _scene("마지막 높이를 처음 빠르기로 나누면 $L/R$이에요", [
             "이걸 기호로 적어 볼게요. 전압을 $V$, 저항을 $R$, 코일 값을 $L$이라고 해요. 숫자 뒤에 붙은 V는 볼트라는 단위이고, 식에서 홀로 쓰는 $V$는 전압을 나타내는 기호예요.",
-            "마지막 높이는 $V/R$, 처음 빠르기는 $V/L$이에요. 아까 마지막 높이를 처음 빠르기로 나눠 기준 시간을 구했듯이, 높이를 빠르기로 나눠요.",
+            "마지막 높이는 $V/R$, 처음 빠르기는 $V/L$이에요. 두 양을 나누면 전류의 단위가 소거되고 시간만 남아요.",
             "시정수를 나타내는 글자가 $\\tau$예요. 복잡해 보이는 분수에서 위아래에 똑같이 $L$을 곱하면 아래쪽에는 $V$만 남아요. 이제 위아래를 같은 $V$로 나누면 코일 값과 저항만 남아요.",
         ], "\\tau=\\frac{V/R}{V/L}=\\frac{VL/R}{V}=\\frac{L}{R}"),
         _scene("원문의 값만 넣으면 시정수가 나와요", [
-            f"문제의 값만 넣으면 $\\frac{{{L_n}}}{{{R_n}}}={tau_n}$초예요. 여기서 {_topic(L_si)} 원문의 {L_amt}를 헨리로 고친 값이고, 저항 {_topic(R_amt)} 그대로 넣어요.",
+            f"문제의 값만 넣으면 $\\frac{{{L_n}}}{{{R_n}}}={tau_n}$초예요. 인덕턴스는 헨리 단위로 {L_si}, 저항은 옴 단위로 {_cop(R_si)}.",
             f"보기와 견줘 보면 계산한 {_and(tau_amt)} 같은 값은 {cno} {ct} 하나예요. 정리하면 원문의 저항 {R_amt}과 코일 {L_amt}로 계산한 시정수는 {tau_amt}이고, 정답은 {cno} {ct}예요.",
         ], f"\\tau=\\frac{{{L_n}}}{{{R_n}}}={tau_n}"),
         _scene("코일 값을 저항으로 나누는 이유는 변화 방향으로 확인해요", [
-            "거꾸로 저항을 코일 값으로 나누면 왜 안 될까요? 코일 값이 커지면 처음에 더 천천히 올라가요. 같은 높이까지 더 오래 걸려야 해요. $R/L$로 계산하면 오히려 시간이 짧아져요.",
+            "코일 값이 커지면 처음에 더 천천히 올라가요. 같은 높이까지 더 오래 걸려야 해요. $R/L$로 계산하면 오히려 시간이 짧아져요.",
             f"예시로 저항만 두 배인 {R2_amt}으로 바꿔 볼게요. 5 V 예시 전지에서 처음 빠르기는 {rate1_n} mA/ms 그대로인데 마지막 높이는 {end3_mA_n} mA로 절반이 돼요. 그래서 점선이 마지막 높이에 닿는 시간은 {_amount_text('tau', _fmt_c(_q(vT, Decimal(2))), _ONE)}로 절반이에요.",
             f"출발할 때 올라가는 빠르기는 그대로인데 도착할 높이가 절반이 됐어요. 원문의 저항은 {R_amt} 그대로이고, 저항이 커지면 시간이 짧아지므로 저항을 분모에 두는 $\\tau=L/R$이 맞아요.",
         ], f"\\tau=\\frac{{{L_n}}}{{{R2_n}}}={tau3_n}"),
@@ -542,7 +548,7 @@ def _tau_lesson(ctx: dict):
          "ask": "문제에 전압이 없는데 어떻게 시정수를 구하나요?", "answer": "높이와 빠르기에 들어간 같은 전압이 나눗셈에서 약분돼 없어져요."},
         {"n": 10, "name": "값 대입과 보기 확인", "plan": "원문의 값을 SI 단위로 바꿔 넣고 보기에서 같은 값을 찾아요.",
          "need": f"L={L_si}, R={R_si}", "full": f"\\tau=\\frac{{{L_n}}}{{{R_n}}}={tau_n}",
-         "ask": "원문의 값으로 계산한 시정수는 몇 초이고 어느 보기인가요?", "answer": f"{tau_amt}이고 보기 {cno}예요."},
+         "ask": "원문의 값으로 계산한 시정수는 얼마이고 어느 보기와 일치하나요?", "answer": f"{tau_amt}이고 보기 {cno}예요."},
     ]
     terms = [
         {"key": "", "sym": "\\tau", "name": "시정수", "note": "처음 빠르기를 그대로 이은 점선이 마지막 높이에 닿는 시간이에요.", "n": 1},
@@ -552,8 +558,8 @@ def _tau_lesson(ctx: dict):
         {"key": "", "sym": "L", "name": "인덕턴스", "note": "코일이 전류의 변화를 얼마나 어렵게 하는지 나타내는 값이에요.", "n": 5},
     ]
     explanation = {
-        "answer": _step(f"저항 {R_amt}과 코일 {L_amt}를 직렬로 연결한 회로의 시정수는 몇 초일까요?",
-                        f"직렬 RL 회로의 시정수는 코일 값과 저항만으로 정해져요. 원문의 {L_amt}를 {L_si}로 바꿔 저항 {_instr(R_amt)} 나누면 {tau_amt}예요.",
+        "answer": _step(f"저항 {R_amt}과 코일 {L_amt}를 직렬로 연결한 회로의 시정수는 얼마일까요?",
+                        f"직렬 RL 회로의 시정수는 코일 값과 저항만으로 정해져요. 원문의 {L_amt}를 {L_si}로 바꿔 저항 {_instr(R_si)} 나누면 {tau_amt}예요.",
                         f"계산한 시정수 {_topic(tau_amt)} 보기 {cno}와 일치해요.",
                         "시정수는 전류가 변하는 빠르기를 비교하는 기준 시간이에요. 실제 전류는 이 시간에 최종값의 약 63.2%에 도달해요."),
         "measure": _step("계속 느려지는데 시간을 어떻게 재나요?",
@@ -564,7 +570,7 @@ def _tau_lesson(ctx: dict):
                             "직렬 회로에서는 두 부품에 같은 전류가 흐르고, 저항은 전류의 크기에, 코일은 전류 변화의 빠르기에 반응해요. 두 부품의 전압 합은 전원 전압과 같아요.",
                             "정상 상태와 시작 순간의 전압 분배를 알면 마지막 전류와 처음 증가 빠르기를 구할 수 있어요.",
                             "5 V는 원문에 있는 값이 아니라 계산을 보여 주려고 고른 예시 전압이에요. 전압을 바꿔도 시정수가 같은 이유는 뒤에서 확인해요."),
-        "end-current": _step("한참 뒤 코일에 전압이 걸리지 않는데 전류는 왜 멈추나요?",
+        "end-current": _step("한참 뒤에도 전류가 흐른다면 그 크기는 무엇이 정할까요?",
                               "전류가 더는 변하지 않으면 이상적인 코일에는 전압이 필요 없어요. 그래서 저항에 전원 전압이 모두 걸리고 전류는 V/R이 돼요.",
                               f"마지막 전류 높이는 V/R이고, 원문의 {R_amt}과 예시 5 V로 계산하면 {end1_A_n} A, 즉 {end1_mA_n} mA예요.",
                               f"5 V는 예시 값이고 원문에서 읽은 값은 저항 {R_amt}과 코일 {L_amt}예요. 마지막 높이 V/R에는 코일 값 L이 들어가지 않아요."),
@@ -589,9 +595,9 @@ def _tau_lesson(ctx: dict):
                          "직렬 RL 회로의 시정수는 전압과 상관없이 τ=L/R이에요.",
                          "숫자 뒤의 V는 볼트라는 단위이고 식에서 홀로 쓰는 V는 전압 기호라서 같은 글자라도 뜻이 달라요. 이 약분은 직렬 회로에서 두 부품에 같은 전류가 흐를 때 성립해요."),
         "calculate": _step(f"원문의 {R_amt}과 {L_amt}를 그대로 넣으면 단위가 섞이지 않나요?",
-                           f"코일 {L_amt}는 {L_si}로 고치고 저항 {R_amt}은 그대로 옴 단위로 넣어요. 시정수는 H를 Ω으로 나눈 값이라 초가 되고, {L_n}을 {R_n}으로 나눈 값은 {tau_amt}예요.",
+                           f"원문의 값은 각각 {_and(L_si)} {_cop(R_si)}. {L_n}을 {R_n}으로 나누면 {tau_n}초예요. 보기의 단위로 나타내면 {_cop(tau_amt)}.",
                            f"원문 값으로 계산한 시정수 {_topic(tau_amt)} 보기 {cno} {_and(ct)} 일치해요.",
-                           "H를 Ω으로 나누면 s가 돼요. 단위를 맞추지 않고 접두어 숫자만 그대로 넣으면 값이 크게 달라지므로 SI 단위로 고친 뒤 계산해요." if ctx["given"]["L"]["unit"]["scale"] != _ONE
+                           "H를 Ω으로 나누면 s가 돼요. 단위를 맞추지 않고 접두어 숫자만 그대로 넣으면 값이 크게 달라지므로 SI 단위로 고친 뒤 계산해요." if scale != _ONE or ctx["given"]["R"]["unit"]["scale"] != _ONE
                            else "H를 Ω으로 나누면 s가 돼요. 단위를 바꾸지 않아도 주어진 값이 이미 SI 단위라 그대로 계산할 수 있어요."),
         "why-not-flip": _step("거꾸로 저항을 코일 값으로 나누면 왜 안 되나요?",
                               f"코일 값이 커지면 전류가 천천히 늘어 같은 높이까지 더 오래 걸려요. 저항만 두 배로 바꾼 예시 {R2_amt}에서는 처음 빠르기가 그대로이고 높이가 절반이 되어 시간도 절반이 됐어요.",
@@ -619,6 +625,16 @@ def _target_unit_note(dim: str, label: str, scale: Decimal, factor_n: str, base:
     return f"원문은 {base}을 {_instr(label)} 물어요. 1 {_LABELS[(dim, _ONE)]}은 {factor_n} {label}예요."
 
 
+def _principle() -> list[str]:
+    """시정수를 알고 저항이나 인덕턴스를 역산할 때 함께 쓰는 설명."""
+    return [
+        "직렬로 연결된 저항과 코일에는 같은 전류가 흘러요. 저항은 전류의 크기에, 코일은 전류가 변하는 빠르기에 따라 전압이 걸려요.",
+        "처음에 전류가 0인 회로에 전압 $V$인 전지를 연결해 봐요. 전류가 아직 0이라 저항에 걸리는 전압도 0이에요. 코일에 전압이 모두 걸리므로 처음에 전류가 늘어나는 빠르기는 $V/L$이에요. 여기서 $L$은 코일의 인덕턴스예요.",
+        "시간이 지나 전류가 거의 일정해지면 코일에 걸리는 전압은 0에 가까워져요. 이제 전지 전압이 거의 모두 저항 $R$에 걸리므로 전류는 $V/R$에 가까워져요.",
+        "그래프에서 처음 기울기를 그대로 이은 점선이 마지막 전류 높이에 닿기까지 걸리는 시간이 시정수예요. 높이를 기울기로 나누면 시간만 남아요. 이때 분자와 분모의 $V$가 약분돼요.",
+    ]
+
+
 def _l_lesson(ctx: dict):
     vR, vT = ctx["values"]["R"], ctx["values"]["tau"]
     vL = ctx["answer_si"]  # 화면에 쓰는 코일 값은 보기와 같은 반올림 값
@@ -638,10 +654,7 @@ def _l_lesson(ctx: dict):
             f"시정수 {tau_amt}에 저항 {_obj(R_amt)} 곱하면 {_cop(L_si)}. {_obj(L_si)} {label} 단위로 나타내면 {target_amt}이고, 다시 {_instr(R_si)} 나누면 문제에서 준 시정수가 나와요.",
         ]),
         _scene("시정수는 코일 값을 저항으로 나눈 시간이에요", [
-            "직렬 RL 회로에서는 코일과 저항에 같은 전류가 흘러요. 전지를 연결하면 전류는 처음에 빠르게 늘다가 점점 천천히 늘어요.",
-            "한참 뒤에는 전류가 더는 변하지 않아 코일에 걸리는 전압이 0이 되고, 전지 전압이 모두 저항에 걸려 마지막 전류 높이는 $V/R$이 돼요.",
-            "막 켠 순간에는 전류가 0이라 저항에 걸리는 전압이 0이고, 전지 전압이 모두 코일에 걸려 처음 전류 증가 빠르기는 $V/L$이 돼요. 시정수는 마지막 높이를 처음 빠르기로 나눈 시간이에요.",
-            "그러면 $\\tau=\\frac{V/R}{V/L}=\\frac{L}{R}$이에요. 위아래에서 같은 전압 $V$가 약분되니 시정수는 전압과 상관없이 코일 값을 저항으로 나눈 값이 돼요.",
+            *_principle(),
             f"이 문제에서는 저항이 {R_amt}이고 시정수가 {tau_amt}예요. 그러니 코일 값을 저항 {_instr(R_si)} 나눈 결과가 {_and(tau_amt)} 같아야 해요.",
         ], "\\tau=\\frac{V/R}{V/L}=\\frac{L}{R}"),
         _scene("시정수에 저항을 곱해 코일 값을 구해요", [
@@ -685,7 +698,7 @@ def _l_lesson(ctx: dict):
                         f"직렬 RL 회로에서 시정수는 코일 값을 저항으로 나눈 시간이므로, 양변을 바꾸면 코일 값은 시정수에 저항을 곱한 값이에요. {_and(tau_amt)} {_obj(R_amt)} 곱하면 {L_si}이고, 이를 {_instr(label)} 바꾸면 {_cop(target_amt)}.",
                         f"계산한 코일 값 {L_si}는 {target_amt}로 보기 {cno}와 같아요.",
                         f"{L_si}를 {_instr(R_si)} 다시 나누면 {tau_amt}가 나와 계산이 맞는지 확인할 수 있어요. 원문에서 읽은 값과 계산한 값, 예시 값을 섞지 않았어요."),
-        "why-divide": _step("왜 시정수를 코일 값에서 저항을 나눈 관계로 볼 수 있나요?",
+        "why-divide": _step("왜 코일 값을 저항으로 나누면 시간이 될까요?",
                              "마지막 전류 높이는 V/R, 처음 증가 빠르기는 V/L이에요. 높이를 빠르기로 나누면 (V/R)/(V/L)이고 위아래의 같은 전압 V가 약분되어 L/R만 남아요.",
                              f"이 문제에서도 시정수 {tau_amt}는 코일 값을 {_instr(R_si)} 나눈 값과 같아야 해요.",
                              "전압 V는 문제에 숫자로 주어지지 않았으므로 기호로만 둔 것이에요. 그래서 전압 값을 지어내지 않아도 코일 값을 구할 수 있어요."),
@@ -746,10 +759,7 @@ def _r_lesson(ctx: dict):
                 if scale != _ONE else f"다시 시정수 {tau_si}를 곱하면 {L_si}가 나와요."),
         ]),
         _scene("시정수는 코일 값을 저항으로 나눈 시간이에요", [
-            "직렬 RL 회로에서는 코일과 저항에 같은 전류가 흘러요. 전지를 연결하면 전류는 처음에 빠르게 늘다가 점점 천천히 늘어요.",
-            "한참 뒤에는 전류가 더는 변하지 않아 코일에 걸리는 전압이 0이 되고, 전지 전압이 모두 저항에 걸려 마지막 전류 높이는 $V/R$이 돼요.",
-            "막 켠 순간에는 전류가 0이라 저항에 걸리는 전압이 0이고, 전지 전압이 모두 코일에 걸려 처음 전류 증가 빠르기는 $V/L$이 돼요. 시정수는 마지막 높이를 처음 빠르기로 나눈 시간이에요.",
-            "그러면 $\\tau=\\frac{V/R}{V/L}=\\frac{L}{R}$이에요. 위아래에서 같은 전압 $V$가 약분되니 시정수는 전압과 상관없이 코일 값을 저항으로 나눈 값이 돼요.",
+            *_principle(),
             f"이 문제에서는 코일 값이 {L_amt}이고 시정수가 {tau_amt}예요. 시정수는 코일 값을 저항으로 나눈 값이므로, 저항은 코일 값을 시정수로 나눠 구해요.",
         ], "\\tau=\\frac{V/R}{V/L}=\\frac{L}{R}"),
         _scene("코일 값을 시정수로 나눠 저항을 구해요", [
@@ -831,6 +841,8 @@ def build(problem: dict, lang: str):
         return None
     make = {"tau": _tau_lesson, "L": _l_lesson, "R": _r_lesson}[ctx["target"]]
     raw_text, raw_guide, raw_steps = make(ctx)
+    if ctx["answer_si"] != ctx["values"][ctx["target"]]:
+        raw_text["scenes"][0]["body"].insert(0, "보기의 자릿수에 맞춰 반올림한 답이에요. 그래프는 반올림하기 전 값으로 그렸어요.")
     try:
         text = write.scenes(raw_text)
     except ValueError:

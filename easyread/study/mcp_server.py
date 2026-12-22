@@ -235,7 +235,7 @@ class Server:
     def _row(s: dict, fig_source: bool) -> dict:
         fig = s.get("fig") if isinstance(s.get("fig"), dict) else None
         if fig and fig_source:
-            fig = {k: v for k, v in fig.items() if k not in ("render", "spots") and not str(k).startswith("_")}
+            fig = {k: v for k, v in fig.items() if k not in ("render", "spots", "rise") and not str(k).startswith("_")}
         elif fig:
             fig = {"kind": fig.get("kind", ""), "alt": fig.get("alt", "")}
         return {"id": s.get("id"), "title": s.get("title", ""), "body": s.get("body") or [], "eq": s.get("eq", ""), "fig": fig}

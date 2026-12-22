@@ -65,6 +65,7 @@ class RlTest(unittest.TestCase):
         t1, g1, e1 = _assert_lesson_shape(self, rl.build(p1, "한국어"), p1)
         self.assertEqual(e1["values"], {"R": 50.0, "L": 0.2, "tau": 0.004})
         self.assertEqual(t1["mine"]["no"], 2)
+        self.assertNotIn("전류는 왜 멈추", str(e1))
         blob1 = json.dumps([t1, g1, e1], ensure_ascii=False)
         for s in ("0.2 H", "50 Ω", "200 mH", "5 V", "10 V", "예시", "63.2", "원문"):
             self.assertIn(s, blob1)
@@ -134,6 +135,9 @@ class RlTest(unittest.TestCase):
             t, g, e = _assert_lesson_shape(self, rl.build(p, "한국어"), p)
             self.assertEqual(e["values"], values)
             self.assertEqual(t["mine"]["no"], no)
+            if "k" in text and "시정수[ms]" in text:
+                self.assertNotIn("작은 m", str(t))
+                self.assertIn("2000 Ω", str(t))
 
     def test_repeating_value_rounding(self):
         p = {"text": "저항 $30\\,\\Omega$과 코일 $100\\,\\text{mH}$를 직렬로 연결한 회로의 시정수[ms]는?",

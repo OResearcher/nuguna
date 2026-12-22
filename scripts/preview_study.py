@@ -5,6 +5,8 @@
 Then open http://127.0.0.1:18830/study/demo0study01 . No model is configured, so
 asking AI or generating lessons only queues work; the sample already has one lesson.
 
+--structured generates both Korean series RL lessons locally and blocks model calls during generation.
+
 --demo-jobs adds problems on pages 7-11 and a fake engine: finding problems and making
 explanations take --job-seconds (default 25) and then save a copy of the sample, so the
 job list, the clock and "clear finished" can be seen working.
@@ -89,7 +91,20 @@ def add_film(library: Path, folder: Path):
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
 
-def serve_study(home: Path, port: int, lang: str, demo: bool = False, seconds: float = 25, film: str = ""):
+def structured_sample(root: Path):
+    """실제 생성 경로를 거쳐 예제 두 문제를 만든다. 실수로 모델을 호출하면 즉시 실패한다."""
+    import threading
+    from unittest.mock import patch
+
+    from easyread.library.store import Workspace
+    from easyread.study import generate
+
+    with patch.object(generate.engines, "run", side_effect=RuntimeError("Expected a local lesson")):
+        for pid in ("p012-01", "p012-02"):
+            generate.make_lesson(Workspace(root), pid, {"engine": "none"}, {"model": "local"}, threading.Event())
+
+
+def serve_study(home: Path, port: int, lang: str, demo: bool = False, seconds: float = 25, film: str = "", structured: bool = False):
     library = home / "library"
     library.mkdir(parents=True)
     os.environ.update(EASYREAD_HOME=str(home), EASYREAD_LIBRARY=str(library), EASYREAD_SYSTEM_LANG=lang, EASYREAD_LANG=lang)
@@ -97,7 +112,9 @@ def serve_study(home: Path, port: int, lang: str, demo: bool = False, seconds: f
     from easyread.server.launch import serve
     from tests.study import sample
 
-    sample.make(library, with_study=True)
+    root = sample.make(library, with_study=True)
+    if structured:
+        structured_sample(root)
     if demo:
         demo_jobs(library, seconds)
     if film:
@@ -116,9 +133,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=18830)
     parser.add_argument("--lang", default="ko", help="UI language: ko, en, zh-CN, zh-Hant")
+    parser.add_argument("--structured", action="store_true", help="preview the two local Korean RL lessons")
     parser.add_argument("--demo-jobs", action="store_true", help="more problems and a slow fake engine")
     parser.add_argument("--job-seconds", type=float, default=25)
     parser.add_argument("--film", default="", help="folder with a rendered film (.mp4 and .json)")
     args = parser.parse_args()
+    if args.structured and (args.lang != "ko" or args.film or args.demo_jobs):
+        parser.error("--structured requires ko and cannot be combined with --demo-jobs or --film")
     with tempfile.TemporaryDirectory(prefix="easyread-study-") as tmp:
-        serve_study(Path(tmp), args.port, args.lang, args.demo_jobs, args.job_seconds, args.film)
+        serve_study(Path(tmp), args.port, args.lang, args.demo_jobs, args.job_seconds, args.film, args.structured)
