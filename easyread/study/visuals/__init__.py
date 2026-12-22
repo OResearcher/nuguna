@@ -154,7 +154,7 @@ def can_film(lesson: dict | None, concept: dict | None) -> bool:
     if concept:
         return not has_film(concept)
     details = (lesson or {}).get("explanation")
-    if details and (details.get("experiment") or {}).get("kind") != "rl":
+    if details and (details.get("experiment") or {}).get("kind") not in ("rl", "trace"):
         return False
     return bool(lesson and lesson.get("schema") == 2 and (lesson.get("why") or {}).get("q") and not has_film(lesson))
 
@@ -168,6 +168,10 @@ def lesson_film(ws, pid: str) -> bool:
         why, scenes = lesson.get("why") or {}, lesson.get("scenes") or []
         if not can_film(lesson, None) or not scenes:
             return None
+        experiment = (lesson.get("explanation") or {}).get("experiment") or {}
+        if experiment.get("kind") == "trace":
+            sid = experiment["scene"]
+            why = {"scene": sid, "q": lesson["explanation"]["steps"][sid]["question"]}
         i = next((k for k, s in enumerate(scenes) if s.get("id") == why.get("scene")), 0)
         near = scenes[i]
         scene = film_scene(near.get("title") or why["q"], list(near.get("body") or [])[:1], why["q"], {"question": why["q"], "show": "", "goal": near.get("title") or ""})

@@ -65,6 +65,9 @@ def normalize(fig: dict) -> dict | None:
 
 def key(fig: dict) -> str:
     if fig.get("rise"):
+        if fig["rise"].get("kind") == "trace":
+            from . import trace_movie
+            return fingerprint("trace", trace_movie.SCENE, fig["rise"])
         from .rl_movie import SCENE
         return fingerprint("rl", SCENE, fig["rise"])
     if fig.get("code"):  # 예전 저장본의 key 가 그대로여야 한다
@@ -236,6 +239,9 @@ def render(ws, fig: dict, out_dir: Path, ctx: dict) -> dict:
     if not available():
         raise RuntimeError(tr("这台电脑没有安装视频工具 Manim。请安装：pip install \".[video]\""))
     if fig.get("rise"):
+        if fig["rise"].get("kind") == "trace":
+            from . import trace_movie
+            return trace_movie.render(fig["rise"], out_dir, key(fig), ctx.get("cancel"))
         from . import rl_movie
         return rl_movie.render(fig["rise"], out_dir, key(fig), ctx.get("cancel"))
     if not fig.get("code") and not ctx.get("ask"):

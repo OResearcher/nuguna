@@ -288,7 +288,7 @@ class StudyJobs:
             except engines.Cancelled:
                 state, error = "cancelled", ""
             except Exception as e:  # noqa: BLE001
-                state, error = "error", str(e)[:500]
+                state, error = "error", getattr(e, "user_message", str(e))[:500]
                 log.exception("문제집 작업 오류 %s %s", job["kind"], job["key"])
             # 완료가 관찰되면 사용량 기록도 읽을 수 있어야 한다. 디스크 대기 중에는 큐 잠금을 잡지 않는다.
             done_at = now_iso()

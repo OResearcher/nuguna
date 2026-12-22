@@ -63,6 +63,9 @@ class Work:
     def __init__(self, data=None):
         self.data = {} if data is None else data
 
+    def load(self, name):
+        return self.data.get(name)
+
     def step(self, name, make):
         if name not in self.data:
             self.data[name] = make()
@@ -150,7 +153,24 @@ class NarrativeTest(unittest.TestCase):
         self.assertEqual(exp["figures"]["rate"]["kind"], "lines")
         self.assertEqual(exp["issues"], [])
 
-    def test_unfixed_missing_or_conflict_is_reported_after_one_repair(self):
+    def test_missing_scenes_and_new_gaps_reuse_plan_and_previous_fix(self):
+        drafts = iter([{}, WRITE])
+        gaps = {"issues": [{"kind": "missing", "n": 2, "what": "함수의 괄호 설명"},
+                           {"kind": "missing", "n": 2, "what": "음수 설명"}]}
+        fixes = iter([{"change": [{"n": 1, "body": ["처음 고친 설명"]}]},
+                      {"change": [{"n": 2, "body": ["함수의 괄호는 입력, 음수는 0보다 작은 수예요."]}]}])
+        reviews = iter([gaps, {"issues": []}])
+        teacher = Fake(write_raw=lambda _: next(drafts),
+                       review_raw={"issues": [{"kind": "missing", "n": 1, "what": "도입"}]},
+                       repair_raw=lambda _: next(fixes), recheck_raw=lambda _: next(reviews))
+        text, _, exp = build(teacher)
+        self.assertEqual([s for s, _ in teacher.calls],
+                         ["plan", "write", "write", "review", "repair", "recheck", "repair", "recheck"])
+        self.assertEqual(text["scenes"][0]["body"], ["처음 고친 설명"])
+        self.assertIn("음수", text["scenes"][1]["body"][0])
+        self.assertEqual(exp["issues"], [])
+
+    def test_unfixed_conflict_is_reported_after_no_progress(self):
         issues = {"issues": [{"kind": "conflict", "n": 3, "what": "결론이 계산과 충돌함", "fix": "계산을 고쳐요"}]}
         t = Fake(review_raw=issues, repair_raw={"change": [{"n": 2, "title": "몰래 고침", "body": ["x"]}]}, recheck_raw=issues)
         text, guide, exp = build(t)

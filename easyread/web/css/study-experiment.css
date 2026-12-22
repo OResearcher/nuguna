@@ -1,5 +1,10 @@
 .st-experiment { margin-block: 1.2em; color: var(--st-ink); line-height: 1.65; font-size: .95em; min-width: 0; }
 .st-experiment:empty { display: none; }
+.st-experiment input[type="range"] { display: block; width: 100%; min-height: 44px; margin: 0; accent-color: var(--st-t); }
+.st-experiment:has(input) .sx-controls { margin-block: 0 12px; justify-content: center; font-variant-numeric: tabular-nums; }
+.st-experiment:has(input) button { min-width: 7em; max-width: 100%; overflow-wrap: anywhere; }
+.st-experiment:has(input) button::before { content: ""; display: inline-block; vertical-align: .14em; margin-right: .4em; width: .6em; height: .6em; border-radius: 50%; background-color: var(--curve-color); }
+.st-experiment input:focus-visible { outline: 2px solid var(--st-focus); outline-offset: 2px; }
 .st-experiment .sx-label { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .4em; font-weight: 650; }
 .st-experiment small, .st-experiment .sx-key { color: var(--st-ink2); font-weight: 400; font-size: .88em; }
 .st-experiment .sx-controls { display: flex; width: fit-content; max-width: 100%; flex-wrap: wrap; padding: 4px; gap: 2px; border-radius: 22px; margin: 14px auto; }

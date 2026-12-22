@@ -124,12 +124,13 @@
     const help = '<div class="st-help-row"><button type="button" class="st-quiet st-help-btn" data-st-help aria-expanded="false" aria-controls="st-help-' + i + '">' + esc(t("理由卡住了")) + '</button>' +
       '<div class="st-help" id="st-help-' + i + '" hidden>' + from + helpReason + helpTerms + "<p>" + esc(t("现在看的题目和步骤会一起发给 AI。不懂哪一步、为什么，直接问。")) + "</p></div></div>";
     const ex = cur.lesson.explanation;
-    const experiment = ex.experiment && EXP_RULES.includes(ex.rule) && sc.id === cur.experimentId;
+    const trace = ex.experiment?.kind === "trace";
+    const experiment = trace ? sc.id === ex.experiment.scene : ex.experiment && EXP_RULES.includes(ex.rule) && sc.id === cur.experimentId;
     const slot = experiment ? '<div class="st-experiment" tabindex="-1"></div>' :
       (ex.experiment?.kind === "rl" && ["same-test", "why-not-flip", "check"].includes(sc.id) ?
         '<button type="button" class="st-quiet st-return-plot" data-st-plot>그래프로 돌아가기</button>' : "");
     return bandHtml(sc) + eyebrowHtml(sc) + '<h2 class="st-title" data-st-text data-st-q>' + S().rich(question) + "</h2>" +
-      (i === 0 ? chipsHtml(sc) : "") + '<div class="st-fig"></div>' + '<div class="st-body" data-st-text>' + S().paras(sc.body) + "</div>" + eqHtml(sc) + slot + take + more + (step.reason || terms.length ? help : "");
+      (i === 0 ? chipsHtml(sc) : "") + '<div class="st-fig"></div>' + (trace ? slot : "") + '<div class="st-body" data-st-text>' + S().paras(sc.body) + "</div>" + eqHtml(sc) + (trace ? "" : slot) + take + more + (step.reason || terms.length ? help : "");
   }
   function readAllHtml() {
     cur.experimentId = (cur.scenes.find(s => s.id === "measure") || cur.scenes.find(s => s.at !== "intro" && s.id !== "film") || cur.scenes[0]).id;
@@ -251,7 +252,7 @@
       restoreOpen(box, open);
       bindReadScroll(box);
       paintFig();
-      if (EXP_RULES.includes((cur.lesson.explanation || {}).rule)) {
+      if (cur.lesson.explanation?.experiment) {
         const slot = $(".st-experiment");
         if (slot) PR.studyExperiment?.mount?.(slot, cur.lesson);
       }
