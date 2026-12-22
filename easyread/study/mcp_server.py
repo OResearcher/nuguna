@@ -1,7 +1,6 @@
-"""문제집 도구를 MCP(stdio)로 내놓는 작은 서버. Claude Code·Codex 채팅이 지금 보는 해설을 읽고 바로 고친다. 담당: W1.
+"""보드 도구를 MCP(stdio)로 내놓는 작은 서버. Claude Code·Codex 가 해설을 만들고 고칠 때 쓴다.
 
-도구: view, read_lesson, edit_lesson, undo_edit（서버 이름 nuguna → Claude 에서는 mcp__nuguna__view 처럼 보인다）.
-앱 HTTP API(X-Token)를 부르는 얇은 손님이다. 고치기의 source 는 "turn:<turn id>:m<k>"（live.py 참고）.
+도구의 이름과 설명만 여기 있고, 부르면 앱의 POST study/tool（X-Token）로 넘긴다. 뜻은 board/session.py 에 있다.
 얼린 앱에는 python 이 없으므로 실행 파일 자신을 --study-mcp 로 다시 띄운다（scripts/backend_entry.py）.
 의존 패키지 없이 JSON-RPC 2.0 을 한 줄에 하나씩 주고받는다（MCP stdio）. stdout 에는 응답만 쓰고 로그는 stderr 로.
 """
@@ -16,118 +15,91 @@ from pathlib import Path
 from urllib.parse import quote
 
 ENGINES = ("claude", "codex")
-TOOLS = ("view", "read_lesson", "edit_lesson", "undo_edit")
 PROTOCOL = "2025-06-18"
-TIMEOUT = 120  # 그림을 더하는 고치기는 느리다
-LOOK_WAIT = 10  # 고친 뒤 쪽이 다시 그려 찍어 보낼 때까지 기다리는 초
-READ_CHARS = 30000  # read_lesson 이 그림 원본까지 통째로 돌려주는 크기
+TIMEOUT = 150  # 그려 보기와 계산을 기다린다
 
 
 def supported(engine: str) -> bool:
-    """이 엔진의 채팅에 MCP 도구를 붙일 수 있나."""
+    """이 엔진에 MCP 도구를 붙일 수 있나."""
     return engine in ENGINES
 
 
-def launch_spec(base: str, token: str, paper: str, turn: str, view: dict) -> dict:
-    """채팅 엔진에 넘길 MCP 서버 실행 정보."""
-    frozen = bool(getattr(sys, "frozen", False))
-    env = {"NUGUNA_BASE": base, "NUGUNA_TOKEN": token, "NUGUNA_PAPER": paper, "NUGUNA_TURN": turn,
-           "NUGUNA_VIEW": json.dumps(view, ensure_ascii=False), "PYTHONIOENCODING": "utf-8"}
-    if frozen:
+def launch_spec(base: str, token: str, paper: str, session: str) -> dict:
+    """엔진에 넘길 MCP 서버 실행 정보."""
+    env = {"NUGUNA_BASE": base, "NUGUNA_TOKEN": token, "NUGUNA_PAPER": paper, "NUGUNA_SESSION": session, "PYTHONIOENCODING": "utf-8"}
+    if getattr(sys, "frozen", False):
         return {"name": "nuguna", "command": sys.executable, "args": ["--study-mcp"], "env": env}
     env["PYTHONPATH"] = str(Path(__file__).resolve().parents[2])  # easyread 가 들어 있는 폴더
     return {"name": "nuguna", "command": sys.executable, "args": ["-m", "easyread.study.mcp_server"], "env": env}
-
-
-class ToolError(Exception):
-    """모델이 읽고 고칠 수 있는 한 줄 오류."""
 
 
 def _obj(props: dict, required: list[str] | None = None) -> dict:
     return {"type": "object", "properties": props, "required": required or [], "additionalProperties": False}
 
 
-_PROBLEM = {"type": "string", "description": "Problem id. Defaults to the problem the user is looking at."}
-_OPS = {
-    "type": "array", "minItems": 1, "maxItems": 8,
-    "description": ("Edit operations, at most 8, applied together as one version. Scene ids are the ones shown by view / read_lesson "
-                    "(concept scenes keep their `concept/` prefix). Three shapes: "
-                    '{"op":"edit","scene":"<scene id>","title":"…","body":["…"],"eq":"…","fig":…} changes only the fields given '
-                    "(body is 1-2 paragraphs; \"fig\": null removes the figure, leaving fig out keeps it); "
-                    '{"op":"add","after":"<scene id>","scene":{"title":"…","body":["…"],"eq":"","fig":null}} inserts a new scene '
-                    "(leave `after` out to append; never give the new scene an id); "
-                    '{"op":"remove","scene":"<scene id>"} deletes a scene.'),
-    "items": {"type": "object", "properties": {"op": {"type": "string", "enum": ["edit", "add", "remove"]}}, "required": ["op"]},
+_SHOT = {
+    "step": {"type": "string", "description": "Step id. Defaults to the step the learner is on, or the first one."},
+    "values": {"type": "object", "description": "Slider values for this picture, e.g. {\"a\": 3}. Sliders left out keep their starting value.", "additionalProperties": {"type": "number"}},
+    "parts": {"type": "integer", "minimum": 1, "description": "Show only the first n parts (parts are separated by ---). Leave out to see everything."},
+    "dark": {"type": "boolean", "description": "Draw it in the dark theme."},
+    "phone": {"type": "boolean", "description": "Draw it 420 px wide."},
 }
 DEFS = [
-    {"name": "view", "description": (
-        "Show what the learner is looking at right now: the view (problem, scene, position, current step), the problem's statement and answer, "
-        "the scene list of its lesson (the generated explanation, not the book's answer key), the current scene in full with its figure source, "
-        "and a picture of that figure exactly as the learner's screen draws it. "
-        "Call this first when the question refers to 'this', 'here' or the current scene. "
-        "After edit_lesson or undo_edit, call view again: it waits for the page to redraw and returns the new picture, so you can check that the figure really shows what you meant."),
+    {"name": "problem", "description": "Read the problem (statement, choices, the book's answer), see its picture from the book, and read the current board source with line numbers. Call this first.",
      "inputSchema": _obj({})},
-    {"name": "read_lesson", "description": (
-        "Read the generated lesson of a problem: scenes in reading order with id, title, body, eq (equation) and fig (the figure source: svg markup, "
-        "graph/table/lines data, or a video/diagram plan). Concept scenes (shared explanation of the underlying concept) have ids starting with `concept/`. "
-        "Use `scenes` to read only some of them; a long lesson read whole returns figure kind/alt only."),
-     "inputSchema": _obj({"problem": _PROBLEM, "scenes": {"type": "array", "items": {"type": "string"}, "description": "Scene ids to return."}})},
-    {"name": "edit_lesson", "description": (
-        "Change the lesson immediately: rewrite a scene, add a scene or remove one. The learner's page re-renders in place and the edit is undoable, "
-        "so use it as soon as the learner asks for a fix or an extra explanation; do not ask for confirmation first. "
-        "A figure (fig) follows the figure rules in your instructions: graph, svg (every shape needs a class: lines ln, fills pa pb pc pt pi; "
-        "unclassed shapes are invisible and the edit is refused), table or lines. "
-        "Use video (manim) or diagram kinds only when the learner explicitly asked for a video, animation or diagram. "
-        "Write what the learner asked about first: if they ask what something is, the body must say what it is. "
-        "Returns the new version, the changed scene ids and removed ids; then call view to look at the redrawn figure."),
-     "inputSchema": _obj({"problem": _PROBLEM, "ops": _OPS}, ["ops"])},
-    {"name": "undo_edit", "description": (
-        "Undo an edit: restores the lesson to the state before `version`, dropping that version and every later one. "
-        "Without `version`, undoes the newest edit made in this chat turn."),
-     "inputSchema": _obj({"version": {"type": "string", "description": "Version id returned by edit_lesson."}, "problem": _PROBLEM})},
+    {"name": "help", "description": "Read a card: \"board\" is the full syntax of the board source; the others show how to make an area of maths or science visible, with examples that work as they are. Without `card` it lists them.",
+     "inputSchema": _obj({"card": {"type": "string"}})},
+    {"name": "edit", "description": (
+        "Write or change the board source. Give either `source` (the whole board) or `edits` (exact replacements, applied in order; each `old` must appear exactly once; an empty `old` appends to the end). "
+        "The board is parsed and really drawn after every edit; problems come back as `line: message`."),
+     "inputSchema": _obj({
+         "source": {"type": "string", "description": "The whole board source."},
+         "edits": {"type": "array", "items": _obj({"old": {"type": "string"}, "new": {"type": "string"}}, ["old", "new"])},
+         "show": {"type": "string", "description": "In a chat: the step id the learner's screen should move to. Defaults to the first changed step."}})},
+    {"name": "look", "description": (
+        "See the board exactly as the learner sees it. One picture for the given step, or up to four with `shots`. "
+        "Use `values` to see it after a slider was moved. Look at every step after changing it."),
+     "inputSchema": _obj({**_SHOT, "shots": {"type": "array", "maxItems": 4, "items": _obj(_SHOT)}})},
+    {"name": "calc", "description": (
+        "Check maths exactly (SymPy). One formula per line; later lines can use names from earlier ones: "
+        "[\"F = 3/((s+1)*(s+4))\", \"apart(F, s)\", \"inverse_laplace(F)\", \"equal(laplace(e^(-t)-e^(-4*t)), F)\"]. "
+        "Write products with *. Functions: simplify expand factor apart together diff integrate(f, (x, a, b)) limit(f, x, a) series(f, x, 0, 5) solve(f, x) sum(f, (k, 1, n)) prod "
+        "laplace inverse_laplace equal(a, b) N(x) subs(f, x, a) matrix([[1,2],[3,4]]) det inv eigen rank rref transpose, plus the usual functions. t is taken as positive; n, k, m as integers."),
+     "inputSchema": _obj({"lines": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 24}}, ["lines"])},
+    {"name": "finish", "description": (
+        "Only when making a new board: hand it in. Refused while there are problems or steps you have not looked at since their last change. "
+        "If the book shows no answer, give yours in `answer` (no: the number of the right choice, or 0)."),
+     "inputSchema": _obj({"answer": _obj({"no": {"type": "integer"}, "text": {"type": "string"}})})},
 ]
+TOOLS = tuple(d["name"] for d in DEFS)
 
 
-def _http(base: str, token: str):
-    """실제 HTTP 호출. 오류 본문의 {"error": …} 글을 ToolError 로 올린다."""
-    def request(method: str, path: str, body: dict | None = None) -> dict:
-        data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
-        req = urllib.request.Request(base.rstrip("/") + path, data=data, method=method)
-        req.add_header("X-Token", token)
-        if data is not None:
-            req.add_header("Content-Type", "application/json")
+def _http(base: str, token: str, paper: str, session: str):
+    """이름과 인자 → {"text", "images", "error"}."""
+    def request(name: str, args: dict) -> dict:
+        body = json.dumps({"session": session, "name": name, "args": args}, ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(f"{base}/api/p/{quote(paper, safe='')}/study/tool", data=body, method="POST",
+                                     headers={"X-Token": token, "Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
                 return json.loads(r.read().decode("utf-8") or "{}")
         except urllib.error.HTTPError as e:
             raw = e.read().decode("utf-8", "replace")
             try:
-                msg = str(json.loads(raw).get("error") or "")
+                message = str(json.loads(raw).get("error") or "")
             except (ValueError, AttributeError):
-                msg = ""
-            raise ToolError(msg or f"HTTP {e.code}: {raw[:200]}") from None
-        except (urllib.error.URLError, OSError, TimeoutError) as e:
-            raise ToolError(f"cannot reach the Nuguna app: {getattr(e, 'reason', e)}") from None
-        except ValueError:
-            raise ToolError("the Nuguna app sent an unreadable answer") from None
+                message = ""
+            return {"text": message or f"HTTP {e.code}: {raw[:200]}", "error": True}
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            return {"text": f"cannot reach the Nuguna app: {getattr(e, 'reason', e)}", "error": True}
     return request
 
 
 class Server:
     def __init__(self, env: dict | None = None, request=None):
         env = dict(os.environ if env is None else env)
-        self.paper = env.get("NUGUNA_PAPER", "")
-        self.turn = env.get("NUGUNA_TURN", "")
-        try:
-            view = json.loads(env.get("NUGUNA_VIEW") or "{}")
-        except ValueError:
-            view = {}
-        self.view = view if isinstance(view, dict) else {}
-        self.request = request or _http(env.get("NUGUNA_BASE", ""), env.get("NUGUNA_TOKEN", ""))
-        self.k = 0  # 이 프로세스의 고치기 호출 수（성공·실패 모두）
-        self.last = ""  # 마지막으로 성공한 고치기의 source: view 는 그 고치기를 다시 그린 사진을 기다린다
+        self.request = request or _http(*(env.get("NUGUNA_" + k, "") for k in ("BASE", "TOKEN", "PAPER", "SESSION")))
 
-    # ---- JSON-RPC ----
     def handle(self, msg: dict) -> dict | None:
         """요청 하나 → 응답（알림이면 None）."""
         method, mid = msg.get("method"), msg.get("id")
@@ -152,136 +124,13 @@ class Server:
         return {"jsonrpc": "2.0", "id": mid, "result": result}
 
     def call(self, name: str, args) -> dict:
-        args = args if isinstance(args, dict) else {}
-        fn = getattr(self, "tool_" + name, None) if name in TOOLS else None
         try:
-            if not fn:
-                raise ToolError(f"unknown tool: {name}")
-            return self._text(fn(args))
-        except ToolError as e:
-            return {"content": [{"type": "text", "text": str(e) or "failed"}], "isError": True}
+            res = self.request(name, args if isinstance(args, dict) else {}) if name in TOOLS else {"text": f"unknown tool: {name}", "error": True}
         except Exception as e:  # noqa: BLE001 —— 서버가 죽지 않게
-            return {"content": [{"type": "text", "text": f"internal error: {e}"}], "isError": True}
-
-    @staticmethod
-    def _text(value) -> dict:
-        """도구 결과. dict 의 "_image"（PNG base64）는 글 뒤에 그림 칸으로 붙인다."""
-        image = value.pop("_image", None) if isinstance(value, dict) else None
-        text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-        content = [{"type": "text", "text": text}]
-        if image:
-            content.append({"type": "image", "data": image, "mimeType": "image/png"})
-        return {"content": content}
-
-    # ---- 도구 ----
-    def _path(self, *parts: str) -> str:
-        return f"/api/p/{quote(self.paper, safe='')}/study" + "".join("/" + quote(p, safe="") for p in parts)
-
-    def _pid(self, args: dict) -> str:
-        pid = args.get("problem") or self.view.get("problem") or ""
-        if not isinstance(pid, str) or not pid:
-            raise ToolError("no problem id: pass `problem` or call view first")
-        return pid
-
-    def _lesson(self, pid: str) -> tuple[dict, list[dict]]:
-        """(lesson, 읽는 순서의 장면들). 개념 장면은 id 앞에 concept/ 를 붙인다."""
-        res = self.request("GET", self._path("lesson", pid))
-        lesson, concept = res.get("lesson"), res.get("concept") or {}
-        if not isinstance(lesson, dict):
-            raise ToolError(f"problem {pid} has no lesson yet")
-        out = []
-        for sc in lesson.get("scenes") or []:
-            if sc.get("use") == "concept":
-                out += [{**c, "id": "concept/" + str(c.get("id"))} for c in concept.get("scenes") or []]
-            else:
-                out.append(sc)
-        return lesson, out
-
-    def tool_view(self, args: dict) -> dict:
-        pid = self._pid({})
-        out: dict = {"view": self.view}
-        ov = self.request("GET", self._path())
-        prob = next((p for p in ov.get("problems") or [] if p.get("id") == pid), None)
-        if prob:
-            keep = ("id", "page", "no", "text", "answer")
-            out["problem"] = {k: v for k, v in prob.items() if k in keep or (isinstance(v, (str, int)) and len(str(v)) <= 120 and k not in ("box", "boxes"))}
-        try:
-            _, scenes = self._lesson(pid)
-        except ToolError as e:
-            out["lesson"] = str(e)
-            return out
-        here = self.view.get("scene")
-        out["scenes"] = [{"id": s.get("id"), "title": s.get("title", ""), **({"current": True} if s.get("id") == here else {})} for s in scenes]
-        now = next((s for s in scenes if s.get("id") == here), None)
-        if now:
-            out["current_scene"] = self._row(now, True)
-        out.update(self._picture())
-        return out
-
-    def _picture(self) -> dict:
-        """배우는 사람 화면의 그림 사진. 이 turn 에서 고쳤으면 쪽이 다시 그려 찍어 보낼 때까지 기다린다."""
-        try:
-            got = self.request("POST", self._path("look"), {"turn": self.turn, "after": self.last, "wait": LOOK_WAIT if self.last else 0})
-        except ToolError as e:
-            return {"picture": f"no picture: {e}"}
-        if got.get("image"):
-            return {"picture": f"attached below: the figure of scene {got.get('scene') or '?'} as the learner's screen draws it now", "_image": got["image"]}
-        why = {"not-drawn": "the page did not redraw this edit in time (the learner may be on another problem or scene); judge from the figure source",
-               "no-picture": "the learner's screen has no drawn figure to capture (no figure, or a table, equation lines or video)",
-               "closed": "this chat turn has ended"}.get(got.get("none"), "no picture")
-        return {"picture": why}
-
-    @staticmethod
-    def _row(s: dict, fig_source: bool) -> dict:
-        fig = s.get("fig") if isinstance(s.get("fig"), dict) else None
-        if fig and fig_source:
-            fig = {k: v for k, v in fig.items() if k not in ("render", "spots", "rise") and not str(k).startswith("_")}
-        elif fig:
-            fig = {"kind": fig.get("kind", ""), "alt": fig.get("alt", "")}
-        return {"id": s.get("id"), "title": s.get("title", ""), "body": s.get("body") or [], "eq": s.get("eq", ""), "fig": fig}
-
-    def tool_read_lesson(self, args: dict) -> dict:
-        pid = self._pid(args)
-        _, scenes = self._lesson(pid)
-        want = args.get("scenes")
-        picked = isinstance(want, list) and bool(want)
-        if picked:
-            scenes = [s for s in scenes if s.get("id") in want]
-        rows = [self._row(s, True) for s in scenes]
-        if not picked and len(json.dumps(rows, ensure_ascii=False)) > READ_CHARS:  # 길면 그림 원본은 골라 읽게
-            return {"problem": pid, "scenes": [self._row(s, False) for s in scenes],
-                    "note": "figure sources left out because the lesson is long; pass scenes=[...] to read them"}
-        return {"problem": pid, "scenes": rows}
-
-    def _source(self) -> str:
-        src = f"turn:{self.turn}:m{self.k}"
-        self.k += 1
-        return src
-
-    def tool_edit_lesson(self, args: dict) -> dict:
-        pid, ops = self._pid(args), args.get("ops")
-        if not isinstance(ops, list) or not ops:
-            raise ToolError("`ops` must be a non-empty list of edit/add/remove operations")
-        if len(ops) > 8:
-            raise ToolError("at most 8 ops per call; split them into several calls")
-        source = self._source()
-        res = self.request("POST", self._path("edit"), {"problem": pid, "ops": ops, "source": source})
-        self.last = source
-        scenes = res.get("scenes") or []
-        return {"version": res.get("version"), "scenes": scenes, "removed": res.get("removed") or [], "show": res.get("show") or (scenes[0] if scenes else "")}
-
-    def tool_undo_edit(self, args: dict) -> dict:
-        pid, version = self._pid(args), args.get("version")
-        if not version:
-            hist = self.request("GET", self._path("edits", pid)).get("edits") or []
-            mine = [h for h in hist if str(h.get("source", "")).startswith(f"turn:{self.turn}:")]
-            if not mine:
-                raise ToolError("no edit was made in this chat turn, so there is nothing to undo; pass `version`")
-            version = mine[-1].get("version")
-        source = self._source()
-        res = self.request("POST", self._path("edit"), {"problem": pid, "undo": str(version), "source": source})
-        self.last = source
-        return {"undone": str(version), "version": res.get("version")}
+            res = {"text": f"internal error: {e}", "error": True}
+        content = [{"type": "text", "text": str(res.get("text") or "")}]
+        content += [{"type": "image", "data": data, "mimeType": "image/jpeg"} for data in res.get("images") or []]
+        return {"content": content, **({"isError": True} if res.get("error") else {})}
 
 
 def main(argv: list[str]) -> int:

@@ -7,6 +7,7 @@ const { test } = require("node:test");
 const root = path.resolve(__dirname, "..", "..");
 const src = fs.readFileSync(path.join(root, "easyread/web/js/study/manage.js"), "utf8");
 
+let R;  // 안 바꾼 그대로의 함수들
 /* document 가 없는 곳에서 읽으면 순수 함수만 PR.studyManage 에 놓인다 */
 function boot() {
   const PR = { lang: "ko", t: (zh, v) => String(zh).replace(/\{(\w+)\}/g, (_, k) => (v && k in v ? v[k] : "{" + k + "}")), on() {}, esc: String };
@@ -14,7 +15,7 @@ function boot() {
   ctx.window = ctx;
   vm.runInContext(src, ctx);
   /* vm 안의 배열은 다른 prototype 이라 deepEqual 이 거부한다: 결과를 JSON 으로 옮겨 받는다 */
-  const raw = PR.studyManage;
+  const raw = R = PR.studyManage;
   return Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, typeof v === "function" ? (...a) => { const r = v(...a); return r && typeof r === "object" ? JSON.parse(JSON.stringify(r)) : r; } : v]));
 }
 const M = boot();
@@ -31,9 +32,9 @@ test("크기는 KB/MB/GB 를 소수 한 자리로", () => {
 });
 
 const rows = [
-  { problem: "p003-01", page: 3, no: "1", text: "저항 50 Ω과 코일", concept_name: "시정수" },
-  { problem: "p003-02", page: 3, no: "2", text: "전압의 범위로 옳은 것은?", concept_name: "" },
-  { problem: "p013-01", page: 13, no: "1", text: "RL 직렬 회로", concept_name: "시정수" },
+  { problem: "p003-01", page: 3, no: "1", text: "저항 50 Ω과 코일", title: "시정수는 머뭇거리는 시간" },
+  { problem: "p003-02", page: 3, no: "2", text: "전압의 범위로 옳은 것은?", title: "" },
+  { problem: "p013-01", page: 13, no: "1", text: "RL 직렬 회로", title: "시정수는 머뭇거리는 시간" },
 ];
 const ids = (list) => list.map((r) => r.problem);
 
@@ -54,20 +55,29 @@ test("쪽 머리말로 묶는다", () => {
   assert.deepEqual(g.map((x) => [x.page, x.rows.length]), [[3, 2], [13, 1]]);
 });
 
-test("한 번에 5개씩 나눈다", () => {
-  const ten = Array.from({ length: 12 }, (_, i) => "p" + i);
-  assert.deepEqual(M.chunk(ten).map((c) => c.length), [5, 5, 2]);
+test("한 번에 보내는 수만큼 나눈다", () => {
+  const many = Array.from({ length: M.MAX * 2 + 2 }, (_, i) => "p" + i);
+  assert.deepEqual(M.chunk(many).map((c) => c.length), [M.MAX, M.MAX, 2]);
   assert.deepEqual(M.chunk([]), []);
   assert.deepEqual(M.chunk(["a"]), [["a"]]);
-  assert.equal(M.MAX, 5);
+  assert.equal(M.MAX, +/"lesson": (\d+)\}/.exec(fs.readFileSync(path.join(root, "easyread/study/jobs.py"), "utf8"))[1], "서버의 MAX_KEYS 와 같다");
 });
 
-test("기록 출처: turn: 이면 AI 질문, 아니면 직접", () => {
-  assert.equal(M.sourceLabel("turn:abc123:b0"), "AI 提问");
-  assert.equal(M.sourceLabel("turn:abc123:m2"), "AI 提问");
-  assert.equal(M.sourceLabel("m1:0"), "手动");
-  assert.equal(M.sourceLabel(""), "手动");
-  assert.equal(M.sourceLabel(undefined), "手动");
+test("고르기: 하나씩, Shift 로 사이 모두, 푸는 것도 사이 모두", () => {
+  const all = ["a", "b", "c", "d", "e"], got = (set) => [...set].sort().join("");
+  let picked = R.pick(new Set(), all, "b", true, "");
+  assert.equal(got(picked), "b");
+  picked = R.pick(picked, all, "d", true, "b");
+  assert.equal(got(picked), "bcd");
+  picked = R.pick(picked, all, "a", true, "c");  // 위로도
+  assert.equal(got(picked), "abcd");
+  picked = R.pick(picked, all, "c", false, "b");
+  assert.equal(got(picked), "ad");
+  assert.equal(got(R.pick(picked, all, "e", true, "없는 줄")), "ade", "기준 줄이 걸러져 사라졌으면 하나만");
+  assert.equal(R.coverage(new Set(), all), "none");
+  assert.equal(R.coverage(new Set(["a", "x"]), all), "some");
+  assert.equal(R.coverage(new Set(all), all), "all");
+  assert.equal(R.coverage(new Set(["a"]), []), "none");
 });
 
 test("지난 시각과 긴 경로 줄이기", () => {

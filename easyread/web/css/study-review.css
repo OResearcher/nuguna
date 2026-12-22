@@ -17,8 +17,11 @@
 .st-recall .st-clip { width: min(100%, calc(26vh * var(--r, 1.6)), 880px); }
 .st-recall .st-clip.st-textonly { width: min(100%, 880px); }
 .st-road-box { display: flex; flex-direction: column; gap: 16px; width: min(100%, 940px); }
-.st-recall .st-road .what { color: var(--st-ink2); } .st-recall .st-road .a { color: var(--st-ink); }
-.st-recall .st-road li { min-height: 64px; }
+.st-road { display: grid; gap: 6px; }
+.st-road li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 52px; padding: 6px 8px 6px 14px; border-radius: 14px; background: var(--st-inset); }
+.st-road .no { color: var(--st-ink2); font-variant-numeric: tabular-nums; } .st-road strong { font-weight: 650; line-height: 1.45; }
+.st-road li.is-hidden strong { color: var(--st-ink2); font-weight: 500; }
+.st-road li.end { display: flex; flex-wrap: wrap; justify-content: center; background: none; }
 
 /* 채점 세 칸. 가운데 칸이 좁으면 세로로 */
 .st-grade { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: 100%; }

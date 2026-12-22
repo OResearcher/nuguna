@@ -1,5 +1,5 @@
 /* 문제집의 글 표면（reader/surfaces.js 의 계약）: 배우기 장면의 글에서 고르고, 칠하고, 노트를 쓰고, 그 자리로 돌아온다.
-   앵커는 study/p/<문제>/<장면> 또는 study/c/<공통 개념>/<개념 장면>. 논문 모드에서도 등록된다（자료가 없으니 note.place 로 답한다）.
+   앵커는 study/p/<문제>/<단계>. study/c/<공통 개념>/<장면> 은 예전 해설에 단 것이라 노트에 적힌 문제로 데려간다. 논문 모드에서도 등록된다（자료가 없으니 note.place 로 답한다）.
    장면에 고를 수 있는 글은 lesson.js 가 [data-st-text] 로 표시한다. */
 (function (PR) {
   "use strict";
@@ -25,9 +25,7 @@
     const el = rendered();
     if (!el) return null;
     if (!only) return el.closest(".st-scene") || el;
-    if (el.getAttribute("data-st-anchor") === only) return el;
-    return Array.from(document.querySelectorAll("#stLesson .st-read-step[data-st-anchor]"))
-      .find(step => step.getAttribute("data-st-anchor") === only) || null;
+    return el.getAttribute("data-st-anchor") === only ? el : null;
   }
   const textRoots = (el) => Array.from(el.querySelectorAll("[data-st-text]"));
   /* 장면 제목의 글 표시（**, $, [[a|…]]）는 이름에 넣지 않는다 */
@@ -71,7 +69,7 @@
     const roots = textRoots(scene), part = PR.selectionPart(roots, range, anchor, anchor);
     if (!part) return null;
     const now = PR.studyLesson && PR.studyLesson.state();
-    const sc = now && (now.scenes.find(s => s.id === (d.kind === "c" ? "concept/" : "") + d.scene) || now.scenes[now.idx]);
+    const sc = now && (now.steps.find(s => s.id === d.scene) || now.steps[now.idx]);
     return Object.assign(part, {
       quoteContent: contentOf(roots, range),
       markdown: PR.selectionMarkdown(range),
@@ -96,13 +94,9 @@
   }
   /* 받아 둔 설명에서 장면의 자리와 제목 */
   function sceneOf(d, problem) {
-    const got = S().lessons && S().lessons[problem.id];
-    if (!got || !PR.studyLesson) return { at: 0, title: "" };
-    const list = PR.studyLesson.expand(got.lesson, got.concept, false);
-    const id = d.kind === "c" ? "concept/" + d.scene : d.scene;
-    let at = list.findIndex((s) => s.id === id), sc = list[at];
-    if (at < 0 && d.kind === "c") { at = list.findIndex((s) => s.fromConcept); sc = got.concept && got.concept.short; }
-    return { at: Math.max(0, at), title: (sc && sc.title) || "" };
+    const got = S().lessons && S().lessons[problem.id], list = (got && got.lesson && got.lesson.steps) || [];
+    const at = d.kind === "p" ? list.findIndex((s) => s.id === d.scene) : -1;
+    return { at: Math.max(0, at), title: at < 0 ? "" : window.StudyBoard.plainTitle(list[at].title) };
   }
   function where(anchor, note) {
     const d = codec.decode(anchor), place = note && note.place;
@@ -139,18 +133,9 @@
     const problem = problemOf(d, note && note.place);
     if (!problem) return false;
     const step = scope(anchor);
-    if (step && S().now.problem === problem.id) {
-      if (step.matches?.(".st-read-step")) {
-        step.querySelectorAll("details").forEach(panel => {
-          if (id && Array.from(panel.querySelectorAll("mark.hl")).some(m => m.dataset.note === id)) panel.open = true;
-        });
-        if (!id) step.scrollIntoView({ block: "start" });
-      }
-      reveal(id);
-      return true;
-    }
+    if (step && S().now.problem === problem.id) { reveal(id); return true; }
     pending = { anchor, id };
-    S().go({ mode: "learn", problem: problem.id, scene: d.kind === "c" ? "concept/" + d.scene : d.scene });
+    S().go({ mode: "learn", problem: problem.id, scene: d.kind === "c" ? "" : d.scene });
     return true;
   }
   function canGo(anchor) {

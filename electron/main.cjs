@@ -1,4 +1,5 @@
 const { app, BrowserWindow, WebContentsView, crashReporter, dialog, Menu, shell, ipcMain, session } = require("electron");
+const boardRoom = require("./board-room.cjs");
 const { execFileSync, spawn } = require("child_process");
 const fs = require("fs");
 const os = require("os");
@@ -38,6 +39,7 @@ let mainWindow;
 let backendReady;
 let windowOpening = false;
 let backendUrl;
+let room;  // 보드를 그려 보는 숨은 창（board-room.cjs）
 let quitting = false;
 let pendingOpen = deepLink.fromArgv(process.argv);
 
@@ -252,6 +254,10 @@ function openLink(target) {
   }).catch(error => dialog.showErrorBox("Nuguna", error.message));
 }
 
+function openRoom() {
+  room = boardRoom.start({ BrowserWindow, base: () => backendUrl, log: console.warn });
+}
+
 async function createWindow() {
   if (windowOpening || mainWindow) return;
   windowOpening = true;
@@ -331,7 +337,7 @@ async function createWindow() {
       } else app.quit();
     }
   });
-  mainWindow.on("closed", () => { mainWindow = undefined; });
+  mainWindow.on("closed", () => { mainWindow = undefined; if (room) room.shut(); });  // 숨은 창이 남으면 앱이 안 끝난다
   try {
     await openingWindow.loadURL(startup.loadingUrl(isZh()));
     if (mainWindow !== openingWindow || quitting) return;
@@ -386,21 +392,23 @@ if (!app.requestSingleInstanceLock()) {
         if (mainWindow) await mainWindow.loadURL(desktopTabs.shellUrl(url));
       },
     });
+    openRoom();
     return createWindow();
   });
   app.on("before-quit", event => {
     if (quitting) return;
     quitting = true;
+    if (room) room.stop();
     if (!backend) return;
     event.preventDefault();
     savePageState().then(() => stopBackendGracefully().catch(stopBackend)).then(() => app.quit())
-      .catch(error => { quitting = false; dialog.showErrorBox("Nuguna", error.message); });
+      .catch(error => { quitting = false; openRoom(); dialog.showErrorBox("Nuguna", error.message); });
   });
   app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();
   });
   app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (!mainWindow) createWindow();
   });
   app.on("second-instance", (_event, argv) => {
     const target = deepLink.fromArgv(argv);

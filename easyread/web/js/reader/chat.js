@@ -252,7 +252,6 @@
     const c = refs[0] || null;
     const study = only ? null : studyCtx();
     const studyFields = study ? { study: study.study, study_label: study.label } : {};
-    if (study && PR.chatShot) studyFields.study_snapshot = await PR.chatShot().catch(() => null); // 지금 장면 그림의 사진（문제집）
     const answerStyle = st.answerStyle;
     const modelId = st.model;
     const chatOptions = { ...st.chatOptions };
@@ -295,7 +294,6 @@
           if (ev.model) msg.model = ev.model;
           if (ev.study_turn) msg.study_turn = ev.study_turn;
           if (ev.study_edit) { (msg.study_edits ||= []).push(ev.study_edit); PR.emit("study-edited", ev.study_edit); }
-          if (ev.study_edit_error) { (msg.study_edit_errors ||= []).push(ev.study_edit_error); PR.chatBlocks?.repaint(); }
           if (ev.answer_style) msg.answer_style = t.answer_style = ev.answer_style;
           if (ev.answer_style_name) msg.answer_style_name = ev.answer_style_name;
           if (ev.t) { msg.content += ev.t; renderLiveSoon(); }

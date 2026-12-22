@@ -1,66 +1,35 @@
-"""해설 관리: 만든 해설의 목록·크기·저장 위치, 캐시 비우기, 해설 지우기. 담당: W4.
+"""해설 관리: 만든 해설의 목록과 크기, 하나·여럿·모두 지우기, 지운 해설 되살리기, 옛 방식 해설 치우기.
 
-study_api 의 GET study/manage, POST study/purge·drop·reveal 이 여기를 부른다.
-지우기는 모두 study/ 폴더 안에서만, 폴더 잠금 아래에서 한다. pages/·state.json 은 여기서 지우지 않는다.
+지운 해설은 study/trash/<묶음>/<문제 id>/ 로 옮겨 두고 30일 뒤에 치운다. 문제, 맞고 틀린 표시, 바로잡은 답, 채팅, 형광펜은 건드리지 않는다.
+옛 방식（v1.7 까지）의 해설 파일은 이제 읽지 않는다. 사용자가 단추를 눌러야 지운다.
 """
 from __future__ import annotations
 
 import datetime as dt
+import re
 import shutil
 from pathlib import Path
 
 from ..app.i18n import tr
 from ..library import reader_files, store
-from . import edits, files
+from . import files
+from .board import store as boards
 
-PARTS = ("lessons", "concepts", "media", "work", "edits", "pages")
+OLD = ("lessons", "concepts.json", "media", "edits", "old")  # 옛 방식의 해설이 쓰던 것
+TRASH_DAYS, TRASH_MAX = 30, 40
 ACTIVE = ("queued", "running")
-
-
-def _walk(path: Path) -> list[Path]:
-    """파일 하나면 [path], 폴더면 그 밑의 모든 파일. 없으면 빈 목록."""
-    if path.is_file():
-        return [path]
-    return [p for p in path.rglob("*") if p.is_file()] if path.is_dir() else []
+_BATCH = re.compile(r"\d{8}T\d{6}\d{3}")
 
 
 def _size(path: Path) -> int:
-    try:
-        return path.stat().st_size
-    except OSError:
-        return 0
-
-
-def _sum(paths: list[Path]) -> dict:
-    return {"bytes": sum(_size(p) for p in paths), "files": len(paths)}
-
-
-def _text(path: Path) -> str:
-    try:
-        return path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
-
-
-def _inside(root: Path, path: Path) -> Path:
-    """path 가 root 밖이면 거부한다（심볼릭 링크·.. 까지 풀어서 본다）."""
-    real = path.resolve()
-    if real == root.resolve() or not real.is_relative_to(root.resolve()):
-        raise ValueError(tr("题目编号不对：{id}", id=path.name[:40]))
-    return real
-
-
-def _mine(job: dict, pid: str) -> bool:
-    """이 해설의 작업인가: 해설 만들기（key=pid）나 그 장면 그림（key=pid/장면）."""
-    key = str(job.get("key") or "")
-    return job.get("state") in ACTIVE and (key == pid or key.startswith(pid + "/"))
-
-
-def _iso(path: Path) -> str:
-    try:
-        return dt.datetime.fromtimestamp(path.stat().st_mtime).astimezone().isoformat(timespec="milliseconds")
-    except OSError:
-        return ""
+    found = [path] if path.is_file() else path.rglob("*") if path.is_dir() else []
+    total = 0
+    for p in found:
+        try:
+            total += p.stat().st_size if p.is_file() else 0
+        except OSError:
+            pass
+    return total
 
 
 def _first(text) -> str:
@@ -68,116 +37,146 @@ def _first(text) -> str:
     return line if len(line) <= 80 else line[:79] + "…"
 
 
-def _model(lesson: dict) -> str:
-    by = lesson.get("by") or {}
-    if not isinstance(by, dict) or not by.get("model"):
-        return ""
-    return str(by["model"]) + (" · " + str(by["effort"]) if by.get("effort") else "")
+def _old(ws) -> list[Path]:
+    root = files.folder(ws)
+    return [p for p in (root / name for name in OLD) if p.exists() and (p.is_file() or any(p.iterdir()))]
 
 
-def _saved_media_refs(root: Path) -> str:
-    return "".join(_text(p) for folder in ("old", "edits") for p in _walk(root / folder))
+def _batches(ws) -> list[Path]:
+    base = files.folder(ws) / "trash"
+    return sorted(p for p in base.iterdir() if p.is_dir() and _BATCH.fullmatch(p.name)) if base.is_dir() else []
+
+
+def dropped(ws) -> set[str]:
+    """지워서 휴지통에 있는 해설의 문제 id."""
+    return {p.name for b in _batches(ws) for p in b.iterdir() if files.is_pid(p.name)}
 
 
 def inventory(ws, jobs: list[dict]) -> dict:
     """해설 관리 화면의 자료."""
-    root = files.folder(ws)
-    lesson_files = sorted(_walk(root / "lessons"))
-    concept_file = root / "concepts.json"
-    media = _walk(root / "media")
-    texts = {p: _text(p) for p in lesson_files}
-    concept_text = _text(concept_file) + _saved_media_refs(root)
-    concept_docs = files.concepts(ws)
-    owned = {m for m in media if m.name in concept_text}  # 어떤 해설·개념이 쓰는 그림·영상
+    making = {j["key"]: j["state"] for j in jobs if j["kind"] == "lesson" and j["state"] in ACTIVE}
     rows = []
-    for path in lesson_files:
-        pid = path.stem
-        lesson = store.read_json(path) or {}
-        mine = [m for m in media if m.name in texts[path]]
-        owned.update(mine)
-        pb = files._PID.fullmatch(pid)
-        if not pb:
-            continue
+    for pid in sorted(boards.ids(ws)):
+        board, m = boards.load(ws, pid) or {}, files.check_pid(pid)
         prob = files.problem(ws, pid) or {}
-        cid = str(lesson.get("concept") or "")
-        rows.append({
-            "problem": pid, "page": int(pb.group(1)), "no": prob.get("no") or str(int(pb.group(2))),
-            "text": _first(prob.get("text")), "scenes": len(lesson.get("scenes") or []),
-            "concept": cid, "concept_name": str((concept_docs.get(cid) or {}).get("name") or ""),
-            "made": str(lesson.get("at") or "") or _iso(path), "model": _model(lesson),
-            "bytes": _size(path) + sum(_size(m) for m in mine),
-            "edits": [{"version": h["version"], "source": h["source"], "at": h["at"]} for h in reversed(edits.history(ws, pid))],
-            "busy": any(_mine(j, pid) for j in jobs or ()),
-        })
-    rows.sort(key=lambda r: (r["page"], int(r["problem"].rpartition("-")[2])))
-    orphans = [m for m in media if m not in owned]
-    parts = {
-        "lessons": _sum(lesson_files), "concepts": _sum([concept_file] if concept_file.is_file() else []),
-        "media": _sum(media), "work": _sum(_walk(root / "work")), "edits": _sum(_walk(root / "edits") + _walk(root / "old")),
-        "pages": _sum(_walk(root / "pages")),
-    }
-    return {"folder": str(root), "total": sum(_size(p) for p in _walk(root)), "parts": parts, "orphans": _sum(orphans),
-            "lessons": rows, "busy": any(j.get("state") in ACTIVE for j in jobs or ())}
+        rows.append({"problem": pid, "page": int(m.group(1)), "no": prob.get("no") or str(int(m.group(2))), "text": _first(prob.get("text")),
+                     "title": board.get("title", ""), "steps": len(board.get("steps") or []), "at": board.get("at", ""), "model": (board.get("by") or {}).get("model", ""),
+                     "versions": len(boards.history(ws, pid)), "bytes": _size(boards.folder(ws, pid)), "making": making.get(pid, "")})
+    trash = [{"id": b.name, "problems": sorted(p.name for p in b.iterdir() if files.is_pid(p.name)), "at": _when(b.name)} for b in _batches(ws)]
+    old = _old(ws)
+    lessons = files.folder(ws) / "lessons"
+    return {"lessons": rows, "making": sorted(making), "trash": trash, "trash_bytes": _size(files.folder(ws) / "trash"),
+            "old": {"count": len(list(lessons.glob("p*.json"))) if lessons.is_dir() else 0, "bytes": sum(_size(p) for p in old), "any": bool(old)},
+            "folder": str(files.folder(ws))}
 
 
-def _remove(root: Path, targets: list[Path]) -> tuple[int, int]:
-    """targets 의 파일（폴더면 통째로）를 지운다. 지운 (바이트, 파일 수)."""
-    freed = count = 0
-    for target in targets:
-        real = _inside(root, target)
-        found = [(p, _size(p)) for p in _walk(real)]
-        if real.is_dir():
-            shutil.rmtree(real, ignore_errors=True)
+def _when(batch: str) -> str:
+    try:
+        return dt.datetime.strptime(batch[:15], "%Y%m%dT%H%M%S").astimezone().isoformat(timespec="seconds")
+    except ValueError:
+        return ""
+
+
+def drop(app, ws, problems, stop: bool = False) -> dict:
+    """해설을 지운다（휴지통으로 옮긴다）. problems 는 문제 id 목록이거나 "all". stop 이면 만드는 중인 것도 멈추고 지운다."""
+    have = boards.ids(ws)
+    making = {j["key"] for j in app.study.list(ws.id) if j["kind"] == "lesson" and j["state"] in ACTIVE}
+    want = sorted(have | (making if stop else set())) if problems == "all" else [str(p) for p in problems]
+    for pid in want:
+        files.check_pid(pid)
+    if stop:
+        app.study.cancel(ws.id, keys=[p for p in want if p in making])
+    skipped = [] if stop else [p for p in want if p in making]
+    moved, batch = [], ""
+    with store.dir_lock(files.folder(ws)):
+        for pid in want:
+            src = boards.folder(ws, pid)
+            if pid in skipped or not src.is_dir():
+                continue
+            if not batch:
+                batch = _new_batch(ws)
+            src.rename(files.folder(ws) / "trash" / batch / pid)
+            moved.append(pid)
+        _sweep(ws)
+    return {"dropped": moved, "skipped": skipped, "batch": batch}
+
+
+def _new_batch(ws) -> str:
+    base = files.folder(ws) / "trash"
+    now = dt.datetime.now()
+    while True:
+        name = now.strftime("%Y%m%dT%H%M%S") + f"{now.microsecond // 1000:03d}"
+        try:
+            (base / name).mkdir(parents=True)
+            return name
+        except FileExistsError:
+            now += dt.timedelta(milliseconds=1)
+
+
+def _sweep(ws) -> None:
+    """오래된 휴지통을 치운다."""
+    rows = _batches(ws)
+    limit = (dt.datetime.now() - dt.timedelta(days=TRASH_DAYS)).strftime("%Y%m%dT%H%M%S")
+    for path in rows[:-TRASH_MAX] + [p for p in rows[-TRASH_MAX:] if p.name[:15] < limit]:
+        shutil.rmtree(path, ignore_errors=True)
+
+
+def restore(ws, batch: str) -> dict:
+    """지운 해설 묶음을 되돌린다. 그사이 새로 만든 해설이 있으면 새것을 두고 그 문제는 건너뛴다."""
+    if not _BATCH.fullmatch(str(batch or "")):
+        raise ValueError(tr("没有这一批删除记录"))
+    base = files.folder(ws) / "trash" / batch
+    back, kept = [], []
+    with store.dir_lock(files.folder(ws)):
+        if not base.is_dir():
+            raise ValueError(tr("没有这一批删除记录"))
+        for path in sorted(base.iterdir()):
+            if not files.is_pid(path.name):
+                continue
+            to = boards.folder(ws, path.name)
+            if to.exists():
+                kept.append(path.name)
+                continue
+            to.parent.mkdir(parents=True, exist_ok=True)
+            path.rename(to)
+            back.append(path.name)
+        if not any(base.iterdir()):
+            base.rmdir()
+    return {"restored": back, "kept": kept}
+
+
+def clean(ws, what: str) -> dict:
+    """아주 지운다. what: "old"（옛 방식의 해설）, "trash"（지운 해설）."""
+    with store.dir_lock(files.folder(ws)):
+        if what == "old":
+            targets = _old(ws)
+            work = files.folder(ws) / "work"
+            targets += [p for p in work.glob("lesson-*")] if work.is_dir() else []
+        elif what == "trash":
+            targets = _batches(ws)
         else:
-            real.unlink(missing_ok=True)
-        gone = [n for p, n in found if not p.exists()]
-        freed += sum(gone)
-        count += len(gone)
-    return freed, count
+            raise ValueError(tr("不认识的操作：{op}", op=str(what)[:40]))
+        freed = sum(_size(p) for p in targets)
+        for path in targets:
+            shutil.rmtree(path, ignore_errors=True) if path.is_dir() else path.unlink(missing_ok=True)
+    return {"freed": freed}
 
 
-def purge(ws, what: str, problem: str = "", jobs: list[dict] = ()) -> dict:
-    """캐시 비우기. what: work | orphans | history. jobs 는 이 논문의 작업 목록."""
-    root = files.folder(ws)
-    if what not in ("work", "orphans", "history"):
-        raise ValueError(tr("题目编号不对：{id}", id=str(what)[:40]))
-    if what == "orphans" and any(j.get("kind") == "render" and j.get("state") in ACTIVE for j in jobs or ()):
-        raise ValueError(tr("正在生成图，稍后再清理"))
-    if what == "history" and problem:
-        files._check_pid(problem)
-    with store.dir_lock(root):
-        if what == "work":
-            targets = list((root / "work").iterdir()) if (root / "work").is_dir() else []
-        elif what == "history":
-            bases = [root / "edits", root / "old"]  # 고친 기록, 다시 만들기 전의 해설
-            targets = [b / problem for b in bases if (b / problem).exists()] if problem else [p for b in bases if b.is_dir() for p in b.iterdir()]
-        else:  # 아무 해설·개념도 이름을 대지 않은 그림·영상
-            text = "".join(_text(p) for p in _walk(root / "lessons")) + _text(root / "concepts.json") + _saved_media_refs(root)
-            targets = [m for m in _walk(root / "media") if m.name not in text]
-        freed, count = _remove(root, targets)
-    return {"freed": freed, "files": count, "inventory": inventory(ws, list(jobs or ()))}
-
-
-def drop(app, ws, problems: list[str]) -> dict:
-    """해설 지우기（문제는 남는다）. 개념·그림은 두고, 안 쓰게 된 그림은 purge 가 치운다."""
-    pids = [str(p) for p in dict.fromkeys(problems or ())]
-    for pid in pids:
-        files._check_pid(pid)
-    jobs = app.study.list(ws.id)
-    for pid in pids:
-        if any(_mine(j, pid) for j in jobs):
-            raise ValueError(tr("正在生成，稍后再删"))
-    root = files.folder(ws)
-    done = []
-    with store.dir_lock(root):
-        for pid in pids:
-            _remove(root, [root / "lessons" / f"{pid}.json", root / "edits" / pid, root / "old" / pid, root / "work" / f"lesson-{pid}"])
-            done.append(pid)
-    return {"dropped": done, "inventory": inventory(ws, app.study.list(ws.id))}
+def everywhere(app) -> dict:
+    """모든 책의 해설 수（서재 전체에서 지우기 전에 보여 준다）."""
+    books = []
+    for ws in app.lib.all():
+        if not (ws.root / files.STUDY).is_dir():
+            continue
+        n, old = len(boards.ids(ws)), sum(_size(p) for p in _old(ws))
+        if n or old:
+            meta = (ws.load("paper") or {}).get("meta") or {}
+            books.append({"id": ws.id, "title": meta.get("title_zh") or meta.get("title_en") or ws.id, "lessons": n, "old_bytes": old})
+    return {"books": books}
 
 
 def reveal(ws) -> dict:
-    """study 폴더를 파일 탐색기로 연다."""
-    path = files.folder(ws)
-    reader_files.reveal(path)
-    return {"ok": True, "path": str(path)}
+    """이 책의 study 폴더를 탐색기에서 연다."""
+    folder = files.folder(ws)
+    reader_files.reveal(folder)
+    return {"folder": str(folder)}

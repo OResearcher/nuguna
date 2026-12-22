@@ -9,7 +9,8 @@
     "dev": "electron .",
     "start": "electron .",
     "build:editor": "node scripts/build_note_editor.cjs",
-    "build:coil": "node scripts/build-study-coil.mjs",
+    "build:plot": "node scripts/build_plot.cjs",
+    "test:plot": "node scripts/build_plot.cjs --test",
     "build:backend": "python scripts/build_backend.py",
     "dist": "npm run build:editor && npm run build:backend && electron-builder --publish never"
   },

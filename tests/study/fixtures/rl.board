@@ -1,0 +1,48 @@
+title 시정수는 코일이 저항을 만나 머뭇거리는 시간이에요
+R = 50 in [10, 100] step 5 { color: orange, label: "저항(Ω)" }
+L = 200 in [50, 400] step 10 { color: blue, label: "코일(mH)" }
+tau = L / R
+i(t) = 1 - e^(-t / tau)
+
+=== feel 코일이 있으면 전류가 천천히 차올라요
+row
+  svg 420 260
+    <battery x1="60" y1="210" x2="60" y2="60"/>
+    <resistor x1="60" y1="60" x2="210" y2="60" stroke="orange"/>
+    <coil x1="210" y1="60" x2="360" y2="60" stroke="blue"/>
+    <line x1="360" y1="60" x2="360" y2="210" stroke="ink"/>
+    <line x1="360" y1="210" x2="60" y2="210" stroke="ink"/>
+    <text x="135" y="35" text-anchor="middle">{{R}} Ω</text>
+    <text x="285" y="35" text-anchor="middle">{{L}} mH</text>
+  plot
+    y = i(x) for x in [0, 20] { color: purple }
+    y = 1 for x in [0, 20] { color: gray, dashed }
+    view x [0, 20] "시간(ms)" y [0, 1.1] "전류"
+text
+  코일은 전류가 갑자기 변하는 것을 막아요. 그래서 스위치를 켜도 전류가 천천히 차올라요.
+
+=== tau 시정수는 코일 나누기 저항이에요
+ask @{R}을 키우면 전류가 차오르는 데 걸리는 시간은 어떻게 될까요?
+  * 짧아져요 => 저항이 크면 마지막에 흐를 전류가 작아서 금방 다 차요.
+  길어져요 => 저항은 전류를 줄이지만 기다리는 시간은 늘리지 않아요.
+---
+plot
+  y = i(x) for x in [0, 20] { color: purple }
+  point (tau, i(tau)) { color: purple, label: "{{tau}} ms 에 63%" }
+  segment (tau, 0) to (tau, i(tau)) { color: purple, dashed }
+  view x [0, 20] "시간(ms)" y [0, 1.1] "전류"
+eq \tau = \frac{@{L}}{@{R}} = \frac{ {{L}} \,\text{mH}}{ {{R}} \,\Omega} = {{tau}}\,\text{ms}
+
+=== solve 이 문제의 숫자를 넣어요
+eq
+  \tau = \frac{L}{R} // 코일 나누기 저항
+  = \frac{0.2}{50} // 200 mH 는 0.2 H 예요
+  = 0.004 = 4 \times 10^{-3}\,\text{s} // 보기 ②
+goal 시정수가 2 ms 가 되게 저항을 바꿔 보세요
+  done abs(tau - 2) < 0.05 | 저항이 두 배가 되니 시간이 절반이 됐어요.
+  right R = 100
+  wrong R = 25 | 저항을 줄이면 시간이 더 길어져요
+plot 260
+  y = i(x) for x in [0, 20] { color: purple }
+  point (tau, i(tau)) { color: purple }
+  view x [0, 20] "시간(ms)" y [0, 1.1] "전류"

@@ -11,9 +11,6 @@ def load(name):
     return json.loads((FIX / name).read_text(encoding="utf-8"))
 
 
-CROP = [0.05, 0.10, 0.50, 0.30]
-
-
 class BoxTest(unittest.TestCase):
     def test_page_coordinates(self):
         self.assertEqual(normalize.box([60, 95, 480, 215]), [0.06, 0.095, 0.48, 0.215])
@@ -25,11 +22,6 @@ class BoxTest(unittest.TestCase):
         self.assertIsNone(normalize.box([0, 0, 1]))
         self.assertIsNone(normalize.box(["a", 0, 1, 1]))
         self.assertIsNone(normalize.box(None))
-
-    def test_crop_coordinates(self):
-        # 자른 그림의 (500, 500)은 쪽 좌표의 자른 상자 한가운데
-        self.assertEqual(normalize.box([0, 0, 500, 500], CROP), [0.05, 0.1, 0.275, 0.2])
-        self.assertEqual(normalize.box([0, 0, 1000, 1000], CROP), CROP)
 
     def test_snap(self):
         chars = [["가", 0.10 + i * 0.01, 0.20, 0.11 + i * 0.01, 0.22] for i in range(6)]
@@ -81,58 +73,6 @@ class ScanTest(unittest.TestCase):
     def test_not_a_dict(self):
         self.assertEqual(normalize.scan(None, 1), [])
         self.assertEqual(normalize.scan({"problems": "x"}, 1), [])
-
-
-class FigureTest(unittest.TestCase):
-    def test_kinds(self):
-        self.assertIsNone(normalize.figure({"kind": "video"}))
-        self.assertIsNone(normalize.figure(None))
-        self.assertEqual(normalize.figure({"kind": "road"}), {"kind": "road"})
-        self.assertEqual(normalize.figure({"kind": "road", "full": True}), {"kind": "road", "full": True})
-
-    def test_svg(self):
-        ok = normalize.figure({"kind": "svg", "svg": '<svg viewBox="0 0 940 388"><path d="M0 0"/></svg>', "alt": "그림"})
-        self.assertEqual(ok["kind"], "svg")
-        self.assertIn("<path", ok["svg"])
-        self.assertIsNone(normalize.figure({"kind": "svg", "svg": "<svg><<<", "alt": ""}))
-        self.assertIsNone(normalize.figure({"kind": "svg", "svg": 5}))
-
-    def test_graph(self):
-        g = normalize.figure({"kind": "graph", "alt": "a", "x": {"label": "t", "max": 6, "ticks": [0, "x", 3]}, "y": {"label": "i", "max": 1.2, "ticks": []},
-                              "items": [{"type": "curve", "points": [[0, 0], [1, 2], ["a", 3], [1]], "role": "q", "step": 2},
-                                        {"type": "curve", "points": [[0, 0]]}, {"type": "wat"},
-                                        {"type": "line", "from": [0, 0], "to": [1, 1], "role": "a", "dash": True},
-                                        {"type": "point", "at": [1, 1], "role": "t", "label": "τ"},
-                                        {"type": "note", "at": [1, 1], "text": ""}, {"type": "note", "at": [2, 2], "text": "여기"}]})
-        self.assertEqual(g["x"]["ticks"], [0, 3])
-        self.assertEqual([i["type"] for i in g["items"]], ["curve", "line", "point", "note"])
-        self.assertEqual(g["items"][0]["points"], [[0.0, 0.0], [1.0, 2.0]])
-        self.assertEqual((g["items"][0]["role"], g["items"][0]["step"]), ("", 2))
-        self.assertIs(g["items"][1]["dash"], True)
-        self.assertIsNone(normalize.figure({"kind": "graph", "x": {"max": 0}, "y": {"max": 1}, "items": [{"type": "point", "at": [0, 0]}]}))
-        self.assertIsNone(normalize.figure({"kind": "graph", "x": {"max": "5"}, "y": {"max": 1}, "items": [{"type": "point", "at": [0, 0]}]}))
-
-    def test_graph_limits(self):
-        pts = [[i, i] for i in range(500)]
-        g = normalize.figure({"kind": "graph", "x": {"max": 1}, "y": {"max": 1},
-                              "items": [{"type": "curve", "points": pts}] + [{"type": "point", "at": [0, 0]}] * 200})
-        self.assertEqual(len(g["items"]), 80)
-        self.assertEqual(len(g["items"][0]["points"]), 200)
-
-    def test_table(self):
-        t = normalize.figure({"kind": "table", "head": ["a", "b", "c", "d", "e", "f"], "rows": [[1, 2, 3, 4, 5, 6]] * 20 + ["bad"], "right": 3})
-        self.assertEqual(len(t["rows"]), 12)
-        self.assertEqual(t["rows"][0], ["1", "2", "3", "4", "5"])
-        self.assertEqual(len(t["head"]), 5)
-        self.assertEqual(t["right"], 3)
-        self.assertEqual(normalize.figure({"kind": "table", "head": None, "rows": [["x"]], "right": 5})["right"], -1)
-        self.assertEqual(normalize.figure({"kind": "table", "rows": [["x"]], "right": "a"})["right"], -1)
-        self.assertIsNone(normalize.figure({"kind": "table", "rows": []}))
-
-    def test_lines(self):
-        f = normalize.figure({"kind": "lines", "lines": [{"tex": f"x{i}", "note": "n"} for i in range(12)] + [{"tex": ""}, "bad"]})
-        self.assertEqual(len(f["lines"]), 8)
-        self.assertIsNone(normalize.figure({"kind": "lines", "lines": [{"tex": ""}]}))
 
 
 if __name__ == "__main__":

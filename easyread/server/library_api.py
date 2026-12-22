@@ -37,7 +37,7 @@ class LibraryLocation:
     def request(self, method: str, raw_path: str):
         path = unquote(urlparse(raw_path).path)
         protected = (method == "POST" and path not in (
-            "/api/library/move", "/api/library/inspect", "/api/library/pick-folder", "/api/library/reveal", "/api/shutdown", "/api/presence/keep"))
+            "/api/library/move", "/api/library/inspect", "/api/library/pick-folder", "/api/library/reveal", "/api/shutdown", "/api/presence/keep", "/api/board-room/done"))
         if method in ("GET", "HEAD"):
             protected = path.startswith(("/read/", "/study/", "/p/")) or (path.startswith("/api/p/") and not path.endswith("/versions"))
         entered = False

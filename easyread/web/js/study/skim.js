@@ -1,5 +1,5 @@
 /* 훑기（now.mode === "skim"）: 풀지 않고 문제와 답만 하나씩 여러 번 본다.
-   책 쪽 그림에서 문제 상자만 잘라 보여 주고（figures.js 의 clip）, 바로 아래에 답을 둔다. 넘기면 seen 이 하나 는다. */
+   책 쪽 그림에서 문제 상자만 잘라 보여 주고（clip.js）, 바로 아래에 답을 둔다. 넘기면 seen 이 하나 는다. */
 (function (PR) {
   "use strict";
   const S = () => PR.study;
@@ -9,11 +9,10 @@
   const $ = (sel) => document.querySelector("#stLesson " + sel);
   let drawn = "";
   const list = () => PR.studySchedule.order((S().data && S().data.problems) || [], S().setting("order", "concept"));
-  const answerText = (a) => (a.no > 0 && !/^[\u2460-\u2473]/.test(a.text || "") ? (CIRC[a.no - 1] || a.no) + "\u00a0" : "") + (a.text || "");
 
   /* 문제 그림이 없으면（쪽 그림이 아직 없을 때）글로 보여 준다 */
   function problemHtml(p) {
-    const img = PR.studyFigures.clip(p);
+    const img = S().clip(p);
     if (img) return img;
     return '<div class="st-clip st-textonly">' + S().rich(p.no + ". " + (p.text || "")) + (p.choices || []).map((c, i) => "<p>" + (CIRC[i] || i + 1) + " " + S().rich(c) + "</p>").join("") + "</div>";
   }
@@ -21,7 +20,7 @@
     const a = p.answer || {};
     const bar = (cls, inner) => '<div class="st-answerbar' + cls + '"><span class="st-goal-label">' + esc(t("正确答案")) + "</span>" + inner + '<span class="st-from">' + esc(t("第 {page} 页 {no} 题", { page: p.page, no: p.no })) + (a.from === "user" || a.from === "ai" ? " · " + esc(a.from === "user" ? t("已由你填入") : t("由 AI 解出")) : "") + "</span></div>";
     if (!a.from) return bar(" st-unknown", '<span class="st-goal blank">' + esc(t("答案未知")) + '</span><button type="button" class="st-quiet" data-st-fixans="' + esc(p.id) + '">' + esc(t("去补上答案")) + "</button>");
-    return bar("", '<span class="st-goal">' + S().rich(answerText(a)) + "</span>");
+    return bar("", '<span class="st-goal">' + S().rich(S().answerText(p)) + "</span>");
   }
 
   function render() {

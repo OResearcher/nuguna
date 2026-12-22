@@ -11,8 +11,10 @@ from unittest.mock import patch
 
 from easyread.app import config
 from easyread.server import server
-from easyread.study import visuals
+from easyread.study.board import session
+from easyread.study.board.room import Room
 from tests.study import sample
+from tests.study.fake_room import SOURCE, FakeRoom
 
 PID = sample.PID
 T1 = "2026-12-20T10:00:00.000+09:00"
@@ -27,6 +29,7 @@ class StudyApiTest(unittest.TestCase):
         cls.old_app = getattr(server.Handler, "app", None)
         os.environ["EASYREAD_LIBRARY"] = cls.tmp.name
         server.Handler.app = cls.app = server.App(config.load())
+        cls.app.board_room = FakeRoom()
         cls.engine = patch("easyread.study.jobs.StudyJobs._engine", cls.fake_engine)  # 실제 CLI를 부르지 않는다
         cls.engine.start()
         cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
@@ -77,7 +80,7 @@ class StudyApiTest(unittest.TestCase):
     def test_overview(self):
         status, data = self.json(f"/api/p/{PID}/study")
         self.assertEqual(status, 200)
-        self.assertEqual(set(data), {"id", "title", "token", "pages", "problems", "scanned", "concepts", "state", "answers", "jobs", "target"})
+        self.assertEqual(set(data), {"id", "title", "token", "pages", "problems", "scanned", "state", "answers", "jobs", "target", "can_make"})
         self.assertEqual(len(data["problems"]), 3)
         self.assertEqual(data["scanned"]["12"]["count"], 3)
         self.assertEqual(data["token"], self.app.token)
@@ -86,21 +89,66 @@ class StudyApiTest(unittest.TestCase):
 
     def test_lesson(self):
         status, data = self.json(f"/api/p/{PID}/study/lesson/p012-01")
-        self.assertEqual(status, 200)
-        self.assertEqual(data["lesson"]["id"], "p012-01")
-        self.assertEqual(data["concept"]["id"], data["lesson"]["concept"])
-        status, data = self.json(f"/api/p/{PID}/study/lesson/p012-02")
-        self.assertEqual((status, data), (200, {"lesson": None, "concept": None, "can": {"film": False}}))
+        self.assertEqual((status, data["lesson"]["id"], data["draft"]), (200, "p012-01", None))
+        self.assertTrue(data["photo"]["src"].startswith(f"/p/{PID}/pages/"))
+        self.assertIsNone(self.json(f"/api/p/{PID}/study/lesson/p012-02")[1]["lesson"])
+        self.assertEqual(self.json(f"/api/p/{PID}/study/history/p012-01"), (200, {"versions": []}))
+        self.assertEqual(self.json(f"/api/p/{PID}/study/back", {"problem": "p012-01"})[0], 400)
 
-    def test_film(self):
-        with patch.object(visuals.get("manim"), "available", lambda: True), \
-                patch.object(self.app.study, "render_pending", lambda ws, pid, *a: [{"id": "j1"}]):
-            self.assertEqual(self.json(f"/api/p/{PID}/study/film", {"problem": "p012-02"})[0], 400)
-            self.assertTrue(self.json(f"/api/p/{PID}/study/lesson/p012-01")[1]["can"]["film"])
-            status, data = self.json(f"/api/p/{PID}/study/film", {"problem": "p012-01"})
-            self.assertEqual((status, data), (200, {"jobs": [{"id": "j1"}]}))
-            data = self.json(f"/api/p/{PID}/study/lesson/p012-01")[1]
-            self.assertEqual((data["concept"]["scenes"][0]["id"], data["can"]["film"]), ("film", False))
+    def test_lesson_skips_made_ones_unless_asked_again(self):
+        url = f"/api/p/{PID}/study/lesson"
+        self.assertEqual(self.json(url, {"problems": ["p012-01"]}), (200, {"jobs": []}))
+        with patch.object(self.app.study, "submit", return_value=[]) as submit:
+            self.json(url, {"problems": ["p012-01"], "again": True, "request": "더 쉽게"})
+        self.assertEqual((submit.call_args.args[2], submit.call_args.kwargs["request"]), (["p012-01"], "더 쉽게"))
+
+    def test_lesson_needs_the_drawing_window(self):
+        with patch.object(self.app.board_room, "opened", False):
+            status, data = self.json(f"/api/p/{PID}/study/lesson", {"problems": ["p012-02"]})
+            self.assertEqual((status, self.json(f"/api/p/{PID}/study")[1]["can_make"]), (400, False))
+        self.assertTrue(data["error"])
+
+    def test_tools_reach_the_open_session_only(self):
+        url = f"/api/p/{PID}/study/tool"
+        with session.Session(self.app.board_room, self.app.lib.ws(PID), "p012-02", "make", {}) as s:
+            self.assertEqual(self.json(url, {"session": s.id, "name": "help"}, token=False)[0], 403)
+            status, data = self.json(url, {"session": s.id, "name": "edit", "args": {"source": SOURCE}})
+            self.assertEqual((status, data["error"]), (200, False))
+        self.assertTrue(self.json(url, {"session": s.id, "name": "help"})[1]["error"])
+
+    def test_manage_drop_restore(self):
+        base = f"/api/p/{PID}/study/"
+        self.assertEqual([r["problem"] for r in self.json(base + "manage")[1]["lessons"]], ["p012-01"])
+        self.assertEqual(self.json(base + "drop", {"problems": ["p012-01"]}, token=False)[0], 403)
+        for bad in ({}, {"problems": []}, {"problems": "p012-01"}, {"problems": ["../x"]}):
+            self.assertEqual(self.json(base + "drop", bad)[0], 400, bad)
+        status, got = self.json(base + "drop", {"problems": ["p012-01"]})
+        self.assertEqual((status, got["dropped"]), (200, ["p012-01"]))
+        self.assertIsNone(self.json(base + "lesson/p012-01")[1]["lesson"])
+        self.assertEqual(self.json(base + "restore", {"batch": got["batch"]})[1]["restored"], ["p012-01"])
+        self.assertEqual(self.json(base + "clean", {"what": "all"})[0], 400)
+
+    def test_every_book_at_once(self):
+        self.assertEqual([(b["id"], b["lessons"]) for b in self.json("/api/study/lessons")[1]["books"]], [(PID, 1)])
+        self.assertEqual(self.json("/api/study/drop", {}, token=False)[0], 403)
+        books = self.json("/api/study/drop", {})[1]["books"]
+        self.assertEqual(books[0]["dropped"], ["p012-01"])
+        self.assertEqual(self.json("/api/study/restore", {"books": books})[1]["books"][0]["restored"], ["p012-01"])
+        self.assertEqual(self.json("/api/study/clean", {})[1], {"freed": 0})
+        self.assertEqual(self.json("/api/study/nope", {})[0], 404)
+
+    def test_board_room_routes(self):
+        with patch.object(self.app, "board_room", Room()) as room:
+            self.assertEqual(self.json("/api/board-room/next?wait=0")[1]["work"], None)
+            got = []
+            t = threading.Thread(target=lambda: got.append(room.run({"kind": "check"}, limit=10)))
+            t.start()
+            work = self.json("/api/board-room/next?wait=5")[1]["work"]
+            self.assertEqual(self.json("/api/board-room/done", {"id": work["id"], "result": {}}, token=False)[0], 403)
+            self.assertEqual(self.json("/api/board-room/done", {"id": work["id"], "result": {"title": "x"}})[1], {"ok": True})
+            t.join(5)
+        self.assertEqual(got, [{"title": "x"}])
+        self.assertIn(b"board-room.js", self.request("/board-room")[2])
 
     def test_jobs_and_unknown_paths(self):
         status, data = self.json(f"/api/p/{PID}/study/jobs")
@@ -142,6 +190,16 @@ class StudyApiTest(unittest.TestCase):
             for extra in ({"ahead": True}, {}, {"ahead": "true"}):
                 self.assertEqual(self.json(url, {"problems": ["p012-02"], **extra})[0], 200)
         self.assertEqual([c.kwargs["ahead"] for c in submit.call_args_list], [True, False, False])
+
+    def test_a_deleted_lesson_does_not_come_back_by_itself(self):
+        url = f"/api/p/{PID}/study/"
+        batch = self.json(url + "drop", {"problems": ["p012-01"]})[1]["batch"]
+        self.addCleanup(self.json, url + "restore", {"batch": batch})
+        with patch.object(self.app.study, "submit", return_value=[]) as submit:
+            self.assertEqual(self.json(url + "lesson", {"problems": ["p012-01"], "ahead": True}), (200, {"jobs": []}))
+            submit.assert_not_called()
+            self.json(url + "lesson", {"problems": ["p012-01"]})  # 직접 누르면 만든다
+        submit.assert_called_once()
 
     def test_lesson_cancel_validation(self):
         self.assertEqual(self.json(f"/api/p/{PID}/study/lesson", {"problems": ["p012-99"]})[0], 400)

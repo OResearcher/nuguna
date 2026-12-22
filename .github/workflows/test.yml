@@ -80,6 +80,17 @@ jobs:
           curl -sf http://127.0.0.1:8799/web/css/base.css -o /dev/null
           echo OK
 
+  plot:
+    # 题集讲解的图形引擎（scripts/plot → easyread/web/vendor/study-plot.js）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci --ignore-scripts
+      - run: npm run test:plot
+
   start-sh:
     # Linux 的一键启动脚本
     runs-on: ubuntu-latest
@@ -101,12 +112,13 @@ jobs:
   harness:
     name: EasyRead acceptance
     if: always()
-    needs: [test, start-sh, reader]
+    needs: [test, plot, start-sh, reader]
     runs-on: ubuntu-latest
     steps:
       - name: Require all suites to pass
         env:
           TEST: ${{ needs.test.result }}
+          PLOT: ${{ needs.plot.result }}
           START: ${{ needs.start-sh.result }}
           READER: ${{ needs.reader.result }}
-        run: test "$TEST/$START/$READER" = success/success/success
+        run: test "$TEST/$PLOT/$START/$READER" = success/success/success/success

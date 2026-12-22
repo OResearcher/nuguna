@@ -31,7 +31,7 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 | GET | `/api/library` | 文献库列表 `items`（每篇的 `id`、标题、作者、DOI、进度、笔记数等）和写操作要用的 `token` |
 | GET | `/api/p/<id>/answer-templates` | 返回三种内置回答方式的实际提示词，标准回答中的语言按当前论文解析 |
 | POST | `/api/chat/templates` | 传 `action`（默认 `create`，也可 `update`、`delete`）与自建模板 `id`；新建、编辑另传 `name` 和 `prompt`。编辑、删除可附上操作前的模板 `previous` 来检查并发更改。返回更新后的 `answer_prompts` |
-| POST | `/api/p/<id>/chat` | 阅读器流式问答。`answer_style` 可指定内置模式或自定义模板 ID。省略时继承当前对话，新对话取 `config.answer_prompts.default`。可选 `library_scope` 为 `{}`（全库）、`{"category":"…"}` 或 `{"papers":[…]}`。检索后返回 `sources` 和 `missing` 事件，并保存到该条回答。省略或传 null 使用当前论文。题集模式可传 `study`：`{"problem": "p012-01", "scene": "…"}`，服务端把这道题和这一步加进上下文 |
+| POST | `/api/p/<id>/chat` | 阅读器流式问答。`answer_style` 可指定内置模式或自定义模板 ID。省略时继承当前对话，新对话取 `config.answer_prompts.default`。可选 `library_scope` 为 `{}`（全库）、`{"category":"…"}` 或 `{"papers":[…]}`。检索后返回 `sources` 和 `missing` 事件，并保存到该条回答。省略或传 null 使用当前论文。题集模式可传 `study`：`{"problem": "p012-01", "step": "…", "values": {"a": 2}}`，服务端把这道题和这一步加进上下文，用 Claude Code 或 Codex 时 AI 还能直接改讲解：每改一次发一个 `study_edit` 事件（`problem`、`version`、`steps`、`show`） |
 | POST | `/api/library/ask` | 传 `query`；自动检索可附 `category`，手动选文献则传 `papers` ID 数组。返回回答、来源、用量和未提供正文的所选论文 |
 | POST | `/api/p/{id}/suggest-categories` | 用默认问答模型生成分类候选；若已有待审建议，返回该建议 |
 | POST | `/api/p/{id}/review-categories` | 传建议 `id` 和确认的 `categories` 数组，空数组表示跳过 |
@@ -42,22 +42,30 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 | GET | `/api/p/{id}/export?format=epub` | 导出 EPUB 3.0（`application/epub+zip`），包含译文、原文、图表、划线与笔记。公式嵌入为 SVG，无法转换时保留 TeX 原文。不带 `format` 时导出离线 HTML（`mobile=1` 导出手机版） |
 | GET | `/read/{id}` | 阅读页，可加 `#段落id` 定位 |
 | GET | `/study/{id}` | 题集模式页面 |
-| GET | `/api/p/{id}/study` | 题集模式的全部数据：`id`、`title`、`token`、`pages`（`n`、`w`、`h`、`img`）、`problems`（已套用 `fixes`、不含隐藏题，每题带 `lesson` 是否已有讲解）、`scanned`（已找题的页，`count`、`at`、`by`）、`concepts`（`id`、`name`、`one`）、`state`、`answers`、`jobs`、`target` |
-| GET | `/api/p/{id}/study/lesson/{题 id}` | `{"lesson": …\|null, "concept": …\|null, "can": {"film": bool}}`：这道题的讲解和它用的公共概念；`can.film` 为真表示可以做视频（装了 Manim、还没有视频场景；旧讲解按概念，`schema` 2 的讲解按讲解本身） |
+| GET | `/api/p/{id}/study` | 题集模式的全部数据：`id`、`title`、`token`、`pages`（`n`、`w`、`h`、`img`）、`problems`（已套用 `fixes`、不含隐藏题，每题带 `lesson` 是否已有讲解）、`scanned`（已找题的页，`count`、`at`、`by`）、`state`、`jobs`、`target`、`can_make`（桌面版的绘图窗口是否在线，不在线就不能做讲解） |
+| GET | `/api/p/{id}/study/lesson/{题 id}` | `{"lesson": 讲解\|null, "draft": 正在做的稿子\|null, "photo": 题目图\|null}`。讲解的格式见 [data-format.md](data-format.md) |
+| GET | `/api/p/{id}/study/history/{题 id}` | `{"versions": [{"version", "at", "title", "from", "model"}]}`：以前的版本，新的在前 |
+| GET | `/api/p/{id}/study/manage` | 讲解管理：`lessons`（每份讲解的题、标题、步数、大小、版本数）、`making`、`trash`、`old`（旧方式留下的文件）、`folder` |
 | GET | `/api/p/{id}/study/jobs` | `{"jobs": […]}`：本篇最近 30 个任务，只在内存里，重启后清空 |
 | POST | `/api/p/{id}/study/state` | `{"ops": […], "client": "…"}`，返回 `{"rev", "state"}`。ops 幂等，`at`（ISO 时间）较新的赢，相同则后到的赢：`settings`、`at`、`mark`、`mark_del`、`seen`、`why`、`why_del`（旧版“为什么？”，只为兼容旧页面保留）、`fix`。未知操作或非法值返回 400，且整批都不保存 |
 | POST | `/api/p/{id}/study/scan` | `{"pages": [12, 13], "model": "", "effort": "", "again": false}`，一次最多 5 页，已找过的页只有 `again` 为真才重做。返回 `{"jobs": […]}`，每页一个任务 |
-| POST | `/api/p/{id}/study/lesson` | `{"problems": ["p012-01"], "model", "effort", "again"}`，一次最多 5 题。默认校验后一次保存正文和静态图，可选媒体另行制作。关闭 `settings.structured` 时沿用先存文字再逐张画图的流程；中途取消后再提交会接着做。`ahead` 为 `true` 表示预先生成，排在其他任务之后；同一题仍在排队时不带 `ahead` 再提交，会提前执行。返回 `{"jobs": […]}` |
-| POST | `/api/p/{id}/study/film` | `{"problem": "p012-01", "model", "effort"}`：加视频场景（id `film`）并开始制作：旧讲解加在概念的 `scenes[0]`，`schema` 2 的讲解加在 `why.scene` 后面。返回 `{"jobs": […]}`；没有讲解或没装 Manim 返回 400 |
-| POST | `/api/p/{id}/study/figures` | `{"problem", "at": 讲解的 at, "shots": [{"scene", "image": PNG data URL, "bad": [量出来的问题]}]}`：页面把 `lesson.look.scenes` 里的图画出来、量好、截图送来，服务端建一个 `look` 任务对照文字检查并修改。讲解已换新、不需要检查或正在做时返回空的 `jobs` |
-| POST | `/api/p/{id}/study/render` | `{"problem", "scene", "model", "effort", "fresh"}`：重做图（视频、图表），不给 `scene` 就是这道题的全部。`fresh` 为 `true` 时视频连脚本和代码一起从头做。返回 `{"jobs": […]}` |
+| POST | `/api/p/{id}/study/lesson` | `{"problems": ["p012-01"], "model", "effort", "again", "request"}`，一次最多 40 题。`request` 是重做时的要求（如“多用三维图”）。`ahead` 为 `true` 表示预先生成，排在其他任务之后，并跳过删除过讲解的题；同一题仍在排队时不带 `ahead` 再提交，会提前执行。返回 `{"jobs": […]}` |
+| POST | `/api/p/{id}/study/back` | `{"problem", "version"}`：回到以前的版本（不给 `version` 就是上一版），返回 `{"lesson"}`。现在的版本也会留下，可以再换回来 |
+| POST | `/api/p/{id}/study/drop` | `{"problems": ["p012-01", …] 或 "all", "stop": false}`：删除讲解（移到 `study/trash/`）。正在做的跳过，`stop` 为 `true` 时停下并一起删除。返回 `{"dropped", "skipped", "batch"}` |
+| POST | `/api/p/{id}/study/restore` | `{"batch"}`：恢复一批删除的讲解。这期间重新做过的题保留新讲解，列在 `kept` 里 |
+| POST | `/api/p/{id}/study/clean` | `{"what": "trash"\|"old"}`：彻底删除回收的讲解，或 1.7 及以前的旧讲解文件。返回 `{"freed": 字节数}` |
+| POST | `/api/p/{id}/study/reveal` | 在文件管理器里打开 `study/` |
+| POST | `/api/p/{id}/study/tool` | AI 做讲解时用的工具（`easyread/study/mcp_server.py` 转发）：`{"session", "tool", "args"}` |
+| GET | `/api/study/lessons` | 整个文献库里每本书的讲解数和大小 |
+| POST | `/api/study/drop`、`/api/study/restore`、`/api/study/clean` | 对所有书一起删除、恢复（`{"books": [{"id", "batch"}]}`）、清理旧讲解文件 |
+| GET | `/api/board-room/next` | 桌面版的隐藏窗口（`electron/board-room.cjs`）来取要画的讲解；画好后用 POST `/api/board-room/done` 送回图片和错误 |
 | POST | `/api/p/{id}/study/cancel` | `{"job": "j3"}`，返回 `{"jobs": […]}` |
 | POST | `/api/p/{id}/study/clear` | 从列表里去掉结束的任务：`{"job": "j3"}` 只去掉这一个（进行中的不动），不传则去掉所有完成、取消的（出错的留着）。返回 `{"jobs": […]}` |
 | GET | `/open?sha256=<完整 SHA-256>&block=<段落 id>` | 按指纹打开论文；也可用 `id=<论文 id>`。找到就跳到阅读页，找不到回文献库 |
 
-讲解的 `schema` 仍为 2。带 `explanation.version = 1` 时按顺序显示所有场景。设置 `structured` 是文档级布尔值，缺省为真。书本或用户指定的答案与独立求解冲突、复查仍有错误或生成期间原题或讲解已改变时，任务返回 `error`，原讲解保留。重试时可复用同一输入的已验证计划和复查意见。串联 RL 及支持的同轴曲线可制作视频，入口以 `can.film` 为准。
+做讲解由 AI 边写边看：它用 `problem`、`help`、`edit`、`look`、`calc`、`finish` 六个工具修改一份讲解稿，`look` 把稿子画出来的样子以图片返回，看过每一步才能 `finish`。设计见 [study-board-design.md](study-board-design.md)。书上或用户指定的答案与 AI 自己算出的不一致时，讲解里会写明。
 
-题集模式的任务是 `{"id", "kind": "scan"|"lesson"|"look"|"render", "key", "state": "queued"|"running"|"done"|"error"|"cancelled", "error", "model", "at", "started", "done_at", "prio"}`。`at` 是提交时间，`started` 是开始执行的时间（排队时为空），`prio` 越小越先执行（讲解 1、找题 2、预先生成的讲解 3）。制作图的任务（`render`，`key` 是“题 id/场景 id”）另走一条队列、一次做一个，图表（1）排在视频（2）前面；它带 `stage`（`""`、`plan` 写脚本、`code` 写代码、`render` 渲染），概念场景还带 `concept`（概念 id），同一概念的视频只建一个任务。生成讲解（`lesson`）的 `stage` 是 `write`（写文字和检查）、`draw`（画图，另带 `done`、`total`），检查图（`look`）的是 `fix`。同一 `kind` 和 `key` 在排队或运行时不会重复建立，直接返回原任务。`model` 取“问 AI”模型名单（`GET /api/chat/models`）里的 `id`，为空用设置里这一用途的模型（`chat.study`，见该接口的 `study`），再没有就用默认模型；任务的 `role` 是 `scan`（找题）或 `lesson`（讲解）。题集模式的问 AI 用 `POST /api/p/<id>/chat`（带 `study`）。`effort` 为空表示默认，不被该模型接受的值返回 400。
+题集模式的任务是 `{"id", "kind": "scan"|"lesson", "key", "state": "queued"|"running"|"done"|"error"|"cancelled", "error", "model", "at", "started", "done_at", "prio"}`。`at` 是提交时间，`started` 是开始执行的时间（排队时为空），`prio` 越小越先执行（讲解 1、找题 2、预先生成的讲解 3）。讲解任务另带 `stage`（现在在做什么）、`done` 和 `total`（看过的步数和全部步数）、`request`。同一 `kind` 和 `key` 在排队或运行时不会重复建立，直接返回原任务。`model` 取“问 AI”模型名单（`GET /api/chat/models`）里的 `id`，为空用设置里这一用途的模型（`chat.study`，见该接口的 `study`），再没有就用默认模型；任务的 `role` 是 `scan`（找题）或 `lesson`（讲解）。题集模式的问 AI 用 `POST /api/p/<id>/chat`（带 `study`）。`effort` 为空表示默认，不被该模型接受的值返回 400。
 
 `/api/p/{id}/state` 是阅读页自己用的：会把论文标记成"打开过"、触发补图，外部工具读数据请用上面的 `part/*`。
 
