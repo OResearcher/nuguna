@@ -46,7 +46,7 @@
     const seen = new Set();
     return {
       title: doc.title,
-      missing: doc.missing,
+      unclear: doc.unclear,
       problems: problems.filter((p) => { const k = p.line + p.message; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => a.line - b.line).slice(0, 40),
       steps: doc.steps.map((s) => ({ id: s.id, title: window.StudyBoard.plainTitle(s.title), line: s.line, end: s.end, parts: s.parts.length, symbols: s.symbols, kinds: window.StudyBoardDoc.cellsOf(s).map((c) => c.kind),
         sliders: s.uses.map((n) => { const p = s.env.params.find((q) => q.name === n); return { name: n, min: p.min, max: p.max, value: p.value }; }) })),

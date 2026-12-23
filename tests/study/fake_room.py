@@ -46,4 +46,4 @@ class FakeRoom:
         lines = work["source"].split("\n")
         return {"title": lines[0].removeprefix("title "), "steps": steps(work["source"]),
                 "problems": [{"line": i, "message": "bad line"} for i, x in enumerate(lines, 1) if "BAD" in x],
-                "missing": [{"line": i, "message": "what Q means"} for i, x in enumerate(lines, 1) if x == "eq Q" and "  Q | " not in work["source"]]}
+                "unclear": [{"line": i, "message": "what Q means"} for i, x in enumerate(lines, 1) if x == "eq Q" and "  Q | " not in work["source"]]}

@@ -1,6 +1,6 @@
 /* 수식 속 글자（R, X_L, \omega_n）와 그 뜻. 원고의 symbols 칸이 뜻을 적고, 여기서 식에 든 글자를 찾아
    식 아래에 뜻을 붙이고（legend）, 글자를 누르거나 가리키면 뜻을 띄운다（tips）.
-   글자 찾기는 화면 없이도 돈다: 숨은 창이 뜻 없는 글자를 AI 에게 알려 준다（missing）. */
+   글자 찾기는 화면 없이도 돈다: 숨은 창이 뜻 없는 글자를 AI 에게 알려 준다. */
 (function (root, make) {
   if (typeof module === "object" && module.exports) module.exports = make();
   else root.StudyBoardSymbols = make();

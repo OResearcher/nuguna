@@ -311,13 +311,13 @@
       const ctx = { fail }, raw = readCells(lines.slice(i + 1, j), ctx);
       raw.defs.forEach((d) => {
         const name = (/^([A-Za-z]\w*)\s*(?:=|\()/.exec(d.text) || [])[1], old = name && base.names.find((x) => x.name === name);
-        if (old) fail(d.n, `${name} is already defined for the whole board on line ${old.line}; use another name in this step`);
+        if (old) fail(d.n, `${name} is already defined for the whole board on line ${old.line}; so this step cannot change it. Move it from the top into the steps that use it, or use another name here`);
       });
       const own = raw.defs.filter((d) => !base.names.some((x) => new RegExp("^" + x.name + "\\s*(=|\\()").test(d.text)));
       const env = own.length ? envOf(top.concat(own)) : base;
       if (env !== base) env.errors.filter((e) => own.some((d) => d.n === e.line)).forEach((e) => fail(e.line, unknown(e.message)));
       const known = new Map(), parts = [[]];
-      env.params.forEach((p) => { const one = p.label && Symbols.letters(Symbols.nameTex(p.name))[0]; if (one) known.set(one.key, { key: one.key, tex: Symbols.nameTex(p.name), meaning: p.label, unit: "", n: p.line }); });
+      env.params.forEach((p) => { const one = saysMore(p) && Symbols.letters(Symbols.nameTex(p.name))[0]; if (one) known.set(one.key, { key: one.key, tex: Symbols.nameTex(p.name), meaning: p.label, unit: "", n: p.line }); });
       meanings.forEach((s, key) => known.set(key, s));
       raw.cells = raw.cells.filter((c) => c.kind !== "symbols" || (readSymbols(c.lines, env, known, fail), false));
       raw.cells.forEach((c) => { if (c.kind === "break") parts.push([]); else parts[parts.length - 1].push(readCell(c, env, ctx)); });
@@ -332,9 +332,26 @@
     }
     if (steps.length > MAX_STEPS) fail(steps[MAX_STEPS].line, `At most ${MAX_STEPS} steps`);
     errors.sort((a, b) => a.line - b.line);
-    return { title, steps, errors, env: base, source: text, missing: unexplained(missing) };
+    return { title, steps, errors, env: base, source: text, unclear: unexplained(missing).concat(numbered(steps)).sort((a, b) => a.line - b.line) };
   }
-  /* 뜻을 적지 않은 글자. 오류와 따로 둔다: 이미 만든 해설은 그대로 보이고, 새로 쓰거나 고칠 때만 채우게 한다（board-room.js） */
+  /* unclear: 그려지기는 하지만 배우는 사람이 헷갈릴 것들. 오류와 따로 둔다: 이미 만든 해설은 그대로 보이고, 새로 쓸 때만 꼭 고치게 한다（session.py） */
+  /* 단계마다 번호를 붙인 이름（L2, L3, L5）은 화면에 L₂, L₃, L₅ 라는 다른 글자로 보인다. R1 과 R2 가 한 단계에 함께 있으면 정말 다른 것이다 */
+  function numbered(steps) {
+    const seen = new Map();
+    for (const step of steps) {
+      const parts = step.env.names.map(({ name }) => /^([A-Za-z]+?)(\d*)$/.exec(name)).filter(Boolean);
+      for (const p of step.env.params) {
+        const [, base, digits] = /^([A-Za-z]+?)(\d*)$/.exec(p.name) || [];
+        if (!base || p.line < step.line || parts.filter((m) => m[1] === base).length > 1) continue;
+        seen.set(base, (seen.get(base) || []).concat({ name: p.name, digits, line: p.line }));
+      }
+    }
+    return [...seen].flatMap(([base, list]) => {
+      const names = [...new Set(list.map((x) => x.name))];
+      return names.length < 2 ? [] : list.filter((x) => x.digits).map((x) => ({ line: x.line, message: `${x.name} is drawn as a new letter, so one thing gets a different name in each step (${names.join(", ")}). Call it ${base} in every step; each step may define its own ${base}` }));
+    });
+  }
+  /* 뜻을 적지 않은 글자 */
   function unexplained(missing) {
     const byLine = new Map();
     missing.forEach((m) => byLine.set(m.n, (byLine.get(m.n) || []).concat(m.key)));
@@ -346,6 +363,8 @@
     return Symbols.read(list, into, fail);
   }
   /* 칸 이름을 잘못 쓴 줄은 정의로 읽힌다: 무엇을 쓸 수 있는지 같이 말한다 */
+  /* "L(H)" 처럼 제 이름뿐인 이름표는 뜻이 아니다 */
+  const saysMore = (p) => { const words = p.label.replace(/\([^)]*\)/g, "").trim(); return !!words && words !== p.name && words !== p.name.replace(/\d+$/, ""); };
   const unknown = (message) => (/^(Unknown name|Expected|Nothing to plot|Unexpected|Only values)/.test(message) ? message + `. A cell line starts with one of: ${CELLS.join(", ")}` : message);
   const cellsOf = (step) => step.parts.flat().flatMap((c) => (c.kind === "row" ? c.cells || [] : [c]));
 

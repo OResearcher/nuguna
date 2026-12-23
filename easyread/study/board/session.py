@@ -41,7 +41,7 @@ class Session:
         self.source = "" if mode == "make" else now.get("source", "")
         self.old = now.get("source", "") if mode == "make" else ""
         self.steps: list[dict] = []  # 마지막으로 그려 본 단계들 {id, title, line, end, …}
-        self.title, self.problems, self.missing = now.get("title", ""), [], []
+        self.title, self.problems, self.unclear = now.get("title", ""), [], []
         self.seen: dict[str, str] = {}  # 단계 id → 사진으로 본 원고 조각
         self.finished, self.answer = False, None
         self._busy = threading.Lock()  # 도구 하나씩: 원고를 두 손이 고치지 않는다
@@ -148,19 +148,19 @@ class Session:
         text = self._changed(args)
         if text == self.source:
             raise ToolError("nothing changed")
-        kept = self.source, self.steps, self.title, self.problems, self.missing
+        kept = self.source, self.steps, self.title, self.problems, self.unclear
         self.source = text
         try:
             self._check()
         except Exception:
-            self.source, self.steps, self.title, self.problems, self.missing = kept
+            self.source, self.steps, self.title, self.problems, self.unclear = kept
             raise
         changed = [s["id"] for s in self.steps if before.get(s["id"]) != self._piece(s)]
         if self.problems:
             listed = "\n".join(f"{p['line']}: {p['message']}" + self._quote(p["line"]) for p in self.problems)
             if self.mode == "chat":  # 배우는 사람의 해설을 깨진 채로 두지 않는다
                 broken = self.source
-                self.source, self.steps, self.title, self.problems, self.missing = kept
+                self.source, self.steps, self.title, self.problems, self.unclear = kept
                 return _bad(f"not saved; the board stays as it was. Problems (line: message) in your version:\n{listed}\n\nYour version around them:\n{around(broken, listed)}")
             return f"Written, with problems to fix (line: message):\n{listed}\n\n{self._outline()}"
         if self.mode == "make":
@@ -171,7 +171,7 @@ class Session:
         show = str(args.get("show") or "")
         show = show if any(s["id"] == show for s in self.steps) else (changed[0] if changed else "")
         self._saved(board, changed, show)
-        return f"Saved as version {board['version']}; the learner sees it now. Changed steps: {', '.join(changed) or 'none'}.\n{self._outline()}" + self._letters()
+        return f"Saved as version {board['version']}; the learner sees it now. Changed steps: {', '.join(changed) or 'none'}.\n{self._outline()}" + self._doubts()
 
     def _changed(self, args: dict) -> str:
         whole, edits = args.get("source"), args.get("edits")
@@ -228,9 +228,9 @@ class Session:
     def _check(self) -> None:
         res = self.room.run(self._work("check"), self.cancel)
         self.steps, self.title, self.problems = res.get("steps") or [], str(res.get("title") or ""), res.get("problems") or []
-        self.missing = res.get("missing") or []
-        if self.mode == "make":  # 새 해설은 글자마다 뜻이 있어야 끝난다. 이미 있는 해설을 고칠 때는 알려만 준다
-            self.problems = sorted(self.problems + self.missing, key=lambda p: p["line"])
+        self.unclear = res.get("unclear") or []
+        if self.mode == "make":  # 새 해설은 헷갈릴 것이 없어야 끝난다. 이미 있는 해설을 고칠 때는 알려만 준다
+            self.problems = sorted(self.problems + self.unclear, key=lambda p: p["line"])
 
     def _piece(self, step: dict) -> str:
         """단계의 글, 모두가 쓰는 머리 부분, 이 단계에 보이는 글자의 뜻. 이것이 같으면 화면도 같다."""
@@ -245,10 +245,10 @@ class Session:
     def _outline(self) -> str:
         return "Steps: " + "; ".join(f"{s['id']} (lines {s['line']}-{s['end']}" + (", sliders " + " ".join(x["name"] for x in s["sliders"]) if s.get("sliders") else "") + ")" for s in self.steps)
 
-    def _letters(self) -> str:
-        """채팅에서 고친 뒤: 아직 뜻을 말해 주지 않은 글자들."""
-        rows = [f"{p['line']}: {p['message']}" for p in self.missing[:8]]
-        return "\n\nSaved, but the app cannot show what these letters mean yet. If they belong to what you changed, add them to the symbols block (not as a table or text):\n" + "\n".join(rows) if rows else ""
+    def _doubts(self) -> str:
+        """채팅에서 고친 뒤: 뜻이 없는 글자처럼 배우는 사람이 헷갈릴 것들."""
+        rows = [f"{p['line']}: {p['message']}" for p in self.unclear[:8]]
+        return "\n\nSaved, but the learner could get lost here. Fix what belongs to your change (meanings of letters go in the symbols block, not in a table or text):\n" + "\n".join(rows) if rows else ""
 
     def _quote(self, n: int) -> str:
         lines = self.source.split("\n")
