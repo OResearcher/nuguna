@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from ..app.i18n import tr
-from ..study import files, manage, whys
+from ..study import files, manage, reread, whys
 from ..study.board import session
 from ..study.board import store as boards
 from ..study.jobs import MAX_KEYS
@@ -48,7 +48,19 @@ def post(app, ws, rest: list[str], body: dict) -> dict | None:
         pages = _list(body, "pages", "scan")
         if any(isinstance(n, bool) or not isinstance(n, int) for n in pages):
             raise ValueError(tr("页码不对：{page}", page=str(pages)[:20]))
-        return _submit(app, ws, "scan", [n for n in pages if again or files.load_page(ws, n) is None], body)
+        return _submit(app, ws, "scan", [n for n in pages if again or not files.scanned(ws, n)], body)
+    if action == "read":  # 문제 하나나 잡은 범위만 다시 읽기（reread.py）. 결과는 GET 의 reads 로 온다
+        asks = reread.asks(ws, body)
+        if not 1 <= len(asks) <= MAX_KEYS["read"]:
+            raise ValueError(tr("一次最多 {n} 个", n=MAX_KEYS["read"]))
+        return _submit(app, ws, "read", list(asks), body, asks=asks)
+    if action == "take":  # 다시 읽은 결과에서 고른 줄만 넣기
+        return {"problems": reread.take(ws, str(body.get("key") or ""), str(body.get("at") or ""), body.get("rows"))}
+    if action == "leave":  # 다시 읽은 결과를 버리고 그대로 두기
+        reread.leave(ws, str(body.get("key") or ""))
+        return {}
+    if action == "add":  # AI 없이 문제를 손으로 넣기
+        return {"problem": reread.add(ws, body)}
     if action == "lesson":
         ids = _list(body, "problems", "lesson")
         ahead = body.get("ahead") is True

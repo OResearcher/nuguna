@@ -41,7 +41,7 @@ function boot(opts = {}) {
   };
   const data = { problems, state, jobs: opts.jobs || [] };
   const S = PR.study = {
-    data, now: { mode: "learn", problem: "", scene: "" }, draft: null,
+    data, now: { mode: "learn", problem: "", scene: "" }, draft: null, order: () => "concept", ordered: () => PR.studySchedule.order(problems, "concept"),
     rich: (s) => s, problem: (id) => problems.find((p) => p.id === id) || null, setting: (k, f) => (k in state.settings ? state.settings[k] : f), answerText: (p) => (p && p.answer ? p.answer.text : ""), clip: () => "", tick() {},
     go(to) { const moved = to.problem && to.problem !== S.now.problem && !("scene" in to); S.now = Object.assign({}, S.now, to, moved ? { scene: "" } : {}); PR.emit("study-now", S.now); },
     spots() {}, op: (o) => { ops.push(o); state.seen[o.problem] = o.n; }, run: async (kind, body) => { ran.push([kind, body]); return []; }, cancel: async (id) => { ran.push(["cancel", id]); },

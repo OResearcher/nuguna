@@ -9,7 +9,7 @@ from easyread.engines.engines import Cancelled
 from easyread.library.store import Workspace
 from easyread.study import files, generate
 from easyread.study.board import agent
-from easyread.study.jobs import KEEP, StudyJobs, pick
+from easyread.study.jobs import GIVE_UP, KEEP, StudyJobs, pick
 from tests.study import sample
 
 MODEL = {"id": "sonnet", "engine": "claude", "model": "sonnet"}
@@ -160,6 +160,33 @@ class JobsTest(unittest.TestCase):
             (job,) = self.submit()
             done = wait_for(self.jobs, self.ws.id, job["id"])
         self.assertEqual((done["state"], done["error"]), ("error", "터졌어요"))
+
+    def test_three_failures_in_a_row_stop_the_waiting_jobs_of_that_kind(self):
+        tried = []
+
+        def boom(ws, key, *a, **k):
+            tried.append(key)
+            raise RuntimeError("한도")
+        with patch.object(generate, "read_problem", boom):
+            for _ in range(2):  # 다시 시키면 다시 센다
+                tried.clear()
+                keys = [f"new-012-{n}" for n in range(8)]
+                jobs = self.jobs.submit(self.ws, "read", keys, asks={k: {} for k in keys})
+                done = [wait_for(self.jobs, self.ws.id, j["id"]) for j in jobs]
+                self.assertEqual({j["state"] for j in done}, {"error"})
+                self.assertLess(len(tried), 8)
+                self.assertGreaterEqual(len(tried), GIVE_UP)
+                self.assertEqual(sum(j["error"] != "한도" for j in done), 8 - len(tried))
+
+    def test_a_success_or_another_kind_does_not_add_up(self):
+        rows = [{"id": f"x{i}", "kind": kind, "key": str(i), "state": "queued", "error": "", "done_at": ""} for i, kind in enumerate(("scan", "lesson"))]
+        self.jobs.jobs["book"] = rows
+        for state in ("error", "error", "done", "error", "cancelled", "error"):
+            self.jobs._give_up("book", "scan", state)
+        self.jobs._give_up("book", "lesson", "error")
+        self.assertEqual([r["state"] for r in rows], ["queued", "queued"])
+        self.jobs._give_up("book", "scan", "error")
+        self.assertEqual([r["state"] for r in rows], ["error", "queued"])
 
     def test_running_job_can_be_cancelled(self):
         started = threading.Event()

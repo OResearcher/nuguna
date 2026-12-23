@@ -1,12 +1,13 @@
 /* 문제 순서와 꺼낼 차례（이윤규 기출 회독법）.
-   - 배우기: 같은 개념끼리 묶은 순서（기본） 또는 책 순서.
+   - 배우기: 책 순서（기본） 또는 같은 개념끼리 묶은 순서.
    - 꺼내기: 언제나 섞는다. X가 많은 것부터, 그래도 전부 꺼낸다.
      계산형·사고형은 일주일에 두세 번 다른 문제와 섞어서, 암기형은 잊을 때쯤.
    노드 테스트에서도 쓰도록 window 없이도 돈다. */
 (function (root) {
   "use strict";
   const DAY = 86400000;
-  const byBook = (a, b) => (a.page - b.page) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  /* seq: 쪽 안에서 책을 읽는 순서（서버가 준다）. 나중에 더한 문제는 id 의 번호가 순서와 다르다 */
+  const byBook = (a, b) => (a.page - b.page) || ((a.seq || 0) - (b.seq || 0)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
   /* order: "concept" = 처음 나온 자리를 기준으로 같은 topic끼리 붙인다, "book" = 쪽과 순서대로 */
   function order(problems, how) {

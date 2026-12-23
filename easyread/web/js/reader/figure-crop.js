@@ -17,11 +17,11 @@
     document.body.append(wrap);
     const img = wrap.querySelector("img"), stage = wrap.querySelector(".crop-stage"), mark = wrap.querySelector(".crop-box");
     const select = wrap.querySelector("select"), status = wrap.querySelector(".crop-status"), save = wrap.querySelector('[data-crop="save"]');
-    let box = block.abox || block.box || null, start = null, busy = false, loaded = false;
+    let box = block.abox || block.box || null, busy = false, loaded = false;
     const draw = () => {
       mark.hidden = !box;
       if (box) Object.assign(mark.style, {left: box[0]*100+'%', top: box[1]*100+'%', width: (box[2]-box[0])*100+'%', height: (box[3]-box[1])*100+'%'});
-      save.disabled = busy || !loaded || !box || box[2]-box[0] < .02 || box[3]-box[1] < .02;
+      save.disabled = busy || !loaded || !PR.regionUtil.big(box, .02);
     };
     const load = () => {
       loaded = false; draw(); status.textContent = PR.t("正在加载原页…");
@@ -30,10 +30,7 @@
     img.onload = () => { loaded = true; status.textContent = PR.t("可以重新拖动选择范围"); draw(); };
     img.onerror = () => { loaded = false; status.textContent = PR.t("原页加载失败，请稍后重试"); draw(); };
     select.onchange = () => { box = null; load(); };
-    const point = e => { const r = stage.getBoundingClientRect(); return [Math.max(0, Math.min(1, (e.clientX-r.left)/r.width)), Math.max(0, Math.min(1, (e.clientY-r.top)/r.height))]; };
-    stage.onpointerdown = e => { if (busy || !loaded || e.button !== 0) return; e.preventDefault(); start = point(e); stage.setPointerCapture(e.pointerId); box = [...start, ...start]; draw(); };
-    stage.onpointermove = e => { if (!start) return; const end = point(e); box = [Math.min(start[0],end[0]),Math.min(start[1],end[1]),Math.max(start[0],end[0]),Math.max(start[1],end[1])]; draw(); };
-    stage.onpointerup = stage.onpointercancel = () => { start = null; };
+    PR.regionDrag(stage, { ready: () => loaded && !busy, change: b => { box = b; draw(); } });
     const close = () => { if (busy) return; wrap.remove(); document.removeEventListener("keydown", key, true); focus?.focus(); };
     const key = e => {
       if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); close(); }

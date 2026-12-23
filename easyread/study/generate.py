@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 from ..engines import engines
-from . import files, normalize, pictures, prompts
+from ..app.i18n import tr
+from . import files, normalize, pictures, prompts, reread
 from .board import store as boards
 
 
@@ -13,20 +14,39 @@ def vision(ecfg: dict) -> dict:
     return ecfg
 
 
-def scan_page(ws, n: int, ecfg: dict, by: dict, cancel, meter=None) -> None:
-    ecfg, path = vision(ecfg), pictures.page_image(ws, n)
+def _ask(ws, ecfg: dict, path, text, write, cancel, meter):
+    """그림 하나를 보이고 JSON 을 받는다. text: 그림을 못 보는 모델에게 줄 글자를 만드는 함수. write: 그림을 보는 법 → 프롬프트."""
+    ecfg = vision(ecfg)
     mode = engines.image_mode(ecfg)
-    look = prompts.look(mode, path.relative_to(ws.root).as_posix(), pictures.page_text(ws, n) if mode == "text" else "")
-    prompt = prompts.scan(n, look, files.topics(ws), files.target(ws))
+    prompt = write(prompts.look(mode, path.relative_to(ws.root).as_posix(), text() if mode == "text" else ""))
     for attempt in (1, 2):  # JSON이 깨졌으면 같은 프롬프트로 한 번만 다시 부른다
         out = engines.run(ecfg, prompt, ws.root, [path] if mode == "attached" else [], cancel, meter)
         try:
-            raw = engines.parse_json(out)
-            break
+            return engines.parse_json(out)
         except engines.EngineError:
             if attempt == 2 or (cancel is not None and cancel.is_set()):
                 raise
-    files.save_page(ws, n, normalize.scan(raw, n, pictures.page_chars(ws, n)), by)
+
+
+def scan_page(ws, n: int, ecfg: dict, by: dict, cancel, meter=None) -> None:
+    """쪽 하나에서 문제를 찾는다. 이미 찾은 쪽이면 결과는 확인을 기다린다（reread.py）."""
+    raw = _ask(ws, ecfg, pictures.page_image(ws, n), lambda: pictures.page_text(ws, n),
+               lambda see: prompts.scan(n, see, files.topics(ws), files.target(ws)), cancel, meter)
+    reread.found(ws, n, normalize.scan(raw, n, pictures.page_chars(ws, n)), by)
+
+
+def read_problem(ws, key: str, ask: dict, ecfg: dict, by: dict, cancel, meter=None) -> None:
+    """잡아 준 자리만 크게 잘라 다시 읽는다. ask: reread.asks 의 값. 결과는 확인을 기다린다."""
+    places = pictures.spots(ask)
+    path = ws.root / "study" / "work" / f"read-{key}.jpg"
+    layout = pictures.cut(ws, places, path, 4.0, .004)  # 옆 문제의 글이 딸려 들어가지 않게 바짝 자른다
+    one = ask["kind"] == "problem" or bool(ask["more"])
+    raw = _ask(ws, ecfg, path, lambda: pictures.text_in(ws, places),
+               lambda see: prompts.read(see, files.topics(ws), files.target(ws), one, ask["hint"]), cancel, meter)
+    got = normalize.read(raw, ask, one, lambda box: pictures.back(layout, box))
+    if not got:
+        raise ValueError(tr("这个范围里没有读到题目"))
+    reread.hold(ws, key, ask["kind"], got, by, ask["hint"])
 
 
 def _plain(v, limit: int = 120) -> str:

@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from easyread.app import config
 from easyread.server import server
+from easyread.study import files, reread
 from easyread.study.board import session
 from easyread.study.board.room import Room
 from tests.study import sample
@@ -80,7 +81,7 @@ class StudyApiTest(unittest.TestCase):
     def test_overview(self):
         status, data = self.json(f"/api/p/{PID}/study")
         self.assertEqual(status, 200)
-        self.assertEqual(set(data), {"id", "title", "token", "pages", "problems", "scanned", "state", "answers", "jobs", "target", "can_make"})
+        self.assertEqual(set(data), {"id", "title", "token", "pages", "problems", "scanned", "state", "answers", "jobs", "target", "can_make", "hidden", "reads"})
         self.assertEqual(len(data["problems"]), 3)
         self.assertEqual(data["scanned"]["12"]["count"], 3)
         self.assertEqual(data["token"], self.app.token)
@@ -183,6 +184,36 @@ class StudyApiTest(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertEqual([j["key"] for j in data["jobs"]], ["12", "13"])
             self.assertTrue(data["jobs"][0]["model"].endswith(" · low"))
+
+    def test_read_again_take_leave_add(self):
+        base = f"/api/p/{PID}/study/"
+        ws = self.app.lib.ws(PID)
+        with patch("easyread.study.generate.read_problem") as read:
+            status, data = self.json(base + "read", {"problems": ["p012-01"], "hint": "보기에 그림이 있어요"})
+            self.assertEqual((status, data["jobs"][0]["kind"], data["jobs"][0]["key"]), (200, "read", "p012-01"))
+            self.assertEqual((data["jobs"][0]["ask"]["hint"], data["jobs"][0]["ask"]["page"]), ("보기에 그림이 있어요", 12))
+            status, data = self.json(base + "read", {"regions": [{"page": 13, "box": [.1, .1, .5, .2]}]})
+            self.assertTrue(data["jobs"][0]["key"].startswith("new-013-"))
+            for _ in range(200):
+                if all(j["state"] == "done" for j in self.app.study.list(PID) if j["kind"] == "read"):
+                    break
+                threading.Event().wait(.02)
+            self.assertEqual(read.call_count, 2)
+        for bad in ({}, {"problems": []}, {"problems": ["p012-77"]}, {"regions": []}, {"regions": [{"page": 99, "box": [.1, .1, .5, .2]}]}):
+            self.assertEqual(self.json(base + "read", bad)[0], 400, bad)
+        text = {"page": 12, "no": "1", "text": "다시 읽은 글", "choices": [], "boxes": [[.07, .095, .48, .225]], "answer": {"no": 0, "text": "", "box": None, "from": ""},
+                "kind": "calc", "topic": "", "source": "", "figure": False}
+        reread.hold(ws, "p012-02", "problem", [text], {})
+        doc = self.json(f"/api/p/{PID}/study")[1]["reads"][0]
+        self.assertEqual((doc["key"], doc["rows"][0]["state"]), ("p012-02", "changed"))
+        self.assertEqual(self.json(base + "take", {"key": doc["key"], "at": "x", "rows": ["n0"]})[0], 400)
+        self.assertEqual(self.json(base + "take", {"key": "../state", "at": "x", "rows": []})[0], 400)
+        self.assertEqual(self.json(base + "leave", {"key": doc["key"]}, token=False)[0], 403)
+        self.assertEqual(self.json(base + "leave", {"key": doc["key"]}), (200, {}))
+        self.assertEqual(self.json(f"/api/p/{PID}/study")[1]["reads"], [])
+        status, data = self.json(base + "add", {"regions": [{"page": 5, "box": [.1, .1, .5, .2]}], "set": {"text": "손으로"}})
+        self.assertEqual((status, data), (200, {"problem": "p005-01"}))
+        files.save_page(ws, 5, [], {})
 
     def test_lesson_passes_ahead(self):
         url = f"/api/p/{PID}/study/lesson"

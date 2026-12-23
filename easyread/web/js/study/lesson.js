@@ -17,7 +17,7 @@
   /* ---------- 자리 ---------- */
   const title = (step) => B().plainTitle(step.title);
   const rich = (text) => S().rich(String(text || "").replace(/@\{(?:[^|}]+\|)?([^}]*)\}/g, "$1"));
-  function order() { return PR.studySchedule.order((S().data && S().data.problems) || [], S().setting("order", "concept")); }
+  const order = () => S().ordered();
   function neighbor(d) { const l = order(), i = l.findIndex((p) => p.id === cur.id); return l[i + d] || null; }
   const live = () => S().jobFor("lesson", cur.id);
   const anchorOf = (step) => PR.studyAnchor.encode({ problem: cur.id, scene: step.id });

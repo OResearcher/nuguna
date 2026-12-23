@@ -97,6 +97,14 @@ class OpsTest(Base):
         self.assertEqual(files.apply_ops(s, [{"op": "fix", "problem": "p012-01", "set": {"no": "1"}, "at": T1}]), [])
         self.assertEqual(s["fixes"]["p012-01"]["no"], "9")
 
+    def test_fix_changed_records_when(self):
+        """해설이 옛 문제로 만든 것인지 가리는 때. 화면이 뜻이 바뀌었다고 알릴 때만 적는다."""
+        s = self.state()
+        files.apply_ops(s, [{"op": "fix", "problem": "p012-01", "set": {"text": "새 글", "changed": True}, "at": T1}])
+        files.apply_ops(s, [{"op": "fix", "problem": "p012-01", "set": {"ok": True, "more": [{"page": 13, "boxes": [[0.1, 0.1, 0.5, 0.2]]}]}, "at": T2}])
+        fix = s["fixes"]["p012-01"]
+        self.assertEqual((fix["changed"], fix["ok"], fix["more"][0]["page"], fix["at"]), (T1, True, 13, T2))
+
     def test_invalid_values_raise(self):
         bad = [
             {"op": "nope", "at": T1},
@@ -119,6 +127,9 @@ class OpsTest(Base):
             {"op": "fix", "problem": "p012-01", "set": {"choices": "a"}, "at": T1},
             {"op": "fix", "problem": "p012-01", "set": {"answer": {"no": "2", "text": ""}}, "at": T1},
             {"op": "fix", "problem": "p012-01", "set": {"hidden": 1}, "at": T1},
+            {"op": "fix", "problem": "p012-01", "set": {"more": [{"page": 0, "boxes": [[0, 0, 1, 1]]}]}, "at": T1},
+            {"op": "fix", "problem": "p012-01", "set": {"more": [{"page": 13}]}, "at": T1},
+            {"op": "fix", "problem": "p012-01", "set": {"more": {}}, "at": T1},
             "not a dict",
         ]
         for op in bad:
@@ -192,7 +203,7 @@ class OverviewTest(Base):
     def test_overview(self):
         self.assertIn("w1", files.answers(self.ws))
         ov = files.overview(self.ws, [{"id": "j1"}])
-        self.assertEqual(set(ov), {"id", "title", "pages", "problems", "scanned", "state", "answers", "jobs", "target"})
+        self.assertEqual(set(ov), {"id", "title", "pages", "problems", "scanned", "state", "answers", "jobs", "target", "hidden", "reads"})
         self.assertEqual((ov["id"], ov["title"], ov["target"], len(ov["pages"])), ("demo0study01", "예제 문제집", "ko", 13))
         self.assertEqual(ov["scanned"]["12"]["count"], 3)
         self.assertEqual(ov["jobs"], [{"id": "j1"}])

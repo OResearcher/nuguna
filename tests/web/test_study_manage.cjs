@@ -5,7 +5,7 @@ const vm = require("node:vm");
 const { test } = require("node:test");
 
 const root = path.resolve(__dirname, "..", "..");
-const src = fs.readFileSync(path.join(root, "easyread/web/js/study/manage.js"), "utf8");
+const src = ["pick.js", "manage.js"].map((f) => fs.readFileSync(path.join(root, "easyread/web/js/study", f), "utf8")).join("\n");
 
 let R;  // 안 바꾼 그대로의 함수들
 /* document 가 없는 곳에서 읽으면 순수 함수만 PR.studyManage 에 놓인다 */
@@ -15,7 +15,7 @@ function boot() {
   ctx.window = ctx;
   vm.runInContext(src, ctx);
   /* vm 안의 배열은 다른 prototype 이라 deepEqual 이 거부한다: 결과를 JSON 으로 옮겨 받는다 */
-  const raw = R = PR.studyManage;
+  const P = PR.studyPick, raw = R = { ...PR.studyManage, ...P, filterLessons: P.filter, pick: P.toggle };
   return Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, typeof v === "function" ? (...a) => { const r = v(...a); return r && typeof r === "object" ? JSON.parse(JSON.stringify(r)) : r; } : v]));
 }
 const M = boot();

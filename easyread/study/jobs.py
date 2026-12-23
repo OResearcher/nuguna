@@ -1,4 +1,4 @@
-"""문제집 모드의 작업 줄: 문제 찾기(scan)와 해설 만들기(lesson). 문서마다 최근 것(KEEP)만 메모리에만 둔다."""
+"""문제집 모드의 작업 줄: 문제 찾기(scan), 문제 다시 읽기(read), 해설 만들기(lesson). 문서마다 최근 것(KEEP)만 메모리에만 둔다."""
 from __future__ import annotations
 
 import queue
@@ -12,13 +12,14 @@ from ..engines import engines, usage
 from ..library.store import now_iso
 from . import files
 
-KINDS = ("scan", "lesson")  # 작업 종류이자 문제집 AI 역할
-MAX_KEYS = {"scan": 5, "lesson": 40}
+KINDS = {"scan": "scan", "read": "scan", "lesson": "lesson"}  # 작업 종류 → 그 일을 맡는 문제집 AI 역할
+MAX_KEYS = {"scan": 5, "read": 40, "lesson": 40}
 KEEP = 80
 # 작을수록 먼저 꺼낸다. 미리 만드는 해설(ahead)은 지금 보는 것들 뒤에 선다
-PRIO = {"lesson": 1, "scan": 2}
+PRIO = {"read": 0, "lesson": 1, "scan": 2}
 PRIO_AHEAD = 3
 ACTIVE = ("queued", "running")
+GIVE_UP = 3  # 같은 종류의 일이 잇달아 이만큼 실패하면（로그인 풀림, 사용량 한도） 줄 서 있는 나머지를 멈춘다
 
 
 def pick(cfg: dict, role: str, model: str = "", effort: str = "") -> tuple[str, str, str]:
@@ -40,6 +41,7 @@ class StudyJobs:
         self.jobs: dict[str, list[dict]] = {}  # 문서 id → 작업(오래된 것부터)
         self.cancels: dict[str, threading.Event] = {}  # 작업 id → 멈춤 신호
         self.seq = 0
+        self.failed: dict[tuple[str, str], int] = {}  # (문서 id, 종류) → 잇달아 실패한 수
         for _ in range(2):
             threading.Thread(target=self._loop, daemon=True).start()
 
@@ -66,11 +68,12 @@ class StudyJobs:
             pages = len(((ws.load("paper") or {}).get("meta") or {}).get("pages") or [])
             if not key.isdigit() or not 1 <= int(key) <= pages:
                 raise ValueError(tr("页码不对：{page}", page=key[:20]))
-        elif not files.problem(ws, key):
+        elif kind == "lesson" and not files.problem(ws, key):
             raise ValueError(tr("没有这道题：{id}", id=key[:40]))
 
-    def submit(self, ws, kind: str, keys: list, model: str = "", effort: str = "", ahead: bool = False, request: str = "") -> list[dict]:
-        """request: 해설을 다시 만들 때 배우는 사람이 적은 부탁 한 줄."""
+    def submit(self, ws, kind: str, keys: list, model: str = "", effort: str = "", ahead: bool = False, request: str = "",
+               asks: dict[str, dict] | None = None) -> list[dict]:
+        """request: 해설을 다시 만들 때 배우는 사람이 적은 부탁 한 줄. asks: 다시 읽기（read）의 자리와 귀띔（reread.asks）, keys 는 그 열쇠다."""
         if kind not in KINDS:
             raise ValueError(tr("不认识的任务：{kind}", kind=str(kind)[:20]))
         if not isinstance(keys, list) or not keys or len(keys) > MAX_KEYS[kind]:
@@ -78,7 +81,7 @@ class StudyJobs:
         keys = [str(k) for k in dict.fromkeys(keys)]
         for key in keys:
             self._check(ws, kind, key)
-        ecfg, by = self._engine(kind, str(model or ""), str(effort or ""))
+        ecfg, by = self._engine(KINDS[kind], str(model or ""), str(effort or ""))
         if kind == "lesson" and self.app is not None:
             from .board import agent
             agent.ready(self.app.board_room, ecfg["engine"])
@@ -87,6 +90,8 @@ class StudyJobs:
         out = []
         with self.lock:
             rows = self.jobs.setdefault(ws.id, [])
+            if not any(j["kind"] == kind and j["state"] in ACTIVE for j in rows):
+                self.failed.pop((ws.id, kind), None)  # 새로 시키면 실패도 새로 센다
             for key in keys:
                 same = next((j for j in rows if j["kind"] == kind and j["key"] == key and j["state"] in ACTIVE), None)
                 if same:
@@ -101,6 +106,8 @@ class StudyJobs:
                        "at": now_iso(), "started": "", "done_at": "", "prio": prio}
                 if kind == "lesson":
                     job.update(stage="", done=0, total=0, request=str(request or "").strip()[:500])
+                if kind == "read":
+                    job["ask"] = asks[key]
                 rows.append(job)
                 cancel = self.cancels[job["id"]] = threading.Event()
                 item = self.waiting[job["id"]] = (ws.id, job, ecfg, by, cancel)
@@ -154,6 +161,18 @@ class StudyJobs:
         self.cancels.pop(job["id"], None)
         self.waiting.pop(job["id"], None)
 
+    def _give_up(self, pid: str, kind: str, state: str) -> None:
+        """여럿을 한꺼번에 시켰을 때 같은 까닭으로 끝까지 실패하며 시간을 쓰지 않게 한다."""
+        if state == "cancelled":
+            return
+        n = self.failed[(pid, kind)] = self.failed.get((pid, kind), 0) + 1 if state == "error" else 0
+        if n < GIVE_UP:
+            return
+        self.failed[(pid, kind)] = 0
+        for job in self.jobs.get(pid, []):
+            if job["kind"] == kind and job["state"] == "queued":
+                self._finish(job, "error", tr("前面连续失败了 {n} 次，先停下了", n=GIVE_UP))
+
     def _tell(self, job: dict):
         """만드는 쪽이 부른다: 지금 하는 일(read write look calc)과 본 단계 수·모든 단계 수."""
         def tell(stage: str, done: int, total: int) -> None:
@@ -176,6 +195,9 @@ class StudyJobs:
                 if job["kind"] == "scan":
                     from . import generate
                     generate.scan_page(ws, int(job["key"]), ecfg, by, cancel)
+                elif job["kind"] == "read":
+                    from . import generate
+                    generate.read_problem(ws, job["key"], job["ask"], ecfg, by, cancel)
                 else:
                     from .board import agent
                     agent.make(self.app, ws, job["key"], ecfg, by, cancel, usage.Meter(ecfg["engine"]), self._tell(job), job["request"])
@@ -187,3 +209,4 @@ class StudyJobs:
                 log.exception("문제집 작업 오류 %s %s", job["kind"], job["key"])
             with self.lock:
                 self._finish(job, state, error)
+                self._give_up(pid, job["kind"], state)

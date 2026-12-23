@@ -1,5 +1,6 @@
-/* 문제집 모드: 문제 찾기（#stFind）. 도크의 PDF 창에서 문제가 있는 쪽을 골라 문제를 찾고, 작업을 보고, 찾은 문제를 훑어보고 고친다.
-   배우기로 문제를 열면 다음 3문제의 설명을 미리 만들어 둔다（책 전체를 미리 하지 않는다）. */
+/* 문제집 모드: 문제 찾기（#stFind）의 틀, 쪽 고르기, 작업 줄. 찾은 문제의 목록은 finder-list.js, 다시 읽은 결과는 reread.js 가
+   이 파일이 만든 칸（.sf-list, .sf-reads）에 그린다. 세 파일은 PR.studyFinder 와 이벤트로만 만난다.
+   배우기로 문제를 열면 바로 다음 문제의 해설을 미리 만들어 둔다（책 전체를 미리 하지 않는다）. */
 (function (PR) {
   "use strict";
   const F = PR.studyFinder = {};
@@ -28,7 +29,7 @@
     if (!now || now.mode !== "learn" || !now.problem || !S.data) return null;
     const cur = (S.data.problems || []).find((p) => p.id === now.problem), job = S.jobFor("lesson", now.problem);
     if (!cur || !(cur.lesson || (job && job.state === "running"))) return null;
-    const ids = F.nextLessons(S.data.problems || [], S.setting("order", "concept"), now.problem, S.jobFor, asked);
+    const ids = F.nextLessons(S.data.problems || [], S.order(), now.problem, S.jobFor, asked);
     if (!ids.length) return null;
     ids.forEach((id) => asked.add(id));
     return Promise.resolve(S.run("lesson", { problems: ids, ahead: true })).catch(() => ids.forEach((id) => asked.delete(id)));
@@ -55,18 +56,17 @@
   const root = document.getElementById("stFind");
   if (!root) return;
   const S = PR.study, esc = PR.esc, t = PR.t;
-  const KIND = { calc: () => t("计算"), think: () => t("思考"), memory: () => t("记忆") };
-  const MARK = { o: "O", tri: "△", x: "X" };
-  let picked = [], menu = "", editing = "", editVal = "", doneOpen = false, focused = false, flash = "", flashTimer = 0;
+  let picked = [], doneOpen = false, pickOpen = null;  // pickOpen: 사람이 펴거나 접은 뜻. null 이면 형편대로
 
   root.innerHTML = '<div class="sf">' +
-    '<div class="sf-pick"><h2 class="sf-title" tabindex="-1">' + t("找题") + '</h2><p class="sf-hint">' + t("在右边的原书里翻到有题的页，点“选这一页”。一次最多 {n} 页。", { n: LIMIT }) + "</p>" +
-    '<div class="sf-row"><div class="sf-chips" aria-label="' + t("选好的页") + '"></div><button type="button" class="sf-go st-btn" disabled>' + t("找题") + '</button></div><p class="sf-scan" hidden></p>' +
+    '<div class="sf-pick"><h2 class="sf-title" tabindex="-1">' + t("找题") + '</h2><button type="button" class="sf-more-pages" data-picker aria-controls="sfPicker">' + PR.icon("plus", "sm") + "<span>" + t("在更多页里找题") + "</span></button>" +
+    '<div id="sfPicker"><p class="sf-hint">' + t("在右边的原书里翻到有题的页，点“选这一页”。一次最多 {n} 页。", { n: LIMIT }) + "</p>" +
+    '<div class="sf-row"><div class="sf-chips" aria-label="' + t("选好的页") + '"></div><button type="button" class="sf-go st-btn" disabled>' + t("找题") + '</button></div><p class="sf-scan" hidden></p></div>' +
     '<button type="button" class="sf-btn sf-openbook" hidden>' + t("打开原书") + "</button>" +
     '<p class="sf-msg" id="sfMsg" role="status" aria-live="polite"></p></div>' +
     '<section class="sf-work" aria-label="' + t("进行中的工作") + '" hidden></section>' +
+    '<section class="sf-reads" aria-label="' + t("重新识别的结果") + '" hidden></section>' +
     '<div class="sf-empty" hidden><b>' + t("选好要学的页，找出里面的题") + "</b><p>" + t("在右边的原书里选几页有题的页，再点“找题”。先找几页就够了，不用整本书。") + "</p><ol><li>" + t("过一遍：只看题和答案") + "</li><li>" + t("学懂：弄懂每一步和理由") + "</li><li>" + t("回想：遮住讲解，自己写出来") + "</li></ol></div>" +
-    '<div class="sf-head" hidden><h2>' + t("题目") + '</h2><span class="sf-count"></span><div class="sf-seg" role="group" aria-label="' + t("排列顺序") + '"><button type="button" data-order="concept">' + t("按概念") + '</button><button type="button" data-order="book">' + t("按书的顺序") + "</button></div></div>" +
     '<div class="sf-list"></div></div>';
   const $ = (s) => root.querySelector(s);
   const msg = $("#sfMsg"), go = $(".sf-go");
@@ -74,21 +74,25 @@
   const say = (text, bad) => { msg.textContent = text || ""; msg.classList.toggle("bad", !!bad); };
   const smooth = () => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth");
 
-  /* ---------- 그리기: 한 프레임에 한 번 ---------- */
-  const dirty = new Set();
+  F.say = say;
+  F.smooth = smooth;
+
+  /* ---------- 그리기: 한 프레임에 한 번. 목록과 결과도 이 줄에 선다 ---------- */
+  const painters = {}, dirty = new Set();
   let frame = 0;
   function flush() {
     frame = 0;
-    if (dirty.delete("list")) list();
-    if (dirty.delete("jobs")) jobs();
+    const names = [...dirty];
+    dirty.clear();
+    names.forEach((n) => painters[n] && painters[n]());
   }
-  function mark(...parts) {
-    parts.forEach((p) => dirty.add(p));
-    if (typeof requestAnimationFrame !== "function") return flush();
+  /* 다음 프레임에 그린다. now 면 바로（사람이 누른 직후 초점을 옮겨야 할 때） */
+  F.paint = function (name, now) {
+    dirty.add(name);
+    if (now || typeof requestAnimationFrame !== "function") return flush();
     if (!frame) frame = requestAnimationFrame(flush);
-  }
-  /* 사람이 누른 직후 초점을 옮겨야 할 때는 바로 그린다 */
-  const drawList = () => { dirty.add("list"); flush(); };
+  };
+  F.painter = (name, fn) => { painters[name] = fn; };
 
   /* ---------- 쪽 고르기와 찾기 ---------- */
   F.picked = () => picked.slice();
@@ -106,7 +110,15 @@
     }).join("") : '<span class="sf-none">' + t("还没选页") + "</span>";
     go.textContent = picked.length ? t("在 {n} 页里找题", { n: picked.length }) : t("找题");
     go.disabled = !picked.length;
+    picker();
     PR.emit("study-picked", picked.slice());
+  }
+  /* 찾은 문제가 있으면 쪽 고르기는 한 줄로 접는다. 쪽을 골랐거나 사람이 펴면 연다 */
+  function picker() {
+    const any = data().problems.length > 0 || (data().hidden || []).length > 0, open = !any || picked.length > 0 || pickOpen === true;
+    root.querySelector(".sf").classList.toggle("has", any);
+    $("#sfPicker").hidden = !open; $(".sf-title").hidden = any;
+    const b = $("[data-picker]"); b.hidden = !any; b.setAttribute("aria-expanded", String(open));
   }
   function scanBy() {
     const ai = PR.studyEngine && PR.studyEngine.summary ? PR.studyEngine.summary("scan") : "", el = $(".sf-scan");
@@ -122,16 +134,8 @@
     const then = old.length < pages.length ? t("直接用的话，只找新选的页。") : t("直接用的话，马上就能在列表里看。");
     return PR.confirm({ title: t("有些页已经找过了"), body: t("{list}已经找过了。", { list: listed }) + " " + then, alt: t("重新查找"), ok: t("直接用") });
   }
-  /* 그대로 쓰는 쪽의 첫 문제로 목록을 옮기고 잠깐 강조한다 */
-  function showReused(pages) {
-    const first = PR.studySchedule.order(data().problems, S.setting("order", "concept")).find((p) => pages.includes(p.page));
-    if (!first) return;
-    clearTimeout(flashTimer);
-    flash = first.id; drawList();
-    const el = $('.sf-prob[data-id="' + first.id + '"]'), box = root.getBoundingClientRect(), r = el.getBoundingClientRect();
-    root.scrollTo({ top: root.scrollTop + r.top - box.top - (root.clientHeight - r.height) / 2, behavior: smooth() });
-    flashTimer = setTimeout(() => { flash = ""; const on = $(".sf-flash"); if (on) on.classList.remove("sf-flash"); }, 1200);
-  }
+  /* 그대로 쓰는 쪽의 첫 문제로 목록을 옮긴다 */
+  const showReused = (pages) => { const first = S.ordered().find((p) => pages.includes(p.page)); if (first) PR.emit("study-found", { problem: first.id }); };
   go.addEventListener("click", async () => {
     const pages = picked.slice();
     if (!pages.length) return;
@@ -154,8 +158,9 @@
   /* ---------- 작업 ---------- */
   const live = (j) => j.state === "queued" || j.state === "running";
   function jobText(j) {
-    if (j.kind === "scan") return t("在第 {n} 页找题", { n: j.key });
+    if (j.kind === "scan") return data().scanned[j.key] ? t("重新查找第 {n} 页", { n: j.key }) : t("在第 {n} 页找题", { n: j.key });
     const p = S.problem(j.key);
+    if (j.kind === "read") return p ? t("重新识别第 {page} 页 {no} 题", { page: p.page, no: p.no }) : t("识别第 {n} 页选出的范围", { n: j.ask.page });
     return p ? t("为第 {page} 页 {no} 题做讲解", { page: p.page, no: p.no }) : t("做讲解");
   }
   /* 한 줄: 점（상태）· 할 일 / 상태와 시간（data-clock, core.js 가 1초마다 바꾼다）· 모델 · 단추 */
@@ -163,7 +168,7 @@
     const id = esc(j.id), drop = t("从列表里去掉");
     const act = live(j) ? '<button type="button" class="sf-btn" data-cancel="' + id + '">' + t("取消") + "</button>"
       : j.state === "error" ? '<button type="button" class="sf-btn" data-retry="' + id + '">' + t("再试一次") + "</button>"
-      : j.state === "done" && j.kind !== "scan" && S.problem(String(j.key).split("/")[0]) ? '<button type="button" class="sf-btn" data-open="' + esc(String(j.key).split("/")[0]) + '">' + t("打开") + "</button>" : "";
+      : j.state === "done" && j.kind === "lesson" && S.problem(j.key) ? '<button type="button" class="sf-btn" data-open="' + esc(j.key) + '">' + t("打开") + "</button>" : "";
     const x = live(j) ? "" : '<button type="button" class="sf-x" data-clear="' + id + '" aria-label="' + drop + '" title="' + drop + '">' + PR.icon("x", "sm") + "</button>";
     return '<li class="sf-job" data-state="' + j.state + '" data-kind="' + j.kind + '"><span class="sf-jd" aria-hidden="true"></span>' +
       '<span class="sf-jb"><span class="sf-jt">' + esc(jobText(j)) + '</span><span class="sf-js"' + (live(j) ? ' data-clock="' + id + '"' : "") + ">" + esc(S.jobStatus(j, all)) + "</span>" +
@@ -180,7 +185,7 @@
   }
   /* 하는 중·오류는 늘 보이고, 끝난 것（완료·취소）은 접어 두고 한꺼번에 지운다 */
   function jobs() {
-    const all = (data().jobs || []).filter((j) => ["scan", "lesson"].includes(j.kind));
+    const all = (data().jobs || []).filter((j) => ["scan", "read", "lesson"].includes(j.kind));
     const rank = (j) => (j.state === "running" ? 0 : j.state === "queued" ? 1 : 2);
     const now = all.filter((j) => live(j) || j.state === "error").sort((a, b) => rank(a) - rank(b) || S.jobOrder(a) - S.jobOrder(b));
     const done = all.filter((j) => j.state === "done" || j.state === "cancelled").reverse();  // 최근 것부터
@@ -202,6 +207,7 @@
     if (!j) return;
     try {
       if (j.kind === "scan") await S.run("scan", { pages: [Number(j.key)], again: !!data().scanned[j.key] });
+      else if (j.kind === "read") await S.run("read", { regions: S.places(j.ask), problem: j.ask.kind === "problem" ? j.key : "", hint: j.ask.hint });
       else await S.run("lesson", { problems: [j.key], again: !!(S.problem(j.key) || {}).lesson, request: j.request || "" });
       await S.clearJobs(id);  // 새 작업이 대신하니 실패한 줄은 뺀다
     } catch (err) { say(err.message, true); }
@@ -211,107 +217,22 @@
     try { await S.clearJobs(which === "all" ? "" : which); } catch (err) { say(err.message, true); }
   }
 
-  /* ---------- 문제 목록 ---------- */
-  const circled = "①②③④⑤⑥⑦⑧⑨⑩";
-  /* 목록에 보일 글: 줄바꿈은 띄어쓰기로, 220자까지, 큰 수식（$$）은 줄 안 수식으로. $ 짝이 안 맞게 잘렸으면 그 앞에서 자른다 */
-  const brief = (s) => { let x = String(s || "").replace(/\$\$/g, "$").replace(/\s*\n\s*/g, " ").slice(0, 220); if ((x.match(/\$/g) || []).length % 2) x = x.slice(0, x.lastIndexOf("$")); return x; };
-  /* 한 줄: 쪽（PDF로 가는 단추）| 번호·종류·최근 채점 / 문제 글（두 줄）/ 답 | 설명 상태（없으면 만들기 단추）· … */
-  function row(p) {
-    const a = p.answer || {}, marks = (data().state.marks || {})[p.id] || [], last = marks.length ? marks[marks.length - 1].mark : "";
-    const job = S.jobFor("lesson", p.id), id = esc(p.id), open = menu === p.id;
-    const les = p.lesson ? '<span class="sf-les" data-s="has">' + PR.icon("check", "sm") + "<span>" + t("有讲解") + "</span></span>"
-      : job ? '<span class="sf-les" data-s="busy"><span>' + (job.state === "queued" ? t("排队中") : t("生成中")) + "</span></span>"
-      : '<button type="button" class="sf-btn sf-make" data-lesson="' + id + '">' + t("生成讲解") + "</button>";
-    const from = { book: t("书上的答案"), user: t("你填的答案"), ai: t("AI 解出的答案，需要确认") }[a.from] || "";
-    const ans = a.from ? '<span class="sf-ans" data-from="' + esc(a.from) + '" title="' + esc(from) + '"><span class="sf-al">' + (a.from === "ai" ? t("AI 的答案") : t("答案")) + "</span>" + (a.no ? "<i>" + (circled[a.no - 1] || a.no) + "</i>" : "") + '<span class="sf-at">' + S.rich(brief(a.text)) + "</span></span>"
-      : '<span class="sf-ans none">' + t("答案不明") + "</span>";
-    const jump = esc(t("在原书里看第 {n} 页", { n: p.page }));
-    return '<div class="sf-prob' + (flash === p.id ? " sf-flash" : "") + '" data-id="' + id + '">' +
-      '<button type="button" class="sf-page" data-page="' + p.page + '" aria-label="' + jump + '" title="' + jump + '">' + t("{n}页", { n: p.page }) + "</button>" +
-      '<button type="button" class="sf-main" data-open="' + id + '"><span class="sf-top"><b class="sf-no">' + t("{no} 题", { no: esc(p.no) }) + "</b>" +
-      (KIND[p.kind] ? '<span class="sf-kind">' + esc(KIND[p.kind]()) + "</span>" : "") +
-      (last ? '<span class="sf-mark" data-m="' + last + '" aria-label="' + t("最近一次：{m}", { m: MARK[last] }) + '">' + MARK[last] + "</span>" : "") + "</span>" +
-      '<span class="sf-q">' + S.rich(brief(p.text)) + "</span>" + ans + "</button>" +
-      '<div class="sf-side">' + les + '<button type="button" class="sf-more" data-more="' + id + '" aria-haspopup="true" aria-expanded="' + open + '" aria-label="' + t("这道题的选项") + '" title="' + t("这道题的选项") + '">' + PR.icon("more") + "</button></div>" +
-      (open ? '<div class="sf-menu" role="menu"><button type="button" role="menuitem" data-edit="' + id + '">' + (a.from ? t("修改答案") : t("填写答案")) + '</button><button type="button" role="menuitem" data-lesson="' + id + '"' + (job ? " disabled" : "") + ">" + (p.lesson ? t("重新生成讲解") : t("生成讲解")) + "</button>" + (p.lesson ? '<button type="button" role="menuitem" data-dropl="' + id + '">' + t("删除讲解") + "</button>" : "") + '<button type="button" role="menuitem" data-hide="' + id + '">' + t("隐藏这道题") + "</button></div>" : "") +
-      (editing === p.id ? '<form class="sf-edit" data-form="' + id + '"><label for="sfAns">' + t("答案（选项编号或答案文字）") + '</label><input id="sfAns" class="sf-input" autocomplete="off" value="' + esc(editVal) + '"><button type="submit" class="sf-btn">' + t("保存") + '</button><button type="button" class="sf-btn" data-cancel-edit>' + t("取消") + "</button></form>" : "") + "</div>";
-  }
-  function list() {
-    const d = data(), how = S.setting("order", "concept"), items = PR.studySchedule.order(d.problems, how);
-    $(".sf-empty").hidden = items.length > 0; $(".sf-head").hidden = !items.length;
-    $(".sf-count").textContent = items.length ? t("有讲解 {n} / {m}", { n: items.filter((p) => p.lesson).length, m: items.length }) : "";
-    root.querySelectorAll("[data-order]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.order === how)));
-    const group = (p) => (how === "book" ? p.page : p.topic || ""), count = new Map();
-    items.forEach((p) => count.set(group(p), (count.get(group(p)) || 0) + 1));
-    let prev = null;
-    const active = document.activeElement, box = $(".sf-list");
-    const was = active && active.id === "sfAns", pos = was ? active.selectionStart : 0;
-    const key = active && box.contains(active) && ["open", "page", "more", "lesson"].find((k) => active.dataset[k] !== undefined);
-    const keep = key ? "[data-" + key + '="' + active.dataset[key] + '"]' : "", id = keep && active.closest(".sf-prob").dataset.id;
-    box.innerHTML = items.map((p) => {
-      const g = group(p), n = count.get(g);
-      const head = g !== prev ? '<h3 class="sf-topic"><span>' + esc(how === "book" ? t("第 {n} 页", { n: g }) : g || t("其他")) + "</span>" + (n > 1 ? '<span class="sf-tn">' + t("{n} 道题", { n }) + "</span>" : "") + "</h3>" : "";
-      prev = g;
-      return head + row(p);
-    }).join("");
-    const back = keep && ($('.sf-prob[data-id="' + id + '"] ' + keep) || $('.sf-prob[data-id="' + id + '"] [data-more]'));
-    if (back) back.focus({ preventScroll: true });
-    const el = editing && $("#sfAns");
-    if (el && (was || !focused)) { el.focus(); if (was) el.setSelectionRange(pos, pos); focused = true; }
-  }
-  async function fix(id, set) {
-    try { S.op({ op: "fix", problem: id, set }); await S.flush(); await S.load(); } catch (err) { say(err.message, true); }
-  }
-
-  async function makeLesson(id) {
-    const again = !!(S.problem(id) || {}).lesson;
-    if (again && PR.confirm && !(await PR.confirm({ title: t("重新生成讲解？"), body: t("新讲解出来之前，仍然可以看现在的讲解。重新生成会用掉模型用量。"), ok: t("重新生成") }))) return;
-    try { await S.run("lesson", again ? { problems: [id], again: true } : { problems: [id] }); } catch (err) { say(err.message, true); }
-  }
-
-  root.addEventListener("click", async (e) => {
-    const b = e.target.closest("button");
-    if (!b) { if (menu) { menu = ""; drawList(); } return; }
-    const d = b.dataset;
+  root.addEventListener("click", (e) => {
+    const b = e.target.closest("button"), d = b && b.dataset;
+    if (!b) return;
     if (d.unpick) return F.toggle(+d.unpick);
+    if (d.picker !== undefined) { pickOpen = $("#sfPicker").hidden; picker(); if (pickOpen && PR.studyBook && !PR.studyBook.isOpen()) PR.studyBook.show(true); return; }
     if (d.cancel) return S.cancel(d.cancel);
     if (d.retry) return retry(d.retry);
     if (d.clear) return clear(d.clear);
-    if (d.fold !== undefined) { doneOpen = !doneOpen; return keep($(".sf-work"), jobs); }
-    if (d.order) return S.set({ order: d.order });
+    if (d.fold !== undefined && b.closest(".sf-work")) { doneOpen = !doneOpen; return keep($(".sf-work"), jobs); }
     if (d.open) return S.go({ mode: "learn", problem: d.open });
-    if (d.page) return S.go({ page: +d.page });
-    if (d.lesson) { menu = ""; drawList(); const el = $('[data-more="' + d.lesson + '"]'); if (el) el.focus(); return makeLesson(d.lesson); }
-    if (d.dropl) { menu = ""; return S.dropLessons([d.dropl], { stop: true }).catch((err) => say(err.message, true)); }
-    if (d.more) { menu = menu === d.more ? "" : d.more; drawList(); const el = $('[data-more="' + d.more + '"]'); return el && el.focus(); }
-    if (d.edit) { editing = d.edit; menu = ""; focused = false; const p = S.problem(d.edit); editVal = p && p.answer && p.answer.from ? p.answer.no ? String(p.answer.no) : p.answer.text : ""; return drawList(); }
-    if (d.hide) {
-      menu = ""; drawList();
-      if (!PR.confirm || await PR.confirm({ title: t("隐藏这道题？"), body: t("隐藏后，这道题不会再出现在列表里。"), ok: t("隐藏") })) fix(d.hide, { hidden: true });
-      return;
-    }
-    if (d.cancelEdit !== undefined) { const id = editing; editing = ""; drawList(); const el = $('[data-more="' + id + '"]'); if (el) el.focus(); }
   });
-  root.addEventListener("submit", (e) => {
-    const f = e.target.closest("[data-form]");
-    if (!f) return;
-    e.preventDefault();
-    const id = f.dataset.form, p = S.problem(id), v = f.querySelector("input").value.trim();
-    editing = ""; if (!v) return drawList();
-    fix(id, { answer: F.parseAnswer(v, p && p.choices) });
-  });
-  root.addEventListener("input", (e) => { if (e.target.id === "sfAns") editVal = e.target.value; });
-  root.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || !(menu || editing)) return;
-    e.stopPropagation();
-    const id = menu || editing; menu = ""; editing = ""; drawList();
-    const el = $('[data-more="' + id + '"]'); if (el) el.focus();
-  });
-  document.addEventListener("pointerdown", (e) => { if (menu && !e.target.closest(".sf-prob")) { menu = ""; drawList(); } });
 
   /* ---------- 이벤트 ---------- */
-  PR.on("study-data", () => mark("list", "jobs"));
-  PR.on("study-jobs", () => mark("jobs", "list"));
+  F.painter("jobs", jobs);
+  PR.on("study-data", () => { picker(); $(".sf-empty").hidden = data().problems.length > 0 || (data().hidden || []).length > 0; F.paint("jobs"); });
+  PR.on("study-jobs", () => F.paint("jobs"));
   chips();
   bookOn(!PR.studyBook || PR.studyBook.isOpen());
 })(window.PR);

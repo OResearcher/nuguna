@@ -1,0 +1,53 @@
+/* 문제집 모드: 다시 읽은 결과（reread.js）와 문제를 손으로 고치는 창（problem-form.js） */
+.sf-reads { margin-top: 18px; scroll-margin-top: 12px; }
+.sr-card { padding: 16px 18px 14px; border-radius: 16px; background: var(--st-inset); box-shadow: inset 0 0 0 1px var(--st-hair); }
+.sr-card + .sr-card { margin-top: 10px; }
+.sr-card > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.sr-card h3 { margin: 0; font-size: 1rem; font-weight: 700; outline-offset: 4px; }
+.sr-sum { font-size: .82rem; color: var(--st-ink2); font-variant-numeric: tabular-nums; }
+.sr-hint, .sr-line { margin: 6px 0 0; font-size: .84rem; color: var(--st-ink2); }
+.sr-rows { margin: 10px 0 0; padding: 0; list-style: none; }
+.sr-row { padding: 12px 0; border-top: 1px solid var(--st-hair); }
+.sr-head { display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: .88rem; }
+label.sr-head { cursor: pointer; }
+.sr-head input { width: 16px; height: 16px; margin: 0 2px 0 0; accent-color: var(--st-ink); }
+.sr-no { font-weight: 700; font-variant-numeric: tabular-nums; }
+.sr-state { padding: 2px 9px; border-radius: 7px; background: var(--st-soft); font-size: .76rem; font-weight: 600; }
+.sr-state[data-s="new"] { background: var(--st-t-mark); }
+.sr-state[data-s="gone"] { color: var(--st-warn); }
+.sr-note { font-size: .8rem; color: var(--st-ink2); }
+.sr-row .st-clip { width: min(100%, 520px, calc(240px * var(--r, 1.6))); margin: 8px 0; border-radius: 8px; }  /* 칸 너비를 넘지 않고, 세로로 긴 문제도 240px 안에 */
+/* 책 그림 아래에 지금 것과 새것을 나란히. 좁으면 위아래로 */
+.sr-field { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 14px; margin-top: 8px; }
+.sr-field h5 { grid-column: 1 / -1; margin: 0; font-size: .78rem; font-weight: 650; color: var(--st-ink2); }
+.sr-now, .sr-next { padding: 9px 12px; border-radius: 10px; background: var(--st-paper); font-size: .88rem; line-height: 1.6; overflow-wrap: anywhere; }
+.sr-now { color: var(--st-ink2); }
+.sr-next { box-shadow: inset 0 0 0 1.5px var(--st-t-line); }
+.sr-tag { display: block; margin-bottom: 2px; font-size: .72rem; font-weight: 650; color: var(--st-ink2); }
+.sr-now ol, .sr-next ol, .sr-whole ol, .sp-look ol { margin: 0; padding-inline-start: 1.6em; list-style: none; counter-reset: c; }
+.sr-now li, .sr-next li, .sr-whole li, .sp-look li { counter-increment: c; }
+.sr-now li::before, .sr-next li::before, .sr-whole li::before, .sp-look li::before { content: counter(c) "."; display: inline-block; width: 1.4em; margin-inline-start: -1.4em; color: var(--st-ink2); font-variant-numeric: tabular-nums; }
+.sr-none { color: var(--st-ink2); }
+.sr-whole { margin-top: 8px; padding: 10px 14px; border-radius: 10px; background: var(--st-paper); font-size: .9rem; line-height: 1.6; }
+.sr-whole p { margin: 0 0 6px; }
+.sr-ans { display: flex; align-items: baseline; gap: 8px; }
+.sr-card > footer { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+@container st-main (max-width: 700px) { .sr-field { grid-template-columns: minmax(0, 1fr); } .sr-card { padding: 14px; } }
+
+.sp-form { width: min(680px, 94vw); max-height: 92vh; padding: 0; border: 0; border-radius: 20px; background: var(--st-paper); color: var(--st-ink); box-shadow: var(--st-lift); }
+.sp-form::backdrop { background: rgba(0, 0, 0, .32); }
+.sp-form form { display: flex; flex-direction: column; max-height: 92vh; }
+.sp-form h2 { margin: 0; padding: 20px 24px 10px; font-size: 1.1rem; font-weight: 700; }
+.sp-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-height: 0; padding: 4px 24px 12px; overflow-y: auto; }
+.sp-pic { padding: 8px; border-radius: 12px; background: var(--st-inset); }
+.sp-pic .st-clip { width: min(100%, calc(220px * var(--r, 1.6))); margin: 0 auto; border-radius: 8px; }
+.sp-form label { display: grid; gap: 5px; font-size: .82rem; font-weight: 600; color: var(--st-ink2); }
+.sp-form .input { width: 100%; font: inherit; font-size: .92rem; font-weight: 400; color: var(--st-ink); }
+.sp-form textarea.input { line-height: 1.55; resize: vertical; }
+.sp-two { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 12px; }
+.sp-tip { margin: -4px 0 0; font-size: .78rem; color: var(--st-ink2); }
+.sp-look { padding: 12px 14px; border-radius: 12px; background: var(--st-inset); font-size: .92rem; line-height: 1.65; overflow-wrap: anywhere; }
+.sp-look p { margin: 0 0 4px; }
+.sp-look li.on { font-weight: 700; }
+.sp-err { margin: 0; padding: 0 24px 8px; font-size: .86rem; color: var(--st-warn); }
+.sp-acts { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 24px 18px; border-top: 1px solid var(--st-hair); }

@@ -8,7 +8,7 @@
   const svg = (p) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + p + "</svg>";
   const $ = (sel) => document.querySelector("#stLesson " + sel);
   let drawn = "";
-  const list = () => PR.studySchedule.order((S().data && S().data.problems) || [], S().setting("order", "concept"));
+  const list = () => S().ordered();
 
   /* 문제 그림이 없으면（쪽 그림이 아직 없을 때）글로 보여 준다 */
   function problemHtml(p) {

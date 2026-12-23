@@ -18,7 +18,7 @@ function load() {
   PR.study = {
     data: { problems, pages: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ n })), jobs },
     now: { mode: "learn", problem: "p001-01", page: 1 },
-    setting: (k, d) => d,
+    setting: (k, d) => d, order: () => "concept", ordered: () => PR.studySchedule.order(problems, "concept"),
     jobFor: (kind, key) => jobs.find((j) => j.kind === kind && j.key === key) || null,
     run: async (kind, body) => { runs.push([kind, body]); return []; },
   };
@@ -28,6 +28,11 @@ function load() {
   for (const f of ["schedule.js", "finder.js"]) vm.runInContext(fs.readFileSync(path.join(root, f), "utf8"), context, { filename: f });
   return { PR, F: PR.studyFinder, runs, jobs };
 }
+
+test("책 순서: 쪽 안에서는 책을 읽는 순서（seq）, 나중에 더한 문제도 제자리에", () => {
+  const { PR } = load(), rows = [{ id: "p002-01", page: 2, seq: 0 }, { id: "p001-01", page: 1, seq: 0 }, { id: "p001-02", page: 1, seq: 2 }, { id: "p001-03", page: 1, seq: 1 }];
+  assert.deepEqual(plain(PR.studySchedule.order(rows, "book").map((p) => p.id)), ["p001-01", "p001-03", "p001-02", "p002-01"]);
+});
 
 test("쪽 고르기: 넣으면 순서대로, 다시 누르면 뺀다", () => {
   const { F } = load();
