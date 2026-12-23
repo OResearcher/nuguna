@@ -45,6 +45,23 @@ b.bd-ref { font-weight: 650; }
 .bd-row .bd-eq.is-list .katex-display, .bd-row .bd-eq.is-list .katex-display > .katex { text-align: left; }
 .bd-row .bd-eq.is-list .bd-eq-note { grid-column: 1; margin-bottom: 14px; }
 
+/* 수식 아래: 그 수식에 든 글자의 뜻 */
+.bd-legend { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 14px; width: fit-content; max-width: 100%; margin: 14px auto 0; padding: 10px 16px; border-radius: var(--st-r-ctl, 10px); background: var(--st-inset); color: var(--bd-soft); font-size: 15px; line-height: 1.55; text-align: left; }
+.bd-legend-row { display: contents; }
+@media (min-width: 700px) {
+  .bd-part > .bd-eq > .bd-legend.is-many { grid-template-columns: max-content minmax(0, auto) max-content minmax(0, auto); }
+  .bd-part > .bd-eq > .bd-legend.is-many .bd-legend-row:nth-child(even) dt { margin-left: 18px; }
+}
+.bd-legend dt { justify-self: end; font-size: 1.05em; } .bd-legend dt:not(.bd-ref) { color: var(--bd-ink); }
+.bd-legend dd { margin: 0; }
+.bd-unit { font-size: .92em; white-space: nowrap; }
+.bd-eq.is-list .bd-legend { grid-column: 1 / -1; margin: 0; }
+/* 뜻이 있는 글자 */
+.bd-sym { border-radius: 4px; cursor: help; }
+.bd-sym.is-lit { background: var(--bd-lit); box-shadow: 0 0 0 3px var(--bd-lit); }
+.bd { position: relative; }
+.bd-tip { position: absolute; z-index: 5; width: max-content; max-width: min(320px, 90%); padding: 8px 12px; border-radius: 10px; background: var(--bd-ink); color: var(--bd-paper); font-size: 14.5px; line-height: 1.5; pointer-events: none; }
+
 .bd-row { display: grid; grid-template-columns: var(--cols, repeat(auto-fit, minmax(0, 1fr))); gap: 22px; align-items: center; }
 .bd-row.is-2 { grid-template-columns: var(--cols, repeat(2, minmax(0, 1fr))); }
 .bd-row.is-3 { grid-template-columns: var(--cols, repeat(3, minmax(0, 1fr))); }

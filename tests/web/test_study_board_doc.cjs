@@ -10,6 +10,7 @@ const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
 const ctx = vm.createContext({ console, setTimeout, clearTimeout, performance });
 ctx.window = ctx.self = ctx.globalThis = ctx;
 vm.runInContext(read("easyread/web/vendor/study-plot.js"), ctx);
+vm.runInContext(read("easyread/web/js/study/board-symbols.js"), ctx);
 vm.runInContext(read("easyread/web/js/study/board-doc.js"), ctx);
 const parse = (source) => ctx.StudyBoardDoc.parse(source);
 const HEAD = "title 제목\n\n=== a 첫 단계\n";
@@ -31,6 +32,7 @@ test("도움 카드의 예는 그대로 돌아간다", () => {
       if (!/^===/m.test(body)) continue;
       const source = /^title /.test(body) ? body : "title 예\n" + body;
       assert.deepEqual(errors("", source), [], f); n++;
+      if (f === "board.md") assert.deepEqual(Array.from(parse(source).missing), [], "문법 카드의 예는 글자마다 뜻이 있다");
     }
   }
   assert.ok(n >= 12, "예가 " + n + "개뿐이다");

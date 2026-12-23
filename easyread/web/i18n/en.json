@@ -2452,5 +2452,7 @@
   "重新生成…": "Make again…",
   "题目、标记、对话和笔记都会保留。": "Problems, marks, chats and notes are kept.",
   "验算": "Checking the maths",
-  "讲解要做几分钟，做好一步就先显示一步。可以先看别的题。": "An explanation takes a few minutes. Each step appears as soon as it is ready, so you can look at other problems meanwhile."
+  "讲解要做几分钟，做好一步就先显示一步。可以先看别的题。": "An explanation takes a few minutes. Each step appears as soon as it is ready, so you can look at other problems meanwhile.",
+  "字母的意思": "What the letters mean",
+  "单位 {unit}": "unit: {unit}"
 }

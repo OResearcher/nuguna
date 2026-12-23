@@ -4,11 +4,11 @@
    오류 글은 AI 가 읽고 고치는 것이라 영어 한 줄이다. */
 (function (root, make) {
   if (typeof module === "object" && module.exports) module.exports = make;
-  else root.StudyBoardDoc = make(root.StudyPlot);
-})(typeof self !== "undefined" ? self : this, function (Plot) {
+  else root.StudyBoardDoc = make(root.StudyPlot, root.StudyBoardSymbols);
+})(typeof self !== "undefined" ? self : this, function (Plot, Symbols) {
   "use strict";
-  const CELLS = ["plot", "plot3d", "eq", "text", "note", "ask", "goal", "svg", "table", "photo", "code", "row"];
-  const BLOCK_ONLY = ["plot", "plot3d", "svg", "table", "code", "row"];
+  const CELLS = ["plot", "plot3d", "eq", "text", "note", "ask", "goal", "svg", "table", "photo", "code", "row", "symbols"];
+  const BLOCK_ONLY = ["plot", "plot3d", "svg", "table", "code", "row", "symbols"];
   const COLORS = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "gray"];
   /* 색을 적지 않은 슬라이더에 차례로 준다 */
   const AUTO = ["orange", "blue", "green", "purple", "teal", "pink", "red", "yellow"];
@@ -172,6 +172,7 @@
 
   function readCell(cell, env, ctx) {
     const fail = ctx.fail;
+    if (cell.kind === "symbols") { fail(cell.line, "symbols stands above the first step or directly in a step, not inside a row"); return cell; }
     if (cell.kind === "row") {
       const inner = readCells(cell.lines, ctx);
       inner.defs.forEach((d) => fail(d.n, "A row holds cells only (plot, text, …); define values above it"));
@@ -258,6 +259,12 @@
     return [];
   }
   const REF = /@\{\s*([A-Za-z][A-Za-z0-9_]*)\s*(?:\|((?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*))?\}/g;
+  const colorOf = (name, env) => (COLORS.includes(name) ? name : env.colors[name] || "");
+  /* 수식 안의 @{이름} → 색 묶음 */
+  const texRefs = (tex, env) => tex.replace(REF, (_, name, shown) => {
+    const color = colorOf(name, env);
+    return "\\htmlClass{bd-ref bd-n-" + name + (color ? " bd-c-" + color : "") + "}{" + (shown || Symbols.nameTex(name)) + "}";
+  });
   function holes(text, env, fail) {
     if (!text) return;
     try { Plot.liveText(text, env.doc); } catch (e) { fail(e.message + " in {{ }}"); }
@@ -277,9 +284,13 @@
     const lines = text.split("\n").map((t, i) => ({ n: i + 1, text: t.replace(/\s+$/, "") }));
     const cut = lines.findIndex((l) => /^===/.test(l.text)), headEnd = cut < 0 ? lines.length : cut;
     let title = "";
-    const top = [];
+    const top = [], symbolLines = [];
+    let inSymbols = false;
     for (const l of lines.slice(0, headEnd)) {
       if (isBlank(l.text) || isComment(l.text)) continue;
+      if (inSymbols && indentOf(l.text)) { symbolLines.push(l); continue; }
+      inSymbols = /^symbols$/.test(l.text);
+      if (inSymbols) continue;
       const m = /^title\s+(.+)$/.exec(l.text);
       if (m) title = m[1].trim(); else top.push({ n: l.n, text: l.text.trim() });
     }
@@ -287,6 +298,7 @@
     if (cut < 0) fail(1, "No steps yet; a step starts with === id Its title");
     const base = envOf(top), steps = [], seen = new Set();
     base.errors.forEach((e) => fail(e.line, e.message));
+    const meanings = readSymbols(symbolLines, base, new Map(), fail), missing = [];
     let i = headEnd;
     while (i < lines.length) {
       let j = i + 1;
@@ -304,16 +316,34 @@
       const own = raw.defs.filter((d) => !base.names.some((x) => new RegExp("^" + x.name + "\\s*(=|\\()").test(d.text)));
       const env = own.length ? envOf(top.concat(own)) : base;
       if (env !== base) env.errors.filter((e) => own.some((d) => d.n === e.line)).forEach((e) => fail(e.line, unknown(e.message)));
-      const parts = [[]];
+      const known = new Map(), parts = [[]];
+      env.params.forEach((p) => { const one = p.label && Symbols.letters(Symbols.nameTex(p.name))[0]; if (one) known.set(one.key, { key: one.key, tex: Symbols.nameTex(p.name), meaning: p.label, unit: "", n: p.line }); });
+      meanings.forEach((s, key) => known.set(key, s));
+      raw.cells = raw.cells.filter((c) => c.kind !== "symbols" || (readSymbols(c.lines, env, known, fail), false));
       raw.cells.forEach((c) => { if (c.kind === "break") parts.push([]); else parts[parts.length - 1].push(readCell(c, env, ctx)); });
-      const step = { id: head[1], title: head[2] || "", line: n, end: lines[j - 1].n, env, own: own.map((d) => d.text), parts: parts.filter((p) => p.length) };
+      const step = { id: head[1], title: head[2] || "", line: n, end: lines[j - 1].n, env: Object.assign({}, env, { symbols: known }), own: own.map((d) => d.text), parts: parts.filter((p) => p.length) };
       if (!step.parts.length) fail(n, "This step is empty");
       step.uses = usedParams(step);
+      const eqs = cellsOf(step).filter((c) => c.kind === "eq" && c.rows), seenAs = eqs.map((c) => ({ rows: c.rows.map((r) => ({ n: r.n, tex: texRefs(r.tex, env) })) }));
+      missing.push(...Symbols.assign(seenAs, known));
+      eqs.forEach((c, k) => { c.legend = seenAs[k].legend; });
+      step.symbols = eqs.flatMap((c) => c.legend.map((s) => [s.tex, s.meaning, s.unit].join(" | ")));
       steps.push(step); i = j;
     }
     if (steps.length > MAX_STEPS) fail(steps[MAX_STEPS].line, `At most ${MAX_STEPS} steps`);
     errors.sort((a, b) => a.line - b.line);
-    return { title, steps, errors, env: base, source: text };
+    return { title, steps, errors, env: base, source: text, missing: unexplained(missing) };
+  }
+  /* 뜻을 적지 않은 글자. 오류와 따로 둔다: 이미 만든 해설은 그대로 보이고, 새로 쓰거나 고칠 때만 채우게 한다（board-room.js） */
+  function unexplained(missing) {
+    const byLine = new Map();
+    missing.forEach((m) => byLine.set(m.n, (byLine.get(m.n) || []).concat(m.key)));
+    return [...byLine].map(([line, keys]) => ({ line, message: `Nobody told the learner what ${keys.join(", ")} ${keys.length > 1 ? "mean" : "means"}. Add ${keys.length > 1 ? "them" : "it"} to the symbols block above the first step (X_L | what it is, in plain words | unit). Units and words belong in \\mathrm{…} or \\text{…}` }));
+  }
+  function readSymbols(rows, env, into, fail) {
+    const list = rows.filter((l) => !isBlank(l.text) && !isComment(l.text)).map((l) => ({ n: l.n, cells: splitBar(l.text.trim()) }));
+    list.forEach((r) => { if (r.cells.length > 3) fail(r.n, "A symbols line has three parts: letter | meaning | unit"); holes(r.cells[1], env, (m) => fail(r.n, m)); });
+    return Symbols.read(list, into, fail);
   }
   /* 칸 이름을 잘못 쓴 줄은 정의로 읽힌다: 무엇을 쓸 수 있는지 같이 말한다 */
   const unknown = (message) => (/^(Unknown name|Expected|Nothing to plot|Unexpected|Only values)/.test(message) ? message + `. A cell line starts with one of: ${CELLS.join(", ")}` : message);
@@ -335,5 +365,5 @@
     return env.params.filter((p) => used.has(p.name)).map((p) => p.name);
   }
 
-  return { parse, condition, holes: REF, COLORS, CELLS, cellsOf, MAX_STEPS };
+  return { parse, condition, holes: REF, colorOf, texRefs, COLORS, CELLS, cellsOf, MAX_STEPS };
 });

@@ -26,7 +26,7 @@ def steps(source: str) -> list[dict]:
     out = []
     for a, b in zip(cuts, [*cuts[1:], len(lines)]):
         name, _, title = lines[a].lstrip("= ").partition(" ")
-        out.append({"id": name, "title": title, "line": a + 1, "end": b, "sliders": [{"name": x.split(" ")[0]} for x in lines[a:b] if " in [" in x]})
+        out.append({"id": name, "title": title, "line": a + 1, "end": b, "symbols": [x.strip() for x in lines if x.startswith("  Q | ")] if "eq Q" in lines[a:b] else [], "sliders": [{"name": x.split(" ")[0]} for x in lines[a:b] if " in [" in x]})
     return out
 
 
@@ -45,4 +45,5 @@ class FakeRoom:
             return {"shots": [{"height": 500, "values": s["values"], "images": [PICTURE]} for s in work["shots"]]}
         lines = work["source"].split("\n")
         return {"title": lines[0].removeprefix("title "), "steps": steps(work["source"]),
-                "problems": [{"line": i, "message": "bad line"} for i, x in enumerate(lines, 1) if "BAD" in x]}
+                "problems": [{"line": i, "message": "bad line"} for i, x in enumerate(lines, 1) if "BAD" in x],
+                "missing": [{"line": i, "message": "what Q means"} for i, x in enumerate(lines, 1) if x == "eq Q" and "  Q | " not in work["source"]]}

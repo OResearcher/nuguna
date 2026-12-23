@@ -3,7 +3,7 @@
    배우기 화면（lesson.js）과 AI 가 보는 숨은 창（board-room.js）이 같은 이 파일로 그린다. */
 (function (root) {
   "use strict";
-  const Doc = root.StudyBoardDoc, Plot = root.StudyPlot;
+  const Doc = root.StudyBoardDoc, Plot = root.StudyPlot, Symbols = root.StudyBoardSymbols;
   const t = (s, v) => root.PR.t(s, v), esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const still = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   const node = (tag, cls, html) => { const el = document.createElement(tag); if (cls) el.className = cls; if (html != null) el.innerHTML = html; return el; };
@@ -11,27 +11,21 @@
   const ICON = { play: '<path d="M8 5l11 7-11 7z"/>', pause: '<path d="M8 5v14M16 5v14"/>', reset: '<path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5"/>', right: '<path d="M5 12.5l4.5 4.5L19 7.5"/>', wrong: '<path d="M6 6l12 12M18 6L6 18"/>' };
 
   /* ---------- 글과 수식 ---------- */
-  const GREEK = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Phi Psi Omega".split(" ");
-  const nameTex = (name) => {
-    const [head, ...sub] = name.split("_"), m = /^([A-Za-z]+?)(\d*)$/.exec(head) || [0, head, ""];
-    const base = GREEK.includes(m[1]) ? "\\" + m[1] : m[1].length > 1 ? "\\mathrm{" + m[1] + "}" : m[1];
-    const low = [m[2], ...sub].filter(Boolean).join(",");
-    return base + (low ? "_{" + low + "}" : "");
-  };
-  const colorOf = (name, env) => (Doc.COLORS.includes(name) ? name : env.colors[name] || "");
+  const { nameTex } = Symbols, { colorOf, texRefs } = Doc;
+  const unitWords = (unit) => t("单位 {unit}", { unit });
   const trust = (ctx) => ctx.command === "\\htmlClass" && /^bd-[\w -]+$/.test(ctx.class);
   const katexHtml = (tex, display) => {
     try { return root.katex.renderToString(tex, { displayMode: !!display, throwOnError: false, strict: "ignore", trust }); } catch (e) { return "<code>" + esc(tex) + "</code>"; }
   };
-  const texRefs = (tex, env) => tex.replace(Doc.holes, (_, name, shown) => {
-    const color = colorOf(name, env);
-    return "\\htmlClass{bd-ref bd-n-" + name + (color ? " bd-c-" + color : "") + "}{" + (shown || nameTex(name)) + "}";
-  });
   /* 수식 속 값: 단위처럼 바로 선 숫자로. 음수는 괄호 없이 붙인다 */
   const texNumber = (text) => text.replace("−", "-").replace("∞", "\\infty ").replace(/×10\^(-?\d+)/, "\\times 10^{$1}");
   /* 글 한 덩어리를 el 에 그린다. {{식}} 이 있으면 값이 바뀔 때마다 부를 함수를 돌려준다 */
   function writeTex(el, tex, display, env) {
-    const live = Plot.liveText(texRefs(tex, env), env.doc), fixed = !tex.includes("{{");
+    const fixed = !tex.includes("{{"), plain = texRefs(tex, env);
+    /* 뜻이 있는 글자는 누를 수 있게 감싼다. 감싸서 깨지는 식이면 그대로 그린다 */
+    let marked = env.symbols ? Symbols.mark(plain, env.symbols) : plain;
+    if (marked !== plain && katexHtml(marked.replace(/\{\{[^{}]+\}\}/g, "1")).includes("katex-error")) marked = plain;
+    const live = Plot.liveText(marked, env.doc);
     let last = null;
     const paint = (values) => {
       const now = fixed ? live() : live(values);
@@ -258,6 +252,7 @@
           if (tex.querySelector(".katex-error")) report(r.n, "This TeX does not work: " + (tex.querySelector(".katex-error").title || "").replace(/^ParseError: KaTeX parse error: /, "").slice(0, 160));
           if (r.note) { const note = node("div", "bd-eq-note"); note.setAttribute("data-st-text", ""); row.append(note); live(writeRich(note, r.note, env)); }
         });
+        if (cell.legend && cell.legend.length) box.append(Symbols.legend(cell.legend, t("字母的意思"), { unit: unitWords, write: (el, text) => live(writeRich(el, text, env)), tex: (el, tex) => live(writeTex(el, tex, false, env)) }));
         return box;
       },
       plot(cell, inRow) {
@@ -463,6 +458,7 @@
       if (name) el.querySelectorAll(".bd-n-" + name).forEach((x) => x.classList.add("is-lit"));
     };
     el.addEventListener("pointerover", lit); el.addEventListener("pointerleave", lit);
+    if (env.symbols && env.symbols.size) Symbols.tips(el, env.symbols, { unit: unitWords, write: (box, text) => { const up = writeRich(box, text, env); if (up) up(values); } });
     const clock = step.uses.find((n) => params.get(n).play);
     if (clock && !opts.quiet && !still()) start(clock);
 

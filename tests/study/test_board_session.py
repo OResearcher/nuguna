@@ -72,6 +72,20 @@ class MakeTest(Base):
         self.ok(s, "edit", edits=[{"old": "=== end 끝", "new": "=== end BAD"}])  # 깨진 원고는 화면에 내지 않는다
         self.assertEqual(store.load_draft(self.ws, "p012-02")["steps"][2]["title"], "끝")
 
+    def test_every_letter_needs_a_meaning_before_finish(self):
+        s = self.open()
+        self.assertIn("what Q means", self.ok(s, "edit", source=SOURCE + "eq Q\n")["text"])
+        self.assertIn("what Q means", self.bad(s, "finish"))
+        self.ok(s, "look", step="leak")
+        head = "a = 1 in [1, 4]\n"
+        self.ok(s, "edit", edits=[{"old": head + "\n===", "new": head + "symbols\n  Q | 물의 양 | L\n\n==="}])
+        self.assertIn(": fast", self.bad(s, "finish"))  # 뜻이 새로 보이는 단계만 다시 본다
+        self.ok(s, "look", step="fast")
+        self.ok(s, "edit", edits=[{"old": "물의 양", "new": "남은 물의 양"}])
+        self.assertIn(": fast", self.bad(s, "finish"))
+        self.ok(s, "look", step="fast")
+        self.ok(s, "finish")
+
     def test_edits_are_exact_and_all_or_nothing(self):
         s = self.open()
         self.ok(s, "edit", source=SOURCE)
@@ -124,6 +138,12 @@ class ChatTest(Base):
         self.assertIn("bad line", text)
         self.assertEqual(store.load(self.ws, "p012-01"), before)
         self.assertEqual(s.source, before["source"])
+
+    def test_an_older_board_without_meanings_can_still_be_edited(self):
+        s = self.open("p012-01", "chat")
+        text = self.ok(s, "edit", edits=[{"old": "=== feel 코일이 있으면", "new": "=== more 하나 더\neq Q\n\n=== feel 코일이 있으면"}])["text"]
+        self.assertIn("Saved as version 2", text)
+        self.assertIn("what Q means", text)
 
     def test_there_is_nothing_to_finish(self):
         self.assertIn("unknown tool", self.bad(self.open("p012-01", "chat"), "finish"))
