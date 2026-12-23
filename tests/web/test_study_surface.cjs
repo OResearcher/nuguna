@@ -76,18 +76,18 @@ function boot(opts = {}) {
     },
     selectionPart: (roots, r, anchor, key) => ({ anchor, key, start: 0, quote: PR.anchorText.fullText(roots), prefix: "", suffix: "" }),
   };
+  ctx.StudyBoard = { plainTitle: (s) => s };
   const data = { problems, jobs: [] };
   if (PR.mode === "study") {
     PR.study = {
       plain: (s) => String(s == null ? "" : s).replace(/\[\[[abct]\|([^\]]*)\]\]/g, "$1").replace(/\*\*|\$/g, ""),  // 진짜 함수의 시험은 test_study_core.cjs
       data, now: Object.assign({ mode: "learn", problem: "p1", scene: "s1" }, opts.now),
-      lessons: { p1: { lesson: { scenes: [{ id: "s1", title: "**작은** $m$은" }, { id: "s2", title: "둘째" }] }, concept: null } },
+      lessons: { p1: { lesson: { steps: [{ id: "s1", title: "**작은** $m$은" }, { id: "s2", title: "둘째" }] } } },
       problem: (id) => problems.find((p) => p.id === id) || null,
       go(to) { Object.assign(this.now, to); gone.push(["go", to]); },
     };
     PR.studyLesson = {
-      state: () => ({ idx: 0, scenes: PR.study.lessons.p1.lesson.scenes }),
-      expand: (lesson) => lesson.scenes,
+      state: () => ({ idx: 0, steps: PR.study.lessons.p1.lesson.steps }),
     };
   }
   for (const f of ["reader/surfaces.js", "study/surface.js"]) vm.runInContext(read("easyread/web/js/" + f), ctx);
@@ -173,7 +173,7 @@ test("tools: 번역은 서버에서, 원문은 원래 글이 있을 때", () => 
 test("go: 다른 장면이면 옮기고 그려진 뒤에 표시를 보인다. 같은 장면이면 바로", () => {
   const { s, PR, gone, mark } = boot({ notes: [{ id: "n1", place: { problem: "p2" } }] });
   assert.equal(s.go("study/c/c1/make", { note: "n1" }), true);
-  assert.deepEqual(plain(gone.at(-1)), ["go", { mode: "learn", problem: "p2", scene: "concept/make" }]);
+  assert.deepEqual(plain(gone.at(-1)), ["go", { mode: "learn", problem: "p2", scene: "" }], "예전 공통 개념의 노트는 그 문제로");
   assert.equal(mark.scrolled.length, 0);
   PR.emit("study-scene", { anchor: "study/c/c1/make" });
   assert.deepEqual(gone.at(-1), ["marks", "study/c/c1/make"]);

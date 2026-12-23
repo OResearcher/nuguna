@@ -1,0 +1,174 @@
+/* 보드（해설 한 단계）의 모양. 색은 뜻에만 쓴다: 같은 이름은 수식·글·슬라이더·그래프에서 같은 색이다.
+   --bd-* 는 그림과 선, --bd-*-text 자리에는 글자용으로 먹색을 섞는다（아래 .bd-c-*）. */
+:root {
+  --bd-blue: #1f6fd6; --bd-red: #d2383a; --bd-green: #26863c; --bd-purple: #7a4fd0; --bd-orange: #d96300; --bd-teal: #0a877b; --bd-pink: #cf3479; --bd-yellow: #a57800; --bd-gray: #7b7f88;
+  --bd-paper: var(--ng-sheet); --bd-ink: var(--ng-text); --bd-soft: var(--ng-muted); --bd-grid: #dfe2e8; --bd-grid-minor: #f0f2f5; --bd-axis: #6d727c;
+  --bd-lit: color-mix(in srgb, var(--bd-c, var(--ng-accent)) 16%, transparent);
+}
+:root[data-theme="dark"] {
+  --bd-blue: #6fb0ff; --bd-red: #ff8583; --bd-green: #72d08d; --bd-purple: #bda3ff; --bd-orange: #ff9d45; --bd-teal: #52d0bf; --bd-pink: #ff8bb7; --bd-yellow: #e6c14e; --bd-gray: #9da2ac;
+  --bd-grid: #3b3e47; --bd-grid-minor: #2b2e35; --bd-axis: #a4a8b3;
+}
+.bd-c-blue { --bd-c: var(--bd-blue); } .bd-c-red { --bd-c: var(--bd-red); } .bd-c-green { --bd-c: var(--bd-green); } .bd-c-purple { --bd-c: var(--bd-purple); } .bd-c-orange { --bd-c: var(--bd-orange); }
+.bd-c-teal { --bd-c: var(--bd-teal); } .bd-c-pink { --bd-c: var(--bd-pink); } .bd-c-yellow { --bd-c: var(--bd-yellow); } .bd-c-gray { --bd-c: var(--bd-gray); }
+
+.bd { color: var(--bd-ink); font-size: 17px; line-height: 1.72; word-break: keep-all; overflow-wrap: break-word; }
+.bd-part { display: flow-root; }
+.bd-part + .bd-part { margin-top: 28px; }
+.bd-cell { margin: 0; }
+.bd-part > .bd-cell + .bd-cell { margin-top: 20px; }
+.bd-part.is-new { animation: bd-in .32s var(--st-ease, ease-out); }
+@keyframes bd-in { from { opacity: 0; transform: translateY(10px); } }
+
+/* 같은 이름은 같은 색 */
+.bd-ref { color: color-mix(in srgb, var(--bd-c, currentColor) 82%, var(--bd-ink)); border-radius: 4px; }
+b.bd-ref { font-weight: 650; }
+.bd-ref.is-lit { background: var(--bd-lit); box-shadow: 0 0 0 3px var(--bd-lit); }
+.bd-live { font-variant-numeric: tabular-nums; font-weight: 650; }
+
+.bd-text > :first-child, .bd-note > :first-child { margin-top: 0; }
+.bd-text > :last-child, .bd-note > :last-child { margin-bottom: 0; }
+.bd-text p, .bd-note p { margin: 0 0 .7em; max-width: 44em; text-wrap: pretty; }
+.bd-text ul, .bd-note ul { margin: 0 0 .7em; padding-left: 1.25em; }
+.bd-text li { margin: .2em 0; }
+.bd-note { padding: 14px 18px; border-radius: var(--st-r-ctl, 10px); background: var(--st-inset); font-size: 16px; }
+
+.bd-eq { text-align: center; overflow-x: auto; overflow-y: hidden; padding: 6px 0; font-size: 1.12em; }
+.bd-eq .katex-display { margin: 0; }
+.bd-eq-note { margin-top: 6px; color: var(--bd-soft); font-size: 15px; line-height: 1.55; }
+.bd-eq.is-list { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 28px; row-gap: 14px; align-items: center; text-align: left; }
+.bd-eq.is-list .bd-eq-row { display: contents; }
+.bd-eq.is-list .bd-eq-tex { grid-column: 1; }
+.bd-eq.is-list .bd-eq-note { grid-column: 2; margin-top: 0; }
+/* 좁은 칸: 식 바로 밑에 그 줄의 말. 둘 다 왼쪽에 맞춰 어느 줄의 말인지 보이게 한다 */
+.bd-row .bd-eq.is-list { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
+.bd-row .bd-eq.is-list .katex-display, .bd-row .bd-eq.is-list .katex-display > .katex { text-align: left; }
+.bd-row .bd-eq.is-list .bd-eq-note { grid-column: 1; margin-bottom: 14px; }
+
+/* 수식 아래: 덩어리의 풀이（pieces）, 전체를 읽는 문장, 글자의 뜻（symbols）*/
+.bd-legend { width: fit-content; max-width: 100%; margin: 14px auto 0; padding: 10px 16px; border-radius: var(--st-r-ctl, 10px); background: var(--st-inset); color: var(--bd-soft); font-size: 15px; line-height: 1.55; text-align: left; }
+.bd-eq.is-list .bd-legend { grid-column: 1 / -1; margin: 0; }
+.bd-letters { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 14px; margin: 0; }
+.bd-letter { display: contents; }
+.bd-letters dt { justify-self: end; font-size: 1.05em; } .bd-letters dt:not(.bd-ref) { color: var(--bd-ink); }
+.bd-letters dd, .bd-pieces dd { margin: 0; }
+@media (min-width: 700px) {
+  .bd-part > .bd-eq .bd-letters.is-many { grid-template-columns: max-content minmax(0, auto) max-content minmax(0, auto); }
+  .bd-part > .bd-eq .bd-letters.is-many .bd-letter:nth-child(even) dt { margin-left: 18px; }
+}
+.bd-unit { font-size: .92em; white-space: nowrap; }
+.bd-pieces { display: grid; gap: 2px; margin: 0 -8px; color: var(--bd-ink); }
+.bd-piece { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 12px; padding: 4px 8px; border-radius: 7px; outline-offset: -2px; }
+.bd-piece dt { font-weight: 650; }
+.bd-piece.is-lit { background: color-mix(in srgb, var(--bd-ink) 7%, transparent); }
+.bd-whole { margin: 8px 0 0; color: var(--bd-ink); font-size: 16px; }
+.bd-pieces ~ .bd-letters, .bd-whole ~ .bd-letters { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--bd-grid); }
+/* 수식 속 덩어리: 밑괄호와 이름만 색을 띠고, 안의 식은 제 색을 지킨다 */
+.bd-chunk { color: color-mix(in srgb, var(--bd-c, var(--bd-soft)) 82%, var(--bd-ink)); cursor: help; border-radius: 4px; }
+.bd-chunk.is-lit { background: var(--bd-lit); box-shadow: 0 0 0 3px var(--bd-lit); }
+.bd-chunk:not([class*="bd-c-"]) { --bd-c: var(--bd-soft); }
+.bd-plain { color: var(--bd-ink); }
+.bd-legend .bd-live { font-weight: inherit; }
+.bd-eq:has(.bd-chunk) { padding-bottom: 10px; }
+/* 뜻이 있는 글자 */
+.bd-sym { border-radius: 4px; cursor: help; }
+.bd-sym.is-lit { background: var(--bd-lit); box-shadow: 0 0 0 3px var(--bd-lit); }
+.bd { position: relative; }
+.bd-tip { position: absolute; z-index: 5; width: max-content; max-width: min(320px, 90%); padding: 8px 12px; border-radius: 10px; background: var(--bd-ink); color: var(--bd-paper); font-size: 14.5px; line-height: 1.5; pointer-events: none; }
+
+.bd-row { display: grid; grid-template-columns: var(--cols, repeat(auto-fit, minmax(0, 1fr))); gap: 22px; align-items: center; }
+.bd-row.is-2 { grid-template-columns: var(--cols, repeat(2, minmax(0, 1fr))); }
+.bd-row.is-3 { grid-template-columns: var(--cols, repeat(3, minmax(0, 1fr))); }
+
+.bd-plot {
+  --plot-bg: var(--bd-paper); --plot-fg: var(--bd-ink); --plot-grid: var(--bd-grid); --plot-grid-minor: var(--bd-grid-minor); --plot-axis: var(--bd-axis); --plot-label: var(--bd-soft); --plot-surface-light: #fff;
+  --plot-series-1: var(--bd-blue); --plot-series-2: var(--bd-red); --plot-series-3: var(--bd-green); --plot-series-4: var(--bd-purple); --plot-series-5: var(--bd-orange); --plot-series-6: var(--bd-teal); --plot-series-7: var(--bd-pink); --plot-series-8: var(--bd-yellow);
+  overflow: hidden;
+}
+.plot-root { font-family: var(--ng-system); line-height: 1.3; }
+.plot-stage { position: relative; width: 100%; }
+.plot-canvas, .plot-still { position: absolute; inset: 0; }
+.plot-still { z-index: 1; display: block; width: 100%; height: 100%; }
+.plot-canvas canvas { outline: none; touch-action: pan-y pinch-zoom; }
+.plot-canvas canvas:focus-visible { outline: 2px solid var(--st-focus); outline-offset: -2px; border-radius: var(--st-r-ctl, 10px); }
+.plot-canvas .katex { font-size: 1.05em; }
+.plot-readout { position: absolute; right: 8px; bottom: 6px; padding: 1px 8px; border-radius: 6px; background: color-mix(in srgb, var(--bd-paper) 88%, transparent); color: var(--bd-soft); font-size: 12.5px; font-variant-numeric: tabular-nums; pointer-events: none; opacity: 0; transition: opacity .12s; }
+.plot-readout.is-shown { opacity: 1; }
+
+.bd-figure { display: flex; justify-content: center; }
+/* 원고가 적은 속성（fill, font-size, stroke-width）이 언제나 이긴다 */
+.bd .bd-svg { width: 100%; height: auto; display: block; font-family: var(--ng-system); fill: var(--bd-ink); stroke: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.bd-svg text:not([font-size]) { font-size: 17px; }
+.bd-svg foreignObject { overflow: visible; pointer-events: none; }
+.bd-svgtex { display: flex; align-items: center; height: 100%; white-space: nowrap; line-height: 1; }
+.bd-code { display: block; width: 100%; border: 0; background: transparent; color-scheme: light dark; }
+
+.bd-table { overflow-x: auto; }
+.bd-table table { border-collapse: collapse; margin: 0 auto; font-size: 16px; }
+.bd-table th, .bd-table td { padding: 9px 18px; border-bottom: 1px solid var(--st-hair); text-align: center; vertical-align: middle; }
+.bd-table th { color: var(--bd-soft); font-weight: 600; font-size: 15px; }
+.bd-table tr.is-on > * { background: color-mix(in srgb, var(--bd-blue) 11%, transparent); }
+.bd-photo { margin: 0; text-align: center; }
+.bd-photo img, .bd-photo canvas { max-width: 100%; border-radius: 6px; }
+.bd-photo figcaption, .bd-missing { margin-top: 6px; color: var(--bd-soft); font-size: 15px; }
+
+/* 묻기 */
+.bd-ask { padding: 18px 20px; border-radius: var(--st-r-card, 14px); background: var(--st-inset); }
+.bd-ask-q { margin: 0 0 12px; font-weight: 620; }
+.bd-ask-list { display: flex; flex-wrap: wrap; gap: 10px; }
+.bd-choice { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 18px; border: 1px solid var(--st-rule); border-radius: 12px; background: var(--ng-sheet); color: inherit; font: inherit; font-size: 16px; line-height: 1.45; text-align: left; cursor: pointer; transition: border-color .14s, background-color .14s; }
+.bd-choice:hover { border-color: var(--st-ink); }
+.bd-choice:focus-visible, .bd-link:focus-visible, .bd-slider-play:focus-visible { outline: 2px solid var(--st-focus); outline-offset: 2px; }
+.bd-choice-mark { display: none; width: 18px; height: 18px; }
+.bd-choice-mark svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.bd-choice.is-right { border-color: var(--bd-green); background: color-mix(in srgb, var(--bd-green) 12%, var(--ng-sheet)); }
+.bd-choice.is-wrong { border-color: var(--bd-red); background: color-mix(in srgb, var(--bd-red) 9%, var(--ng-sheet)); }
+.bd-choice.is-right .bd-choice-mark { display: block; color: var(--bd-green); }
+.bd-choice.is-wrong .bd-choice-mark { display: block; color: var(--bd-red); }
+.bd-ask-why { margin: 12px 0 0; font-size: 16px; }
+
+/* 해 보기 */
+.bd-goal { padding: 16px 20px; border: 1.5px dashed var(--st-rule); border-radius: var(--st-r-card, 14px); transition: border-color .2s, background-color .2s; }
+.bd-goal-text { margin: 0; font-weight: 620; }
+.bd-goal-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-top: 6px; }
+.bd-goal-say { margin: 0; color: var(--bd-soft); font-size: 16px; }
+.bd-goal.is-wrong .bd-goal-say { color: color-mix(in srgb, var(--bd-red) 82%, var(--bd-ink)); }
+.bd-goal.is-done { border: 1.5px solid var(--bd-green); background: color-mix(in srgb, var(--bd-green) 9%, transparent); }
+.bd-goal.is-done .bd-goal-say { color: color-mix(in srgb, var(--bd-green) 80%, var(--bd-ink)); font-weight: 600; }
+.bd-goal.is-done .bd-link { visibility: hidden; }
+.bd-link { flex: none; padding: 6px 4px; border: 0; background: none; color: var(--bd-soft); font: inherit; font-size: 15px; cursor: pointer; text-decoration: underline; text-decoration-color: var(--st-rule); text-underline-offset: 4px; }
+.bd-link:hover { color: var(--bd-ink); }
+
+/* 슬라이더: 그림이 길어도 늘 손 닿는 곳에 */
+.bd-sliders { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 28px; margin-top: 22px; padding: 10px 0 12px; background: linear-gradient(to top, var(--ng-sheet) 82%, transparent); }
+.bd-sliders.is-empty { display: none; }
+.bd-slider { display: grid; grid-template-columns: minmax(0, max-content) minmax(110px, 1fr) 3.4em 36px; align-items: center; gap: 12px; flex: 1 1 300px; max-width: 560px; min-height: 44px; padding: 0 6px; }
+.bd-slider-name { display: inline-flex; align-items: baseline; gap: 8px; font-size: 19px; }
+.bd-slider-name span:not([class]) { color: var(--bd-ink); font-size: 15px; }
+.bd-slider-name > span + span { color: var(--bd-soft); font-size: 15px; }
+.bd-slider-value { text-align: right; font-variant-numeric: tabular-nums; font-weight: 650; font-size: 16px; }
+.bd-slider input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 32px; margin: 0; background: none; cursor: pointer; }
+.bd-slider input[type="range"]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--bd-c, var(--ng-accent)) var(--fill, 0%), var(--st-hair) var(--fill, 0%)); }
+.bd-slider input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: -8px; border: 3px solid var(--ng-sheet); border-radius: 50%; background: var(--bd-c, var(--ng-accent)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--bd-c) 40%, transparent), 0 1px 4px #0003; }
+.bd-slider input[type="range"]:focus-visible { outline: none; }
+.bd-slider input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--st-focus); }
+.bd-slider-play { display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 50%; background: none; color: var(--bd-soft); cursor: pointer; }
+.bd-slider-play:hover { background: var(--st-soft); color: var(--bd-ink); }
+.bd-slider-play svg { width: 20px; height: 20px; fill: currentColor; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+.bd-reset { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+.bd-reset[hidden] { display: none; }
+.bd-reset svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+@media (max-width: 720px) {
+  .bd { font-size: 16px; }
+  .bd-row, .bd-row.is-2, .bd-row.is-3 { grid-template-columns: minmax(0, 1fr); }
+  .bd-eq.is-list { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
+  .bd-eq.is-list .katex-display, .bd-eq.is-list .katex-display > .katex { text-align: left; }
+  .bd-eq.is-list .bd-eq-note { grid-column: 1; margin-bottom: 14px; }
+  .bd-goal-foot { flex-direction: column; gap: 4px; }
+}
+@media (prefers-reduced-motion: reduce) { .bd-part.is-new { animation: none; } .bd * { transition: none !important; } }
+@media (forced-colors: active) { .bd-ask, .bd-note { border: 1px solid GrayText; } .bd-choice.is-right { outline: 2px solid Highlight; } }
+.bd-clip { width: min(100%, 620px); margin: 0 auto; overflow: hidden; border-radius: 8px; border: 1px solid var(--st-hair); }
+.bd-cut { position: relative; overflow: hidden; }
+.bd-photo .bd-cut img { position: absolute; max-width: none; border-radius: 0; }

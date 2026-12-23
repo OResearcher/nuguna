@@ -7,10 +7,11 @@ from unittest import mock
 
 from easyread.chat import chat
 from easyread.engines import engines
+from easyread.study import mcp_server
 from tests.chat.test_chat_lean import FakeProc, result_lines
 
 SPEC = {"name": "nuguna", "command": "py", "args": ["-m", "easyread.study.mcp_server"], "env": {"NUGUNA_TURN": "t1", "NUGUNA_VIEW": '{"a":"é"}'}}
-TOOLS = ["mcp__nuguna__" + t for t in ("view", "read_lesson", "edit_lesson", "undo_edit")]
+TOOLS = ["mcp__nuguna__" + t for t in mcp_server.TOOLS]
 
 
 class ClaudeMcpTest(unittest.TestCase):

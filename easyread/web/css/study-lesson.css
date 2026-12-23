@@ -1,0 +1,38 @@
+/* 배우기 화면에서 보드 바깥의 것: 만드는 중 띠, ⋯ 메뉴, 해설이 없을 때, 채팅 답 아래의 고친 줄. 보드 안은 study-board.css */
+.st-scene > .st-title, .st-board, .st-making { width: 100%; max-width: 940px; margin-inline: auto; }
+.st-scene > .st-title { margin-block: 8px 20px; font-size: 1.6rem; }
+.st-board { padding-bottom: 8px; }
+/* 슬라이더 띠는 아래 막대 위에 붙어 있다 */
+.st-board .bd-sliders { bottom: 0; }
+#stLesson:has(.st-say > .st-foot:only-child) .st-scene:has(> .st-board) { grid-row: 2; padding-bottom: 0; }
+.st-route-end .st-icon { width: 32px; height: 32px; }
+.st-track button.past::before { background: color-mix(in srgb, var(--st-ink) 45%, var(--st-hair)); }
+
+/* 만드는 중: 무엇을 하고 있고 얼마나 됐나 */
+.st-making { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 12px; padding: 8px 8px 8px 16px; border-radius: 14px; background: var(--st-inset); font-size: .88rem; }
+.st-making-t { font-weight: 650; } .st-making .st-clock { flex: 1; color: var(--st-ink2); }
+.st-making-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--st-goal); animation: st-pulse 1.6s ease-in-out infinite; }
+@keyframes st-pulse { 50% { opacity: .25; } }
+
+/* 해설이 없을 때: 문제를 먼저 보이고, 만들기 하나 */
+.st-start-pic { width: min(100%, 640px); container-type: inline-size; }
+.st-start-pic .st-clip { width: 100%; }
+.st-start .st-wait-note { max-width: 32rem; }
+
+/* ⋯ 메뉴 */
+.st-more-pop { position: absolute; top: 40px; right: 0; z-index: 6; display: grid; gap: 2px; width: min(320px, 100%); max-height: min(60vh, 460px); overflow: auto; padding: 6px; border-radius: 14px; }
+.st-more-pop hr { width: calc(100% - 16px); margin: 4px 8px; border: 0; border-top: 1px solid var(--st-hair); }
+.st-main .st-more-item { display: flex; flex-direction: column; gap: 2px; min-height: 40px; justify-content: center; padding: 8px 12px; border-radius: 10px; font-size: .9rem; text-align: start; white-space: normal; }
+.st-more-item span { color: var(--st-ink2); font-size: .78rem; }
+.st-more-item:hover, .st-more-item:focus-visible { background: var(--st-soft); }
+.st-more-item.is-danger { color: var(--st-b); }
+.st-more-note { padding: 6px 12px; color: var(--st-ink2); font-size: .82rem; line-height: 1.5; }
+.st-more-form { display: grid; gap: 8px; padding: 8px; }
+.st-more-form label { font-size: .88rem; font-weight: 650; }
+.st-more-form textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--st-rule); border-radius: 10px; background: var(--st-paper); color: var(--st-ink); font: inherit; font-size: .9rem; line-height: 1.5; resize: vertical; }
+.st-more-form .st-more-note { padding: 0; }
+.st-more-go { display: flex; justify-content: flex-end; gap: 8px; }
+.st-more-go .st-quiet { min-height: 44px; }
+
+@container st-main (max-width: 559px) { .st-goal-label { display: none; } .st-scene > .st-title { font-size: 1.35rem; } }
+@media (prefers-reduced-motion: reduce) { .st-making-dot { animation: none; } }

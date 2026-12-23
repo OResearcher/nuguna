@@ -1,7 +1,8 @@
 /* 문제집 모드의 공통부: 자료 받기, 기록 보내기, 화면 이동, 글과 수식 그리기.
    화면 파일(lesson, skim, recall, finder, pages, engine)은 서로 부르지 않고 PR.study와 이벤트로만 만난다.
    이벤트: study-data（자료가 바뀜） study-now（모드·문제·장면·쪽이 바뀜） study-spots（책에서 짚을 곳）
-           study-pick（책에서 짚은 곳을 누름） study-jobs（작업 목록이 바뀜） study-open（처음 열고 지난번 자리로 간 뒤） study-scene（배우기 장면을 새로 그림） */
+           study-pick（책에서 짚은 곳을 누름） study-jobs（작업 목록이 바뀜） study-open（처음 열고 지난번 자리로 간 뒤） study-scene（배우기 단계를 새로 그림）
+           study-lesson（저장된 해설이 바뀜） study-edited（채팅에서 AI 가 해설을 고침） */
 (function (PR) {
   "use strict";
   const pid = decodeURIComponent((location.pathname.match(/^\/study\/([^/]+)/) || [])[1] || "");
@@ -50,9 +51,15 @@
 
   /* ---------- 자료 ---------- */
   S.api = (path, body) => PR.api(base + (path ? "/" + path : ""), body === undefined ? undefined : { method: "POST", body });
-  /* 만든 동영상·다이어그램의 주소 */
-  S.media = (name) => base + "/media/" + encodeURIComponent(name);
   S.problem = (id) => ((S.data && S.data.problems) || []).find((p) => p.id === id) || null;
+  /* 정답 한 줄: "② 4 ms" */
+  const CIRC = "①②③④⑤⑥⑦⑧⑨⑩";
+  S.answerText = (p) => { const a = (p && p.answer) || {}; return (a.no > 0 && !/^[\u2460-\u2473]/.test(a.text || "") ? (CIRC[a.no - 1] || a.no) + "\u00a0" : "") + (a.text || ""); };
+  /* 책에서 잘라 낸 문제 그림. 상자나 쪽 그림이 없으면 "" */
+  S.clip = function (p) {
+    const page = p && ((S.data && S.data.pages) || [])[p.page - 1];
+    return page && page.img && (p.boxes || []).length ? window.StudyClip.html({ src: "/p/" + encodeURIComponent(pid) + "/" + page.img + "?w=1400", w: page.w, h: page.h, boxes: p.boxes }) : "";
+  };
   S.load = async function () {
     const d = await S.api("");
     if (d.token) PR.token = d.token;
@@ -63,7 +70,7 @@
     watchJobs();
     return d;
   };
-  /* 설명은 한 번 받으면 기억한다. again이면 새로 받는다. 같은 것을 받는 중이면 그 요청을 같이 쓴다. → {lesson, concept} */
+  /* 설명은 한 번 받으면 기억한다. again이면 새로 받는다. 같은 것을 받는 중이면 그 요청을 같이 쓴다. → {lesson, draft, photo} */
   const inflight = new Map();
   S.lesson = function (id, again) {
     if (!again && S.lessons[id]) return Promise.resolve(S.lessons[id]);
@@ -76,12 +83,14 @@
     return p;
   };
 
-  /* 저장된 설명이 바뀌었을 때（그림을 다 만듦）: 다시 받아 study-lesson 으로 알린다. 공통 개념이 바뀌면 다른 설명의 기억도 버린다 */
-  S.relesson = async function (id, shared) {
-    if (shared) S.lessons = {}; else delete S.lessons[id];
-    inflight.delete(id);
-    const d = await S.lesson(id, true).catch(() => null);
-    if (d && d.lesson) PR.emit("study-lesson", { problem: id, lesson: d.lesson, concept: d.concept || null, can: d.can || {} });
+  S.forget = (id) => { delete S.lessons[id]; inflight.delete(id); };
+  /* 저장된 해설이 바뀌었을 때（새로 만듦, 고침, 되돌림）: 다시 받아 study-lesson 으로 알린다 */
+  S.refresh = async function (id) {
+    S.forget(id);
+    const d = await S.lesson(id, true), p = S.problem(id);
+    if (p) p.lesson = !!d.lesson;
+    PR.emit("study-lesson", { problem: id, lesson: d.lesson });
+    return d;
   };
 
   /* 다음 문제의 이미 만든 설명을 쉬는 시간에 미리 받는다. list는 공부하는 차례대로 */
@@ -209,27 +218,14 @@
     try {
       while (!finished && busy(S.data.jobs)) {
         await pause(S.pollDelay(Date.now() - busySince));
-        const before = new Map(S.data.jobs.map((j) => [j.id, j.state])), sigs = new Map(S.data.jobs.map((j) => [j.id, jobSig(j)]));
+        const before = new Map(S.data.jobs.map((j) => [j.id, j.state]));
         const { jobs } = await S.api("jobs").catch(() => ({ jobs: S.data.jobs }));
-        const changed = S.jobsSig(jobs) !== S.jobsSig(S.data.jobs);
+        const changed = S.jobsSig(jobs) !== S.jobsSig(S.data.jobs), done = jobs.filter((j) => before.get(j.id) !== j.state && j.state === "done");
         S.data.jobs = jobs;
+        done.forEach((j) => { if (j.kind === "lesson") S.forget(j.key); });
+        for (const j of done) if (j.kind === "lesson") await S.refresh(j.key).catch(() => {});
         if (changed) PR.emit("study-jobs", jobs);
-        const done = jobs.filter((j) => before.get(j.id) !== j.state && j.state === "done");
-        done.forEach((j) => { if (j.kind === "lesson") { delete S.lessons[j.key]; inflight.delete(j.key); } });
-        /* 해설은 글이 먼저 저장되고 그림이 하나씩 채워진다: 그릴 때마다, 그림을 보고 고친 뒤에 다시 읽는다 */
-        jobs.filter((j) => sigs.get(j.id) !== jobSig(j) && ((j.kind === "lesson" && (j.stage === "draw" || j.state === "done")) || (j.kind === "look" && j.state === "done"))).forEach((j) => {
-          const p = S.problem(j.key);
-          if (p) p.lesson = true;
-          S.relesson(j.key);
-        });
         finished = done.length > 0;
-        /* 그림 작업은 실패해도 설명에 적히니 다시 읽는다. key = "<문제>/<장면>" 또는 "<문제>/concept/<장면>" */
-        jobs.filter((j) => j.kind === "render" && before.get(j.id) !== j.state && (j.state === "done" || j.state === "error"))
-          .forEach((j) => {
-            const [id, part] = String(j.key).split("/"), shared = part === "concept";
-            /* 공통 개념은 다른 문제에서 만들었어도 지금 보는 문제를 다시 읽는다 */
-            S.relesson((shared && S.now.problem) || id, shared);
-          });
       }
     } finally { watching = false; }
     if (finished) await S.load(); // load가 남은 작업의 감시를 이어 받는다
@@ -247,7 +243,7 @@
       if (stage) stage.innerHTML = '<p class="st-fatal" role="alert">' + PR.esc(e.message) + "</p>";
     });
   };
-  /* kind: scan | lesson | figures（그려진 그림 확인）. body는 계약서 4절. 모델과 추론 강도는 이 문서의 역할별 설정을 쓴다 */
+  /* kind: scan | lesson. body 는 docs/api.md. 모델과 추론 강도는 이 문서의 역할별 설정을 쓴다 */
   S.run = async function (kind, body) {
     const r = await S.api(kind, Object.assign(S.roleSetting(kind === "scan" ? "scan" : "lesson"), body));
     const seen = new Set(r.jobs.map((j) => j.id));
@@ -293,7 +289,8 @@
     } else if (j.state === "running") {
       const spent = S.took(j.started, "", now), usual = S.typical(all, j.kind);
       if (!bare) out.push(t("进行中"));
-      if (j.stage === "draw" && j.total) out.push(t("画图 {n}/{total}", { n: j.done, total: j.total }));
+      const doing = { read: t("读题"), calc: t("验算"), write: t("写讲解"), look: t("看着图修改") }[j.stage];
+      if (doing) out.push(doing + (j.total ? " " + j.done + "/" + j.total : ""));
       if (spent) out.push(t("已 {t}", { t: S.dur(spent) }));
       if (usual) out.push(t("通常约 {t}", { t: S.dur(usual, true) }));
     } else if (j.state === "done") {

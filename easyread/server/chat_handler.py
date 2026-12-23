@@ -4,7 +4,6 @@ import threading
 from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from uuid import uuid4
 from ..chat import answer_styles, chat, chat_models, chat_store, documents, library_search
 from ..app import config
 from ..app.i18n import tr
@@ -49,41 +48,21 @@ def handle(self, ws, body: dict):
         user["library_scope"] = scope
     images = chat.receive_images(ws, body.get("images"), ecfg)
     user["images"] = images
-    study, study_prompt = study_generate.chat_context(ws, body.get("study"))  # 문제집에서 보던 문제
-    turn, mcp, shot_files = None, None, []
+    study = study_generate.chat_study(ws, body.get("study"))  # 문제집에서 보던 문제
+    turn, mcp, study_prompt, cancel = None, None, "", threading.Event()
     if study:
         user.update(study=study, study_label=str(body.get("study_label") or "")[:200])
-        turn = live.start(self.app, ws, tid, study)
-        user["study_turn"] = turn.id
-        if scope is None and mcp_server.supported(ecfg["engine"]):
-            try:  # 도구가 있는 엔진은 블록 대신 nuguna 도구로 고친다
-                mcp = mcp_server.launch_spec(f"http://127.0.0.1:{self.server.server_address[1]}", self.app.token, ws.id, turn.id,
-                                             {**study, "label": user["study_label"]})
-            except NotImplementedError:
-                mcp = None
-        # 쪽이 찍어 보낸 지금 장면 그림의 사진: 도구가 있으면 view 로, 없으면 그림을 읽는 엔진에 첨부로（스레드에는 남기지 않는다）
-        png = live.decode_png(body.get("study_snapshot")) if scope is None else None
-        shot = ""
-        if png:
-            turn.put_shot({"problem": study["problem"], "scene": study.get("scene", ""), "source": "", "png": png})
-            if mcp:
-                shot = "tool"
-            elif engines.image_mode(ecfg) != "text":
-                folder = ws.root / "chat-media"
-                folder.mkdir(exist_ok=True)
-                path = folder / (uuid4().hex + ".png")
-                path.write_bytes(png)
-                shot_files.append(path)
-                shot = "attached"
-        if mcp or shot:
-            study, study_prompt = study_generate.chat_context(ws, body.get("study"), tools=bool(mcp), shot=shot)
+        if scope is None and mcp_server.supported(ecfg["engine"]) and self.app.board_room.open():
+            turn = live.Turn(self.app, ws, study, {"model": model, "engine": ecfg["engine"]}, cancel)
+            user["study_turn"] = turn.id
+            mcp = mcp_server.launch_spec(self.app.base, self.app.token, ws.id, turn.id)
+        study_prompt = study_generate.chat_context(ws, study, tools=bool(mcp))
     self.send_response(200)
     self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
     self.send_header("Cache-Control", "no-store")
     self.send_header("Connection", "close")
     self.end_headers()
     self.close_connection = True
-    cancel = threading.Event()
     sources = None
     missing = []
     pieces: list[str] = []
@@ -99,6 +78,7 @@ def handle(self, ws, body: dict):
         else:
             write(obj)
     if turn:
+        turn.__enter__()
         turn.attach(write)
     try:
         send({"model": model, "thread": tid, "answer_style": style,
@@ -114,7 +94,7 @@ def handle(self, ws, body: dict):
                 chat_models.remember("last-default:" + m["engine"], actual)
             model = chat_models.pretty(actual)
             send({"model": model})
-        attachments = (chat.image_paths(ws, past + [user]) + shot_files)[-4:]
+        attachments = chat.image_paths(ws, past + [user])[-4:]
         image_options = {"images": attachments} if attachments else {}
         with (TemporaryDirectory(prefix="easyread-chat-") if scope is not None else nullcontext(ws.root)) as directory:
             cwd = Path(directory)
@@ -142,13 +122,15 @@ def handle(self, ws, body: dict):
                 for piece in chat.stream(ecfg, prompt_text, cwd, cancel, seen, meter, **image_options):
                     pieces.append(piece)
                     send({"t": piece})
-                    if turn:
-                        turn.feed("".join(pieces))
+        if turn and turn.edits:
+            user["study_edits"] = turn.edits
         msg = chat_store.append(ws, tid, user, "".join(pieces), m["id"], model, meter.snapshot(), sources=sources, missing=missing)
         send({"done": True, "id": msg["id"], "usage": msg.get("usage")})
     except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
         cancel.set()  # 读者点了停止或关了页面
-        if pieces:
+        if pieces or (turn and turn.edits):
+            if turn and turn.edits:
+                user["study_edits"] = turn.edits
             chat_store.append(ws, tid, {**user, "note": None}, "".join(pieces) + "\n\n" + tr("（已停止）"), m["id"], model, meter.snapshot(), sources=sources, missing=missing)
     except engines.Cancelled:
         pass
@@ -160,9 +142,7 @@ def handle(self, ws, body: dict):
             pass
     finally:
         if turn:
-            turn.close()
-        for path in shot_files:  # 지금 장면의 사진은 이번 답에만 쓴다
-            path.unlink(missing_ok=True)
+            turn.__exit__(None, None, None)
         saved = chat_store.get(ws, tid) or {}
         retained = {name for message in saved.get("messages", [])
                     for name in message.get("images", [])}

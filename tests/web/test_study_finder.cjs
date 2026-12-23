@@ -55,23 +55,18 @@ test("답 입력: 보기 번호면 그 보기, 아니면 글", () => {
   assert.deepEqual({ ...F.parseAnswer("2", []) }, { no: 0, text: "2" });
 });
 
-test("미리 받기: 다음 3문제 중 설명도 작업도 없는 것만 한 번 요청", async () => {
+test("미리 받기: 바로 다음 문제 하나만, 해설도 작업도 없을 때 한 번 요청", async () => {
   const { PR, F, runs, jobs } = load();
+  assert.equal(await F.prefetch(PR.study.now), null, "다음 문제（02）에는 해설이 있다");
   jobs.push({ id: "j1", kind: "lesson", key: "p001-03", state: "running" });
-  /* 순서: 01 → [02 설명 있음, 03 작업 중, 04] 만 남는다 */
-  await F.prefetch(PR.study.now);
-  assert.equal(runs.length, 1);
-  assert.deepEqual([...runs[0][1].problems], ["p001-04"]);
-  assert.equal(runs[0][0], "lesson");
-  assert.equal(runs[0][1].ahead, true);
-  /* 같은 문제를 다시 열어도 다시 요청하지 않는다 */
-  assert.equal(await F.prefetch(PR.study.now), null);
-  assert.equal(runs.length, 1);
-  /* 다음 문제로 가면 아직 요청하지 않은 것만（04는 이미 요청, 05·06만） */
+  PR.study.now = { mode: "learn", problem: "p001-02", page: 1 };
+  assert.equal(await F.prefetch(PR.study.now), null, "다음 문제（03）를 이미 만들고 있다");
   PR.study.now = { mode: "learn", problem: "p001-03", page: 1 };
   await F.prefetch(PR.study.now);
-  assert.deepEqual([...runs[1][1].problems], ["p001-05", "p001-06"]);
-  assert.equal(runs.length, 2);
+  assert.equal(runs.length, 1);
+  assert.deepEqual([runs[0][0], [...runs[0][1].problems], runs[0][1].ahead], ["lesson", ["p001-04"], true]);
+  assert.equal(await F.prefetch(PR.study.now), null, "다시 열어도 다시 요청하지 않는다");
+  assert.equal(runs.length, 1);
 });
 
 test("미리 받기: 배우기가 아니거나 문제가 없으면 요청하지 않고, study-now 이벤트로도 돈다", async () => {
@@ -80,7 +75,7 @@ test("미리 받기: 배우기가 아니거나 문제가 없으면 요청하지 
   PR.emit("study-now", { mode: "learn", problem: "", page: 1 });
   PR.emit("study-now", { mode: "learn", problem: "nope", page: 1 });
   assert.equal(runs.length, 0);
-  PR.emit("study-now", { mode: "learn", problem: "p001-01", page: 1 });
+  PR.emit("study-now", { mode: "learn", problem: "p001-02", page: 1 });
   assert.equal(runs.length, 1);
 });
 
@@ -94,11 +89,12 @@ test("미리 받기: 지금 문제에 설명이 없으면 기다렸다가, 그 �
   jobs[0].state = "running";
   PR.emit("study-jobs", jobs);
   await Promise.resolve();
-  assert.deepEqual([...runs[0][1].problems], ["p001-05", "p001-06"]);
+  assert.deepEqual([...runs[0][1].problems], ["p001-05"]);
 });
 
 test("미리 받기: 요청이 실패하면 다시 요청할 수 있다", async () => {
   const { PR, F, runs } = load();
+  PR.study.now = { mode: "learn", problem: "p001-02", page: 1 };
   PR.study.run = async () => { runs.push(1); throw new Error("fail"); };
   await F.prefetch(PR.study.now);
   await F.prefetch(PR.study.now);

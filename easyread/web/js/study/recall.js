@@ -1,10 +1,9 @@
-/* 꺼내기（now.mode === "recall"）: 오늘 꺼낼 문제를 하나씩. 풀이를 가리고 빈 종이에 써 본 다음 걸음마다 맞춰 보고, O/△/X 를 남긴다.
+/* 꺼내기（now.mode === "recall"）: 오늘 꺼낼 문제를 하나씩. 풀이를 가리고 빈 종이에 써 본 다음 해설의 단계 이름을 하나씩 열어 맞춰 보고, O/△/X 를 남긴다.
    차례는 schedule.js 의 recall()이 정한다. 설명이 없는 문제는 거기서 이미 빠진다. 책 창은 답과 표시를 가린다（cover:true）. */
 (function (PR) {
   "use strict";
-  const S = () => PR.study, F = () => PR.studyFigures;
+  const S = () => PR.study;
   const esc = (s) => PR.esc(s), t = (s, v) => PR.t(s, v);
-  const CIRC = "①②③④⑤⑥⑦⑧⑨⑩";
   const svg = (p) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + p + "</svg>";
   const $ = (sel) => document.querySelector("#stLesson " + sel);
   const GRADES = [
@@ -23,7 +22,6 @@
   }
   const steps = () => (rc.lesson && rc.lesson.steps) || [];
   const allShown = () => rc.shown.size >= steps().length;
-  const goalText = (g) => (g ? (g.no > 0 && !/^[\u2460-\u2473]/.test(g.text || "") ? (CIRC[g.no - 1] || g.no) + "\u00a0" : "") + (g.text || "") : "");
 
   const countText = () => t("{n} / {total}", { n: Math.min(rc.pos + 1, rc.ids.length), total: rc.ids.length });
   function routeHtml() {
@@ -34,10 +32,10 @@
     return rc.last ? '<p class="st-undo"><span>' + esc(t("已记下 {m}", { m: gradeName(rc.last.mark) })) + '</span><button type="button" class="st-quiet" data-st-undo>' + esc(t("撤销刚才的标记")) + "</button></p>" : "";
   }
   function roadHtml() {
-    const li = steps().map((s, k) => '<li><span class="no">' + (k + 1) + "</span><strong>" + S().rich(s.name) + '</strong><div class="what">' + S().rich(s.ask || "") +
-      (rc.shown.has(k) ? '<div class="a">' + S().rich(s.answer || "") + "</div>" : "") + "</div>" +
-      (rc.shown.has(k) ? "<span></span>" : '<button type="button" class="st-quiet" data-st-ans="' + k + '">' + esc(t("看答案")) + "</button>") + "</li>").join("");
-    const end = allShown() ? '<span class="st-goal">' + S().rich(goalText(rc.lesson && rc.lesson.goal)) + "</span>" : '<span class="st-goal blank">' + esc(t("答案是什么？")) + "</span>";
+    const li = steps().map((s, k) => rc.shown.has(k)
+      ? '<li><span class="no">' + (k + 1) + "</span><strong>" + S().rich(window.StudyBoard.plainTitle(s.title)) + '</strong><button type="button" class="st-quiet" data-st-look="' + esc(s.id) + '">' + esc(t("看这一步")) + "</button></li>"
+      : '<li class="is-hidden"><span class="no">' + (k + 1) + "</span><strong>" + esc(t("第 {n} 步想的是什么？", { n: k + 1 })) + '</strong><button type="button" class="st-quiet" data-st-ans="' + k + '">' + esc(t("看答案")) + "</button></li>").join("");
+    const end = allShown() ? '<span class="st-goal">' + S().rich(S().answerText(S().problem(rc.ids[rc.pos]))) + "</span>" : '<span class="st-goal blank">' + esc(t("答案是什么？")) + "</span>" + '<button type="button" class="st-quiet" data-st-all>' + esc(t("全部打开")) + "</button>";
     return '<ol class="st-road">' + li + '<li class="end">' + end + "</li></ol>";
   }
   function gradeHtml() {
@@ -78,7 +76,7 @@
     rc.lesson = d && d.lesson;
     $(".st-route").innerHTML = routeHtml();
     $(".st-scene").innerHTML = '<p class="st-note is-band"><b>' + esc(t("拿出纸和笔")) + "</b> " + esc(t("先在纸上写，或者说出来，再按“看答案”。先按的话就不算回想了。")) + "</p>" + undoHtml() +
-      '<div class="st-recall">' + (F().clip(p) || '<div class="st-clip st-textonly">' + S().rich(p.text || "") + "</div>") + '<div class="st-road-box"></div></div>';
+      '<div class="st-recall">' + (S().clip(p) || '<div class="st-clip st-textonly">' + S().rich(p.text || "") + "</div>") + '<div class="st-road-box"></div></div>';
     if (rc.drawn !== id) { rc.drawn = id; $(".st-scene").scrollTop = 0; }
     $(".st-say").innerHTML = footHtml(p);
     paintSteps();
@@ -122,7 +120,7 @@
     const b = e.target.closest && e.target.closest("#stLesson button");
     if (!b || S().now.mode !== "recall") return;
     const d = b.dataset;
-    if (d.stAns != null) reveal(+d.stAns); else if (d.stGrade) grade(d.stGrade); else if ("stUndo" in d) undo(); else if (d.stMove) move(+d.stMove);
+    if (d.stAns != null) reveal(+d.stAns); else if ("stAll" in d) { steps().forEach((_, k) => rc.shown.add(k)); reveal(0); } else if (d.stLook) S().go({ mode: "learn", problem: rc.ids[rc.pos], scene: d.stLook }); else if (d.stGrade) grade(d.stGrade); else if ("stUndo" in d) undo(); else if (d.stMove) move(+d.stMove);
   });
   document.addEventListener("keydown", (e) => {
     if (S().now.mode !== "recall" || e.altKey || e.ctrlKey || e.metaKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || "")) return;

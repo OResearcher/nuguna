@@ -1,0 +1,123 @@
+"""해설 하나를 처음부터 만드는 길（board/agent.py）과 채팅 한 번（live.py）. 엔진 대신 도구를 직접 부르는 대역을 쓴다."""
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from easyread.engines.engines import Cancelled, EngineError
+from easyread.library.store import Workspace
+from easyread.study import files, live
+from easyread.study.board import agent, session, store
+from tests.study import sample
+from tests.study.fake_room import SOURCE, FakeRoom
+
+BY = {"model": "Claude Sonnet", "engine": "claude", "effort": ""}
+CLAUDE = {"engine": "claude", "claude": {}}
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ws = Workspace(sample.make(Path(tmp.name)))
+        self.app = SimpleNamespace(board_room=FakeRoom(), base="http://127.0.0.1:1", token="tok")
+
+    def make(self, play, pid="p012-02", cancel=None, ecfg=CLAUDE, **more):
+        """play(call) 이 AI 의 일을 한다. call(name, **args) 은 MCP 가 부르는 것과 같은 문이다."""
+        def fake(ecfg, text, cwd, stop, meter, spec, limit):
+            self.prompt, env = text, spec["env"]
+            self.assertEqual((env["NUGUNA_TOKEN"], env["NUGUNA_PAPER"]), ("tok", self.ws.id))
+            play(lambda name, **args: session.call(self.ws, {"session": env["NUGUNA_SESSION"], "name": name, "args": args}))
+            yield "끝"
+        with mock.patch("easyread.chat.chat.agent", fake):
+            return agent.make(self.app, self.ws, pid, ecfg, BY, cancel or threading.Event(), **more)
+
+
+class MakeTest(Base):
+    @staticmethod
+    def good(call):
+        call("edit", source=SOURCE)
+        call("look", shots=[{"step": "leak"}, {"step": "fast"}])
+        call("finish", answer={"no": 4, "text": "500"})
+
+    def test_a_finished_board_is_saved(self):
+        told = []
+        board = self.make(self.good, tell=lambda *a: told.append(a), request="더 쉽게")
+        self.assertEqual((board["version"], board["from"], board["title"], len(board["steps"])), (1, "make", "물통이 새요", 2))
+        self.assertEqual(store.load(self.ws, "p012-02")["source"], SOURCE)
+        self.assertIsNone(store.load_draft(self.ws, "p012-02"))
+        self.assertIn("더 쉽게", self.prompt)
+        self.assertIn("look", [t[0] for t in told])
+        self.assertEqual(files.problem(self.ws, "p012-02")["answer"]["from"], "book")  # 책의 답은 바꾸지 않는다
+
+    def test_making_again_keeps_the_old_version(self):
+        self.make(self.good, "p012-01")
+        self.assertIn("옛 원고", self.prompt)
+        self.assertEqual([r["version"] for r in store.history(self.ws, "p012-01")], [1])
+
+    def test_answer_is_kept_when_the_book_has_none(self):
+        page = files.load_page(self.ws, 12)
+        page["problems"][1]["answer"] = {"no": 0, "text": "", "box": None, "from": ""}
+        files.save_page(self.ws, 12, page["problems"], page["by"])
+        self.make(self.good)
+        self.assertEqual({k: files.problem(self.ws, "p012-02")["answer"][k] for k in ("no", "text", "from")}, {"no": 4, "text": "500", "from": "ai"})
+
+    def test_unfinished_but_seen_work_counts(self):
+        def play(call):
+            call("edit", source=SOURCE)
+            call("look", shots=[{"step": "leak"}, {"step": "fast"}])
+        self.assertEqual(self.make(play)["title"], "물통이 새요")
+
+    def test_giving_up_saves_nothing_and_keeps_the_old_one(self):
+        before = store.load(self.ws, "p012-01")
+        for play in (lambda call: None, lambda call: call("edit", source=SOURCE), lambda call: call("edit", source=SOURCE + "BAD")):
+            with self.assertRaises(EngineError):
+                self.make(play, "p012-01")
+            self.assertIsNone(store.load_draft(self.ws, "p012-01"))
+        self.assertEqual(store.load(self.ws, "p012-01"), before)
+
+    def test_cancel_drops_the_draft(self):
+        cancel = threading.Event()
+
+        def play(call):
+            call("edit", source=SOURCE)
+            cancel.set()
+            raise Cancelled()
+        with self.assertRaises(Cancelled):
+            self.make(play, cancel=cancel)
+        self.assertIsNone(store.load(self.ws, "p012-02"))
+        self.assertIsNone(store.load_draft(self.ws, "p012-02"))
+
+    def test_needs_the_window_and_an_engine_with_tools(self):
+        with self.assertRaises(ValueError):
+            self.make(self.good, ecfg={"engine": "openai"})
+        self.app.board_room.opened = False
+        with self.assertRaises(ValueError):
+            self.make(self.good)
+
+
+class TurnTest(Base):
+    def test_an_edit_is_saved_and_sent_down_the_chat_stream(self):
+        sent = []
+        with live.Turn(self.app, self.ws, {"problem": "p012-01", "step": "tau"}, BY, threading.Event()) as turn:
+            turn.attach(sent.append)
+            res = session.call(self.ws, {"session": turn.id, "name": "edit", "args": {"edits": [{"old": "=== tau 시정수는", "new": "=== tau 이 시정수는"}]}})
+            self.assertFalse(res["error"], res["text"])
+        edit = {"problem": "p012-01", "version": 2, "steps": ["tau"], "show": "tau"}
+        self.assertEqual((sent, turn.edits), ([{"study_edit": edit}], [edit]))
+        self.assertIsNone(session.get(turn.id, self.ws.id))
+
+    def test_a_broken_stream_does_not_lose_the_edit(self):
+        def broken(_):
+            raise OSError("closed")
+        turn = live.Turn(self.app, self.ws, {"problem": "p012-01"}, BY, threading.Event())
+        turn.attach(broken)
+        turn.send({"a": 1})
+        with self.assertRaises(OSError):
+            turn.send({"a": 1}, strict=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

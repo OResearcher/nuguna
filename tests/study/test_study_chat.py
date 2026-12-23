@@ -75,9 +75,9 @@ class StudyChatTest(unittest.TestCase):
             user = chat_store.get(self.ws, events[0]["thread"])["messages"][0]
             return stream.call_args.args[1], user
 
-        prompt, user = ask({"problem": "p012-01", "scene": "put"})
+        prompt, user = ask({"problem": "p012-01", "step": "slow", "values": {"L": 0.2, "x": "글"}, "picked": "틀린 보기"})
         self.assertIn(problem["text"][:4], prompt)
-        self.assertEqual((user["study"], user["study_label"]), ({"problem": "p012-01", "scene": "put"}, "12쪽 1번"))
+        self.assertEqual((user["study"], user["study_label"]), ({"problem": "p012-01", "step": "slow", "values": {"L": 0.2}, "picked": "틀린 보기"}, "12쪽 1번"))
         prompt, user = ask({"problem": "../x"})
         self.assertNotIn("지금 보는 문제", prompt)
         self.assertNotIn("study", user)

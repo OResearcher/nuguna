@@ -5,6 +5,7 @@ from pathlib import Path
 
 from easyread.library.store import Workspace
 from easyread.study import files
+from easyread.study.board import store as boards
 from tests.study import sample
 
 T1, T2, T3 = "2026-12-20T10:00:00.000+09:00", "2026-12-20T11:00:00.000+09:00", "2026-12-20T12:00:00.000+09:00"
@@ -43,12 +44,6 @@ class OpsTest(Base):
     def test_role_settings_keys_are_accepted(self):
         keys = {"scan_model": "a", "scan_effort": "low", "lesson_model": "", "lesson_effort": "high"}
         self.assertEqual(len(files.apply_ops(files.empty_state(), [{"op": "settings", "set": keys, "at": T1}])), 4)
-
-    def test_settings_fold_and_effort(self):
-        s = self.state()
-        files.apply_ops(s, [{"op": "settings", "set": {"fold": {"c-1": True}, "effort": "low"}, "at": T1}])
-        self.assertEqual(s["settings"]["fold"], {"c-1": True})
-        self.assertEqual(s["settings"]["effort"], "low")
 
     def test_at_op(self):
         s = self.state()
@@ -113,7 +108,6 @@ class OpsTest(Base):
             {"op": "settings", "set": {"secret": 1}, "at": T1},
             {"op": "settings", "set": {"order": "x"}, "at": T1},
             {"op": "settings", "set": {"follow": "yes"}, "at": T1},
-            {"op": "settings", "set": {"fold": {"c": "no"}}, "at": T1},
             {"op": "why", "id": "w", "problem": "p012-01", "text": "x" * 4001, "at": T1},
             {"op": "why", "id": "w" * 81, "problem": "p012-01", "text": "x", "at": T1},
             {"op": "why", "id": "w", "problem": "p012-01", "title": "t" * 201, "text": "x", "at": T1},
@@ -173,7 +167,7 @@ class ProblemsTest(Base):
     def test_problem_missing_or_malformed(self):
         self.assertIsNone(files.problem(self.ws, "p012-99"))
         self.assertIsNone(files.problem(self.ws, "../x"))
-        self.assertIsNone(files.load_lesson(self.ws, "../../paper"))
+        self.assertIsNone(boards.load(self.ws, "../../paper"))
 
     def test_save_page_overwrites_and_scanned(self):
         by = {"model": "M", "engine": "claude", "effort": ""}
@@ -194,24 +188,13 @@ class ProblemsTest(Base):
             files.set_ai_answer(self.ws, "p012-77", {"no": 1, "text": "x"})
 
 
-class LessonTest(Base):
-    def test_save_lesson_keeps_existing_concept(self):
-        old = next(iter(files.concepts(self.ws).values()))
-        lesson = {"schema": 1, "id": "p012-02", "concept": old["id"], "scenes": []}
-        files.save_lesson(self.ws, lesson, {**old, "name": "덮어쓰기 시도"})
-        self.assertEqual(files.load_lesson(self.ws, "p012-02")["id"], "p012-02")
-        self.assertEqual(files.concepts(self.ws)[old["id"]]["name"], old["name"])
-        files.save_lesson(self.ws, {"schema": 1, "id": "p012-03", "concept": "c-new", "scenes": []}, {"id": "c-new", "name": "새 개념", "one": "한 줄"})
-        self.assertEqual(files.concepts(self.ws)["c-new"]["name"], "새 개념")
-        self.assertTrue(files.problem(self.ws, "p012-03")["lesson"])
-
+class OverviewTest(Base):
     def test_overview(self):
         self.assertIn("w1", files.answers(self.ws))
         ov = files.overview(self.ws, [{"id": "j1"}])
-        self.assertEqual(set(ov), {"id", "title", "pages", "problems", "scanned", "concepts", "state", "answers", "jobs", "target"})
+        self.assertEqual(set(ov), {"id", "title", "pages", "problems", "scanned", "state", "answers", "jobs", "target"})
         self.assertEqual((ov["id"], ov["title"], ov["target"], len(ov["pages"])), ("demo0study01", "예제 문제집", "ko", 13))
         self.assertEqual(ov["scanned"]["12"]["count"], 3)
-        self.assertEqual(set(ov["concepts"][0]), {"id", "name", "one"})
         self.assertEqual(ov["jobs"], [{"id": "j1"}])
 
     def test_title_prefers_override(self):

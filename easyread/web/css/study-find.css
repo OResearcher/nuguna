@@ -4,7 +4,6 @@
 #stFind { min-height: 0; overflow-y: auto; margin-inline: calc(-1 * var(--st-pad)); padding-inline: var(--st-pad); }
 .sf { max-width: calc(var(--st-measure) + 56px); min-height: calc(100% - 2 * var(--ng-desk-gap)); margin: var(--ng-desk-gap) auto; padding: 18px 28px 56px; }
 .sf-title { margin: 0 0 4px; font-size: 1.25rem; font-weight: 700; }
-.sf-label { display: block; margin-bottom: 8px; font-size: .84rem; font-weight: 600; color: var(--st-ink2); }
 .sf-row { display: flex; flex-wrap: wrap; gap: 10px; }
 .sf-input { height: 46px; width: min(100%, 360px); padding: 0 18px; border: 1px solid var(--st-rule); border-radius: 23px; background: var(--st-paper); font-size: 1rem; }
 .sf-input::placeholder { color: var(--st-ink2); opacity: 1; }

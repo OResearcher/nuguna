@@ -15,7 +15,7 @@ async function desktop(platform = "darwin", lock = true, ready = true, argv = []
     quit() { this.quitCalled = true; this.emit("before-quit", { preventDefault() {} }); },
     relaunch() { this.relaunched = true; }, exit() { this.exited = true; },
   });
-  const windows = [], launches = [], menus = [], stages = [], requests = [], scripts = [], handlers = new Map();
+  const rooms = [], windows = [], launches = [], menus = [], stages = [], requests = [], scripts = [], handlers = new Map();
   const ipcMain = new EventEmitter();
   ipcMain.handle = (name, fn) => handlers.set(name, fn);
   class Window extends EventEmitter {
@@ -71,6 +71,7 @@ async function desktop(platform = "darwin", lock = true, ready = true, argv = []
     : name === "./desktop-exports.cjs" ? require("../../electron/desktop-exports.cjs")
     : name === "./desktop-tabs.cjs" ? require("../../electron/desktop-tabs.cjs")
     : name === "./deep-link.cjs" ? require("../../electron/deep-link.cjs")
+    : name === "./board-room.cjs" ? { start() { rooms.push("open"); return { shut() { rooms.push("shut"); }, stop() { rooms.push("stop"); } }; } }
     : name === "./data-dir.cjs" ? { prepare: async () => null }
     : name === "electron-updater" ? { autoUpdater: {} }
     : name === "./window-state.cjs" ? { options: () => ({ opts: { width: 1440, height: 960 }, maximized: false }), track() {} }
@@ -79,7 +80,7 @@ async function desktop(platform = "darwin", lock = true, ready = true, argv = []
   vm.runInNewContext(source, { require: fakeRequire, process: proc, __dirname: "/tmp/electron", setTimeout, clearTimeout, console });
   const settled = () => new Promise(resolve => setImmediate(resolve));
   await settled();
-  return { app, windows, launches, menus, handlers, stages, requests, scripts, ipcMain, settled };
+  return { rooms, app, windows, launches, menus, handlers, stages, requests, scripts, ipcMain, settled };
 }
 
 test("startup survives a missing appData path instead of crashing the main process", async () => {
@@ -116,6 +117,7 @@ test("reopening a macOS window reuses one backend, even during repeated activati
   const d = await desktop();
   d.windows[0].close();
   await d.settled();
+  assert.deepEqual(d.rooms, ["open", "shut"]);  // 해설을 그려 보는 숨은 창은 주 창과 함께 닫는다
   d.app.emit("activate"); d.app.emit("activate");
   await d.settled();
   assert.equal(d.launches.length, 1);

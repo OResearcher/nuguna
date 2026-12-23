@@ -1,6 +1,6 @@
 [project]
 name = "easyread"
-version = "1.8.1"
+version = "1.9.0"
 description = "EasyRead：把英文论文读成舒服的中文——后台翻译、对照原文、批注笔记、文献库"
 readme = "README.md"
 license = { text = "MIT" }
@@ -14,13 +14,10 @@ dependencies = [
   "beautifulsoup4>=4.12",
   "ziamath>=0.13,<0.14",
   "latex2mathml>=3",
-  "manim>=0.19; sys_platform == 'win32'",  # 다른 OS 는 cairo·pango 가 있어야 빌드된다: pip install ".[video]"
+  "sympy>=1.13",  # 문제집 해설의 검산（study/board/calc_run.py）
   "truststore>=0.10",
   "certifi>=2024.8.30",
 ]
-
-[project.optional-dependencies]
-video = ["manim>=0.19"]
 
 [project.scripts]
 easyread = "easyread.app.cli:main"
@@ -33,4 +30,4 @@ build-backend = "setuptools.build_meta"
 packages.find = { include = ["easyread*"] }
 
 [tool.setuptools.package-data]
-easyread = ["library/check_tex.js", "web/*", "web/**/*", "third_party/**/*", "study/visuals/kit/*.md", "study/visuals/manual/*", "study/visuals/films/*.film"]
+easyread = ["library/check_tex.js", "web/*", "web/**/*", "third_party/**/*", "study/board/cards/*.md"]

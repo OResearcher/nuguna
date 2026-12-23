@@ -1,0 +1,312 @@
+title 방향이 다른 방해는 그냥 더하지 않고 직각으로 합쳐요
+
+symbols
+  R | 저항이 전류를 방해하는 크기 | Ω
+  X_L | 코일의 리액턴스(코일이 교류를 방해하는 크기) | Ω
+  X_C | 콘덴서의 리액턴스(콘덴서가 교류를 방해하는 크기) | Ω
+  X | 코일에서 콘덴서를 빼고 남은 리액턴스 | Ω
+  Z | 임피던스(교류의 전체 방해) | Ω
+  I | 전류(흐르는 전기의 양, 대표 크기) | A
+  V | 전압(전기를 미는 힘, 대표 크기) | V
+
+=== scene 100 V로 밀 때 전류가 얼마나 흐를까요
+text
+  전지를 이으면 전기가 흘러요. 전기가 흐르는 양을 @{purple|전류}라고 불러요. 단위는 A(암페어)예요.
+
+  미는 힘의 세기는 @{red|전압}이라고 해요. 단위는 V(볼트)예요. 여기서는 @{red|100 V}로 밀어요.
+svg 600 250
+  <circle cx="70" cy="140" r="30" stroke="red" fill="none"/>
+  <path d="M 52 140 q 9 -18 18 0 q 9 18 18 0" stroke="red" fill="none"/>
+  <text x="30" y="200" fill="red">교류 100 V</text>
+  <line x1="70" y1="110" x2="70" y2="60" stroke="ink"/>
+  <line x1="70" y1="60" x2="130" y2="60" stroke="ink"/>
+  <resistor x1="130" y1="60" x2="250" y2="60" stroke="orange"/>
+  <coil x1="270" y1="60" x2="390" y2="60" turns="4" size="12" stroke="blue"/>
+  <line x1="250" y1="60" x2="270" y2="60" stroke="ink"/>
+  <line x1="390" y1="60" x2="430" y2="60" stroke="ink"/>
+  <capacitor x1="430" y1="60" x2="540" y2="60" stroke="green"/>
+  <line x1="540" y1="60" x2="540" y2="170" stroke="ink"/>
+  <line x1="540" y1="170" x2="70" y2="170" stroke="ink"/>
+  <arrow x1="270" y1="190" x2="370" y2="190" stroke="purple"/>
+  <text x="270" y="215" fill="purple">전류 = ? A</text>
+  <text x="150" y="105" fill="orange">저항 3 Ω</text>
+  <text x="285" y="105" fill="blue">코일 8 Ω</text>
+  <text x="440" y="105" fill="green">콘덴서 4 Ω</text>
+text
+  세 부품이 한 줄로 이어져 있어요. 이것을 **직렬**이라고 불러요. 길이 하나뿐이라 세 부품에는 @{purple|같은 전류}가 흘러요.
+
+  부품 옆의 Ω(옴)은 **전류를 얼마나 방해하는지** 나타내는 수예요. 그럼 방해는 모두 $3+8+4=15$일까요? 그렇지 않아요. 왜 그런지 하나씩 볼게요.
+
+=== ohm 방해가 두 배면 전류는 절반이에요
+R = 5 in [2, 20] step 1 { color: orange, label: "방해(Ω)" }
+text
+  물이 흐르는 관을 떠올려요. 물을 미는 힘이 @{red|전압}, 흐르는 물의 양이 @{purple|전류}, 관이 좁은 정도가 @{R|방해}예요. 막대를 움직여 관을 좁혀 보세요.
+row
+  svg 300 220
+    <rect x="20" y="50" width="260" height="100" fill="none" stroke="soft"/>
+    <rect x="110" y="50" width="80" height="{{50 - 80 / R}}" fill="orange"/>
+    <rect x="110" y="{{100 + 80 / R}}" width="80" height="{{50 - 80 / R}}" fill="orange"/>
+    <arrow x1="30" y1="100" x2="{{30 + 4.8 * 100 / R}}" y2="100" stroke="purple"/>
+    <text x="30" y="30" fill="red">미는 힘 100 V</text>
+    <text x="30" y="190" fill="purple">전류 {{100 / R:1}} A</text>
+  plot 220
+    y = 100 / x for x in [2, 20] { color: purple }
+    point (R, 100 / R) { color: orange, label: "{{100 / R:1}} A" }
+    view x [0, 21] "방해(Ω)" y [0, 55] "전류(A)"
+eq @{purple|전류} = \frac{@{red|100}}{@{R|방해}} = {{100 / R:1}}\ \mathrm{A} // 전압을 방해로 나눠요
+note
+  실험으로 알아낸 관계예요. **옴의 법칙**이라고 불러요. 이 문제는 결국 **전체 방해가 몇 Ω인지** 알면 끝나요.
+
+=== ac 교류는 앞뒤로 흔들리는 전기예요
+t = 0.9 in [0, 12.56] step 0.05 { play, label: "시간" }
+text
+  전지는 한쪽으로만 밀어요. **교류**는 밀었다가 당기기를 되풀이해요. 그네처럼요.
+
+  왼쪽의 @{purple|화살표}를 빙글 돌리고, 끝의 **높이**만 옆으로 적으면 오른쪽 물결이 나와요. 이 도는 화살표를 계속 쓸 거예요.
+row 2 3
+  plot 260
+    circle (0, 0) radius 1 { color: gray }
+    vector (0, 0) to (cos(t), sin(t)) { color: purple }
+    segment (cos(t), sin(t)) to (cos(t), 0) { color: purple, dashed }
+    view x [-1.3, 1.3] "" y [-1.3, 1.3] "" equal
+  plot 260
+    y = sin(x) for x in [0, 12.56] { color: purple }
+    point (t, sin(t)) { color: purple }
+    segment (t, 0) to (t, sin(t)) { color: purple, dashed }
+    view x [0, 12.56] "시간" y [-1.3, 1.3] "전류(+ 는 앞, − 는 뒤)"
+note
+  "교류 100 V"의 100은 흔들리는 전압의 **대표 크기**예요. 순간마다 값이 바뀌니까 대표 하나를 정해 부르는 약속이에요. 이것을 **실효값**이라고 해요. 여기서 구하는 전류도 같은 방식의 대표 크기예요.
+
+=== res 저항에서는 전압과 전류가 함께 움직여요
+t = 0.9 in [0, 12.56] step 0.05 { play, label: "시간" }
+text
+  @{orange|저항}은 좁은 관 그대로예요. 지금 세게 흐르려면 지금 세게 밀어야 해요. 꼭대기가 1 A인 전류를 흘린다고 해 볼게요.
+plot 270
+  y = sin(x) for x in [0, 12.56] { color: purple, label: "전류" }
+  y = 3 sin(x) for x in [0, 12.56] { color: orange, label: "저항의 전압" }
+  point (t, sin(t)) { color: purple }
+  point (t, 3 sin(t)) { color: orange }
+  view x [0, 12.56] "시간" y [-9, 9] "순간의 값"
+text
+  두 물결은 **같은 때에 꼭대기**에 가요. 저항 3 Ω에 1 A를 흘리려면 @{orange|3 V}가 필요해요.
+
+=== coil 코일의 전압은 전류보다 한발 먼저 가요
+t = 0.01 in [0, 12.56] step 0.05 { play, label: "시간" }
+text
+  @{blue|코일}은 무거운 물레방아 같아요. 돌리기 시작하기도, 멈추기도 힘들어요. 전류를 **빨리 바꾸려 할수록** 세게 밀어야 해요.
+plot 270
+  y = sin(x) for x in [0, 12.56] { color: purple, label: "전류" }
+  y = 8 cos(x) for x in [0, 12.56] { color: blue, label: "코일의 전압" }
+  point (t, sin(t)) { color: purple }
+  point (t, 8 cos(t)) { color: blue }
+  segment (t, -9) to (t, 9) { color: gray, dashed }
+  view x [0, 12.56] "시간" y [-9, 9] "순간의 값"
+text
+  @{purple|전류}가 0을 지날 때 가장 가파르게 바뀌어요. 그때 @{blue|코일 전압}이 가장 커요. 전류가 꼭대기에서 잠깐 안 바뀔 때는 전압이 0이에요.
+
+  그래서 코일 전압이 **4분의 1바퀴 앞서요.** 리액턴스 8 Ω은 꼭대기 1 A를 흘릴 때 꼭대기 @{blue|8 V}가 필요하다는 뜻이에요. **리액턴스**는 코일이나 콘덴서가 교류를 방해하는 크기예요.
+
+=== cap 콘덴서의 전압은 전류보다 한발 늦어요
+t = 0.01 in [0, 12.56] step 0.05 { play, label: "시간" }
+text
+  @{green|콘덴서}는 물통 같아요. 물(전류)이 **흘러 들어와 쌓여야** 물 높이(전압)가 올라가요. 쌓이는 데는 시간이 걸려요.
+plot 270
+  y = sin(x) for x in [0, 12.56] { color: purple, label: "전류" }
+  y = -4 cos(x) for x in [0, 12.56] { color: green, label: "콘덴서의 전압" }
+  point (t, sin(t)) { color: purple }
+  point (t, -4 cos(t)) { color: green }
+  segment (t, -9) to (t, 9) { color: gray, dashed }
+  view x [0, 12.56] "시간" y [-9, 9] "순간의 값"
+text
+  @{purple|전류}가 +인 동안 @{green|전압}은 계속 올라가요. 전류가 0이 되어 들어오기를 멈출 때 전압이 가장 높아요.
+
+  그래서 콘덴서 전압은 **4분의 1바퀴 늦어요.** 리액턴스 4 Ω은 꼭대기 1 A를 흘릴 때 꼭대기 @{green|4 V}가 걸린다는 뜻이에요.
+
+=== cancel 코일과 콘덴서는 서로 지워요
+t = 0.01 in [0, 12.56] step 0.05 { play, label: "시간" }
+ask 코일 전압(꼭대기 8 V)과 콘덴서 전압(꼭대기 4 V)을 합치면 꼭대기는 몇 V일까요?
+  12 V => 두 물결이 같은 때에 위로 가야 12가 돼요. 하나는 앞서고 하나는 늦어서 그렇지 않아요.
+  * 4 V => 두 물결이 정반대라서 서로 깎아요. 아래 그림에서 확인해요.
+  8 V => 큰 쪽이 그대로 남지 않아요. 작은 쪽 4만큼 깎여요.
+---
+plot 280
+  y = 8 cos(x) for x in [0, 12.56] { color: blue, label: "코일" }
+  y = -4 cos(x) for x in [0, 12.56] { color: green, label: "콘덴서" }
+  y = 4 cos(x) for x in [0, 12.56] { color: red, label: "둘의 합" }
+  point (t, 8 cos(t)) { color: blue }
+  point (t, -4 cos(t)) { color: green }
+  point (t, 4 cos(t)) { color: red }
+  view x [0, 12.56] "시간" y [-9, 9] "전압(V)"
+text
+  한발 앞선 것과 한발 늦은 것은 서로 **반 바퀴** 차이예요. @{blue|파랑}이 위로 밀 때 @{green|초록}은 아래로 당겨요.
+eq @{blue|8} - @{green|4} = @{red|4}\ \Omega // 코일과 콘덴서의 방해는 빼요
+
+=== right 저항과 남은 방해는 직각으로 합쳐요
+ask 저항 전압(꼭대기 3 V)과 남은 전압(꼭대기 4 V)은 4분의 1바퀴 어긋나 있어요. 합친 물결의 꼭대기는 몇 V일까요?
+  7 V => 두 꼭대기가 같은 때에 올 때만 3+4예요. 여기서는 꼭대기가 다른 때에 와요.
+  1 V => 빼기는 정반대(반 바퀴)일 때예요.
+  * 5 V => 화살표 두 개를 직각으로 이으면 5가 돼요.
+---
+t = 0.6 in [0, 12.56] step 0.05 { play, label: "시간" }
+row 2 3
+  plot 300
+    vector (0, 0) to (3 cos(t), 3 sin(t)) { color: orange }
+    vector (3 cos(t), 3 sin(t)) to (3 cos(t) - 4 sin(t), 3 sin(t) + 4 cos(t)) { color: red }
+    vector (0, 0) to (3 cos(t) - 4 sin(t), 3 sin(t) + 4 cos(t)) { color: purple }
+    circle (0, 0) radius 5 { color: gray, dashed }
+    view x [-6, 6] "" y [-6, 6] "" equal
+  plot 300
+    y = 3 sin(x) for x in [0, 12.56] { color: orange }
+    y = 4 cos(x) for x in [0, 12.56] { color: red }
+    y = 3 sin(x) + 4 cos(x) for x in [0, 12.56] { color: purple, label: "합" }
+    point (t, 3 sin(t) + 4 cos(t)) { color: purple }
+    view x [0, 12.56] "시간" y [-6, 6] "전압(V)"
+text
+  @{orange|3짜리 화살표} 끝에 @{red|4짜리 화살표}를 직각으로 이어 돌려요. 4분의 1바퀴 어긋남이 그림에서는 직각이에요. @{purple|합친 화살표}의 길이는 언제나 5이고, 보라 물결의 꼭대기도 5예요.
+
+=== square 왜 5일까요? 네모 넓이로 세어 봐요
+text
+  직각으로 만나는 두 변 위에 네모를 그려요. 두 네모의 넓이를 더하면 **비스듬한 변 위의 네모 넓이**와 똑같아요. 옛날부터 증명된 사실이고, **피타고라스 정리**라고 불러요.
+plot 380
+  polygon (0,0) (3,0) (0,4) { color: gray }
+  polygon (0,0) (3,0) (3,-3) (0,-3) { color: orange }
+  polygon (0,0) (0,4) (-4,4) (-4,0) { color: red }
+  polygon (3,0) (7,3) (4,7) (0,4) { color: purple }
+  label "$3\times3=9$" at (1.5, -1.5) { color: orange }
+  label "$4\times4=16$" at (-2, 2) { color: red }
+  label "$5\times5=25$" at (3.5, 3.5) { color: purple }
+  view x [-5, 8] "" y [-4, 8] "" equal
+eq
+  @{orange|3 \times 3} + @{red|4 \times 4} = 25 // 두 네모를 더해요
+  25 = @{purple|5} \times @{purple|5} // 두 번 곱해 25가 되는 수는 5
+text
+  "두 번 곱해 25가 되는 수"를 $\sqrt{25}$ 라고 써요. **루트**라고 읽어요. 또 $3\times3$ 은 $3^2$ 이라고 짧게 써요.
+
+=== solve 전체 방해는 5 Ω, 전류는 20 A예요
+text
+  꼭대기 1 A를 흘리는 데 꼭대기 5 V가 필요했어요. 그러니 **전체 방해가 5 Ω**이에요. 교류의 전체 방해를 **임피던스**라고 부르고 $Z$ 로 써요.
+row 2 3
+  svg 300 260
+    <arrow x1="50" y1="210" x2="170" y2="210" stroke="orange"/>
+    <arrow x1="170" y1="210" x2="170" y2="50" stroke="red"/>
+    <arrow x1="50" y1="210" x2="170" y2="50" stroke="purple"/>
+    <text x="65" y="238" fill="orange">저항 3 Ω</text>
+    <text x="180" y="125" fill="red">8 − 4</text>
+    <text x="180" y="150" fill="red">= 4 Ω</text>
+    <text x="20" y="115" fill="purple">Z = 5 Ω</text>
+  eq
+    X = @{blue|8} - @{green|4} = @{red|4} // 코일에서 콘덴서를 빼요
+    Z = \sqrt{@{orange|3}^2 + @{red|4}^2} // 저항과는 직각으로
+    Z = \sqrt{9 + 16} = @{purple|5} // 네모 넓이로 세요
+    I = \frac{100}{@{purple|5}} = 20 // 전압 ÷ 방해
+text
+  $X$ 는 빼고 남은 리액턴스, $I$ 는 전류를 짧게 쓴 글자예요. 실효값끼리도 비율이 같아서 100 V를 그대로 나눠요. 답은 **② 20 A**예요.
+
+=== read 식을 덩어리로 나눠 읽어요
+R = 3 in [1, 6] step 1 { color: orange, label: "저항" }
+X_C = 4 in [2, 7] step 1 { color: green, label: "콘덴서" }
+m = 8 - X_C
+text
+  방금 한 계산을 글자로 적으면 이 식이에요. 한꺼번에 읽지 말고 **가장 안쪽 덩어리부터** 읽어요. 덩어리에 손을 대면 그림의 어디인지 보여요.
+row 5 4
+  eq
+    Z = \sqrt{@{R}^2 + (@{blue|X_L} - @{X_C})^2}
+    pieces
+      @{blue|X_L} - @{X_C} | @{red|남은 방해} | 코일과 콘덴서는 정반대라 서로 지워요. 지금은 8 − {{X_C}} = **{{m}} Ω**이 남아요.
+      @{R}^2 + (@{blue|X_L} - @{X_C})^2 | 두 네모의 넓이 | 저항과 남은 방해는 직각이라 바로 더할 수 없어요. 네모로 만들어 넓이를 더해요. {{R^2}} + {{m^2}} = **{{R^2 + m^2}}**
+      \sqrt{@{R}^2 + (@{blue|X_L} - @{X_C})^2} | @{purple|비스듬한 변} | 넓이가 {{R^2 + m^2}}인 네모의 한 변이에요. 이 길이 **{{sqrt(R^2 + m^2):1}} Ω**이 전체 방해예요.
+      whole | 읽으면 이래요. **"전체 방해는, 저항과 남은 방해를 직각으로 이었을 때 비스듬한 변의 길이다."**
+  plot 330
+    polygon (0,0) (R,0) (R,-R) (0,-R) { color: orange }
+    polygon (R,0) (R+m,0) (R+m,m) (R,m) { color: red }
+    polygon (0,0) (R,m) (R-m,m+R) (-m,R) { color: purple }
+    segment (0,0) to (R,0) { color: orange }
+    segment (R,0) to (R,m) { color: red }
+    segment (0,0) to (R,m) { color: purple }
+    label "{{R^2}}" at (R/2, -R/2) { color: orange }
+    label "{{m^2}}" at (R + m/2, m/2) { color: red }
+    label "{{R^2 + m^2}}" at (0.35 (R - m) - 0.3 m, 0.35 (R + m) + 0.3 R) { color: purple }
+    view x [-6.5, 12.5] "" y [-6.5, 12.5] "" equal
+text
+  네모 안의 수는 넓이예요. @{R}과 @{X_C}를 움직여 보세요. 콘덴서가 코일의 8 Ω에 가까워질수록 @{red|남은 방해}가 줄고, 비스듬한 변은 저항만 한 길이로 짧아져요.
+
+=== check 거꾸로 해도 100 V가 나와요
+text
+  20 A가 맞다면 부품의 전압을 직각 규칙으로 합쳤을 때 @{red|100 V}가 되어야 해요. 각 전압은 **전류 × 방해**예요.
+table
+  부품 | 계산 | 전압
+  저항 | $20 \times 3$ | 60 V
+  코일 | $20 \times 8$ | 160 V
+  콘덴서 | $20 \times 4$ | 80 V
+row
+  svg 300 230
+    <arrow x1="50" y1="200" x2="170" y2="200" stroke="orange"/>
+    <arrow x1="170" y1="200" x2="170" y2="40" stroke="red"/>
+    <arrow x1="50" y1="200" x2="170" y2="40" stroke="purple"/>
+    <text x="85" y="225" fill="orange">60 V</text>
+    <text x="180" y="110" fill="red">160 − 80</text>
+    <text x="180" y="135" fill="red">= 80 V</text>
+    <text x="40" y="110" fill="purple">100 V</text>
+  eq
+    \sqrt{60^2 + 80^2} // 60과 80을 직각으로
+    = \sqrt{3600+6400} // 두 번 곱해 더해요
+    = \sqrt{10000} = 100 // 처음 전압과 같아요
+note
+  코일 하나에 160 V가 걸려서 전체 100 V보다 커요. 괜찮아요. 콘덴서의 80 V가 반대 방향이라 깎이니까요.
+
+=== trap 이렇게 하면 다른 값이 나와요
+text
+  자주 나오는 착각을 넣어 보면 어디가 빠졌는지 보여요.
+table
+  한 일 | 계산 | 빠뜨린 것
+  셋을 그냥 더하기 | $100 \div 15 \approx 6.7$ | 방향이 달라요 (보기에 없어요)
+  저항만 보기 | $100 \div 3 \approx 33.3$ (④) | 남은 4 Ω
+  남은 4 Ω만 보기 | $100 \div 4 = 25$ (③) | 저항 3 Ω
+  * 직각으로 합치기 | $100 \div 5 = 20$ (②) | 없어요
+plot 240
+  segment (0,0) to (3,0) { color: orange, label: "3" }
+  segment (3,0) to (3,4) { color: red, label: "4" }
+  segment (0,0) to (3,4) { color: purple, label: "5" }
+  view x [-1, 5] "" y [-0.8, 4.8] "" equal
+text
+  비스듬한 @{purple|5}는 @{orange|3}보다도 @{red|4}보다도 길고, $3+4=7$ 보다는 짧아요. ①의 10 A는 방해가 10 Ω이어야 하는데, 우리 값은 5 Ω이에요.
+
+=== try 직접 맞춰 보세요
+X_C = 6 in [0, 12] step 1 { color: green, label: "콘덴서(Ω)" }
+text
+  새 회로예요. @{orange|저항 6 Ω}, @{blue|코일 10 Ω}, 전압 100 V를 직렬로 이었어요.
+goal 전류가 10 A가 되게 콘덴서를 정해 보세요. 콘덴서는 코일보다 작게 골라요.
+  done abs(X_C - 2) < 0.5 | 남은 것이 $10-2=8$ 이에요. 6과 8을 직각으로 합치면 10 Ω이라서 10 A예요.
+  right X_C = 2
+  wrong X_C = 0 | 코일 10을 그대로 두면 방해가 10 Ω보다 커요
+  wrong X_C = 10 | 코일이 다 지워져 6 Ω만 남으니 전류가 너무 커요
+row
+  plot 300
+    segment (0,0) to (6,0) { color: orange, label: "6" }
+    segment (6,0) to (6, 10 - X_C) { color: red, label: "{{10 - X_C}}" }
+    segment (0,0) to (6, 10 - X_C) { color: purple, label: "{{sqrt(36 + (10 - X_C)^2):1}}" }
+    arc (0,0) radius 10 from -0.3 to 1.6 { color: gray, dashed }
+    view x [-1, 12] "" y [-3, 11] "" equal
+  text
+    남은 리액턴스: $10 - @{X_C|{{X_C}}} = {{10 - X_C}}$ Ω
+
+    전체 방해(보라): {{sqrt(36 + (10 - X_C)^2):1}} Ω
+
+    전류: **{{100 / sqrt(36 + (10 - X_C)^2):1}} A**
+
+    점선은 방해 10 Ω이 닿는 거리예요.
+
+=== sum 기억할 것 두 줄
+text
+  1. @{blue|코일}과 @{green|콘덴서}는 반대라서 **빼요**.
+  2. 남은 것과 @{orange|저항}은 직각이라서 **네모 넓이로 합쳐요**. 그다음 전압을 나눠요.
+eq
+  Z = \sqrt{@{orange|R}^2 + (@{blue|X_L} - @{green|X_C})^2} // 저항, 코일, 콘덴서
+  I = \frac{V}{Z} // 전압 ÷ 전체 방해
+svg 420 220
+  <arrow x1="80" y1="180" x2="200" y2="180" stroke="orange"/>
+  <arrow x1="200" y1="180" x2="200" y2="20" stroke="red"/>
+  <arrow x1="80" y1="180" x2="200" y2="20" stroke="purple"/>
+  <tex x="140" y="202">R</tex>
+  <tex x="260" y="100">X_L - X_C</tex>
+  <tex x="112" y="90">Z</tex>

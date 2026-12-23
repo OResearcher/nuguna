@@ -8,7 +8,8 @@ from unittest.mock import patch
 from easyread.engines.engines import Cancelled
 from easyread.library.store import Workspace
 from easyread.study import files, generate
-from easyread.study.jobs import StudyJobs, pick
+from easyread.study.board import agent
+from easyread.study.jobs import KEEP, StudyJobs, pick
 from tests.study import sample
 
 MODEL = {"id": "sonnet", "engine": "claude", "model": "sonnet"}
@@ -46,28 +47,6 @@ class PickTest(unittest.TestCase):
     def test_removed_settings_model_falls_back_to_default(self):
         cfg = {"chat": {**self.CFG["chat"], "models": [{"id": "opus"}]}}
         self.assertEqual(pick(cfg, "scan"), ("opus", "low", "default"))
-
-
-class RenderModelTest(unittest.TestCase):
-    """영상·그림 작업은 이 문서에서 설명용으로 고른 모델로 돈다（부르는 쪽이 모델을 말하지 않아도）."""
-    def asked(self, settings, **given):
-        with tempfile.TemporaryDirectory() as tmp:
-            ws = Workspace(sample.make(Path(tmp)))
-            jobs = StudyJobs(FakeLib(ws))
-            cfg = {"chat": {"models": [{"id": "opus"}, {"id": "sonnet"}], "default": "opus"}}
-            with patch("easyread.study.jobs.files.load_state", return_value={"settings": settings}), \
-                    patch("easyread.study.jobs.config.load", return_value=cfg), \
-                    patch("easyread.study.jobs.visuals.claim", return_value=["s1"]), \
-                    patch.object(jobs, "submit", return_value=[]) as submit:
-                jobs.render_pending(ws, sample.PID, **given)
-            return submit.call_args.args[3:5]
-
-    def test_uses_the_workbooks_lesson_model(self):
-        self.assertEqual(self.asked({"lesson_model": "sonnet", "lesson_effort": "low"}), ("sonnet", "low"))
-        self.assertEqual(self.asked({"model": "sonnet"}), ("sonnet", ""))
-        self.assertEqual(self.asked({"lesson_model": "", "model": "sonnet"}), ("", ""))
-        self.assertEqual(self.asked({"lesson_model": "gone", "lesson_effort": "low"}), ("", ""))
-        self.assertEqual(self.asked({"lesson_model": "sonnet"}, model="opus", effort="max"), ("opus", "max"))
 
 
 class JobsTest(unittest.TestCase):
@@ -116,13 +95,12 @@ class JobsTest(unittest.TestCase):
         cfg = {"chat": {"study": {"scan": {"model": "", "effort": "low"}, "lesson": {"model": "sonnet", "effort": "high"}}}}
         with patch("easyread.study.jobs.config.load", lambda: cfg), \
                 patch.object(generate, "scan_page", lambda *a, **k: None), \
-                patch.object(generate, "make_lesson", lambda *a, **k: None):
+                patch.object(agent, "make", lambda *a, **k: None):
             (a,) = self.submit()
             (b,) = self.submit("lesson", ["p012-02"])
             wait_for(self.jobs, self.ws.id, a["id"])
             wait_for(self.jobs, self.ws.id, b["id"])
-        self.assertEqual((a["role"], a["model"]), ("scan", "Claude Sonnet · low"))
-        self.assertEqual((b["role"], b["model"]), ("lesson", "Claude Sonnet · high"))
+        self.assertEqual((a["model"], b["model"]), ("Claude Sonnet · low", "Claude Sonnet · high"))
         with self.assertRaises(ValueError):
             self.submit(model="nope")
 
@@ -144,10 +122,36 @@ class JobsTest(unittest.TestCase):
 
     def test_lesson_dispatch(self):
         got = []
-        with patch.object(generate, "make_lesson", lambda ws, pid, *a, **k: got.append(("lesson", pid))):
+        with patch.object(agent, "make", lambda app, ws, pid, *a, **k: got.append(("lesson", pid))):
             (a,) = self.submit("lesson", ["p012-02"])
             wait_for(self.jobs, self.ws.id, a["id"])
         self.assertEqual(got, [("lesson", "p012-02")])
+
+    def test_lesson_reports_its_stage_and_request(self):
+        """화면은 단계（읽기·쓰기·보기·계산）와 본 단계 수를 보여 주고, 부탁 한 줄이 만드는 쪽에 닿는다."""
+        told, gate, got = threading.Event(), threading.Event(), []
+
+        def make(app, ws, pid, ecfg, by, cancel, meter, tell, request):
+            got.append(request)
+            tell("look", 2, 5)
+            told.set()
+            gate.wait(10)
+        with patch.object(agent, "make", make):
+            (job,) = self.jobs.submit(self.ws, "lesson", ["p012-02"], request="  3D 로 " + "x" * 600)
+            self.assertTrue(told.wait(5))
+            running = self.jobs.list(self.ws.id)[-1]
+            gate.set()
+            done = wait_for(self.jobs, self.ws.id, job["id"])
+        self.assertEqual((running["stage"], running["done"], running["total"]), ("look", 2, 5))
+        self.assertEqual((done["stage"], len(got[0])), ("", 500))
+        self.assertTrue(got[0].startswith("3D 로 x"))
+
+    def test_cancel_by_problem_stops_only_those_lessons(self):
+        self.idle_jobs()
+        self.submit(keys=("12",))
+        self.jobs.submit(self.ws, "lesson", ["p012-01", "p012-02"])
+        rows = {j["key"]: j["state"] for j in self.jobs.cancel(self.ws.id, keys=["p012-01", "12"])}
+        self.assertEqual(rows, {"12": "queued", "p012-01": "cancelled", "p012-02": "queued"})
 
     def test_error_is_recorded(self):
         def boom(*a, **k):
@@ -233,7 +237,7 @@ class JobsTest(unittest.TestCase):
         (opened,) = self.submit(kind="lesson", keys=("p012-02",))
         self.assertEqual((opened["id"], opened["prio"], self.jobs.queue.qsize()), (early["id"], 1, 3))
         with patch.object(generate, "scan_page", lambda *a, **k: ran.append("scan")), \
-                patch.object(generate, "make_lesson", lambda *a, **k: ran.append("lesson")):
+                patch.object(agent, "make", lambda *a, **k: ran.append("lesson")):
             threading.Thread(target=self.jobs._loop, daemon=True).start()
             wait_for(self.jobs, self.ws.id, scan["id"])
             end = time.time() + 5
@@ -261,16 +265,15 @@ class JobsTest(unittest.TestCase):
                 self.submit(kind, keys, model, effort)
         self.assertEqual(self.jobs.list(self.ws.id), [])
 
-    def test_keeps_only_30_recent(self):
+    def test_keeps_only_recent(self):
         with patch.object(generate, "scan_page", lambda *a, **k: None):
             ids = []
-            for _ in range(35):
+            for _ in range(KEEP + 5):
                 (job,) = self.submit(keys=("1",))
                 wait_for(self.jobs, self.ws.id, job["id"])
                 ids.append(job["id"])
         rows = self.jobs.list(self.ws.id)
-        self.assertEqual(len(rows), 30)
-        self.assertEqual([j["id"] for j in rows], ids[-30:])
+        self.assertEqual([j["id"] for j in rows], ids[-KEEP:])
 
     def test_started_is_stamped_when_a_worker_takes_it(self):
         gate, started = threading.Event(), threading.Event()

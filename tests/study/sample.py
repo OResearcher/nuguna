@@ -1,7 +1,7 @@
 """문제집 모드 시험용 예제 문서.
 
 13쪽짜리 PDF를 그려서 문헌 폴더에 넣는다. 12쪽에는 직접 지은 문제 3개와 정답 줄이 있고, 13쪽에는 문제 1개가 있다(아직 찾지 않은 쪽).
-with_study=True면 tests/study/fixtures의 자료를 study/ 폴더에 깐다(12쪽을 찾았고, 1번 문제의 해설이 있는 상태).
+with_study=True면 tests/study/fixtures의 자료를 study/ 폴더에 깐다(12쪽을 찾았고, 1번 문제의 해설 보드가 있는 상태).
 
     python -m tests.study.sample <문헌 폴더>     # 폴더에 예제 문서를 만들고 id를 찍는다
 """
@@ -34,6 +34,35 @@ PAGE_12 = [  # (x, y, 글) 비율 좌표. 문제 상자는 fixtures/page-012.jso
     (0.53, 0.2, "③ 1 kV 이하          ④ 7 kV 이하"),
     (0.08, 0.93, "정답   1 ②     2 ④     3 ③"),
 ]
+PAGE_3 = [  # 서로 다른 분야의 문제 다섯. 아직 찾지 않은 쪽이고, preview_study.py 가 문제로 넣는다（KINDS）
+    (0.08, 0.105, "1. 저항 3 Ω, 코일의 리액턴스 8 Ω,"),
+    (0.08, 0.13, "    콘덴서의 리액턴스 4 Ω을 직렬로 잇고"),
+    (0.08, 0.155, "    교류 100 V를 걸 때 전류[A]는?"),
+    (0.09, 0.19, "① 10     ② 20     ③ 25     ④ 33.3"),
+    (0.08, 0.335, "2. 진공 중의 점전하에서 2 m 떨어진 곳의"),
+    (0.08, 0.36, "    전계의 세기가 90 V/m이다. 같은 전하에서"),
+    (0.08, 0.385, "    6 m 떨어진 곳의 전계[V/m]는?"),
+    (0.09, 0.42, "① 10     ② 15     ③ 30     ④ 45"),
+    (0.08, 0.565, "3. 부품의 1 %가 불량이다. 검사기는 불량품을"),
+    (0.08, 0.59, "    99 % 잡아내지만 좋은 부품도 5 %는 불량"),
+    (0.08, 0.615, "    이라고 한다. 불량이라고 나온 부품이 정말"),
+    (0.08, 0.64, "    불량일 확률은 약 몇 %인가?"),
+    (0.09, 0.675, "① 99     ② 95     ③ 50     ④ 17"),
+    (0.52, 0.105, "4. 전달함수가 G(s) = 25 / (s² + 6s + 25)인"),
+    (0.52, 0.13, "    2차 제어계의 감쇠비는?"),
+    (0.53, 0.17, "① 0.3     ② 0.6     ③ 1.2     ④ 3"),
+    (0.52, 0.335, "5. 전선의 색으로 구분할 때 중성선(N)의"),
+    (0.52, 0.36, "    색으로 옳은 것은?"),
+    (0.53, 0.395, "① 갈색    ② 흑색    ③ 회색    ④ 청색"),
+    (0.08, 0.93, "정답   1 ②     2 ①     3 ④     4 ②     5 ④"),
+]
+PAGE_11 = [  # 역 라플라스 변환. 아직 찾지 않은 쪽이고, preview_study.py 가 문제로 넣는다
+    (0.08, 0.105, "7. 다음 함수의 역 라플라스 변환은?"),
+    (0.14, 0.15, "F(s) = 3 / { (s + 1)(s + 4) }"),
+    (0.09, 0.2, "① e^-t + e^-4t        ② e^-t - e^-4t"),
+    (0.09, 0.23, "③ e^t - e^4t            ④ 3(e^-t - e^-4t)"),
+    (0.08, 0.93, "정답   7 ②"),
+]
 PAGE_13 = [
     (0.08, 0.105, "4. 저항 4 Ω과 코일 20 mH를 직렬로"),
     (0.08, 0.13, "    연결한 회로의 시정수[ms]는?"),
@@ -60,7 +89,7 @@ def draw_page(n: int):
     d.text((W * 0.08, H * 0.04), "예제 문제집 · 회로이론", font=small, fill="#555")
     d.text((W * 0.9, H * 0.96), str(n), font=small, fill="#555", anchor="ra")
     d.line((W * 0.5, H * 0.09, W * 0.5, H * 0.88), fill="#bbb", width=2)
-    for x, y, text in {12: PAGE_12, 13: PAGE_13}.get(n, []):
+    for x, y, text in {3: PAGE_3, 11: PAGE_11, 12: PAGE_12, 13: PAGE_13}.get(n, []):
         d.text((W * x, H * y), text, font=font, fill="black")
     return img
 
@@ -83,6 +112,14 @@ def _book() -> Path:
     return root
 
 
+def board(pid: str, version: int = 1, path: Path = FIXTURES / "rl.board") -> dict:
+    """저장된 해설 하나. 원고는 fixtures/rl.board."""
+    source = Path(path).read_text(encoding="utf-8")
+    steps = [line.lstrip("=").strip().split(" ", 1) for line in source.splitlines() if line.startswith("===")]
+    return {"schema": 3, "id": pid, "version": version, "at": "2026-12-17T10:00:00.000+09:00", "by": {"model": "sonnet", "engine": "claude", "effort": ""}, "from": "make",
+            "title": source.splitlines()[0].removeprefix("title "), "steps": [{"id": i, "title": t} for i, t in steps], "source": source}
+
+
 def make(library: Path, with_study: bool = True) -> Path:
     """예제 문서 폴더를 만들고 그 경로를 돌려준다. 이미 있으면 새로 만든다."""
     root = Path(library) / PID
@@ -90,15 +127,12 @@ def make(library: Path, with_study: bool = True) -> Path:
     shutil.copytree(_book(), root)
     if with_study:
         study = root / "study"
-        for sub in ("pages", "lessons"):
-            (study / sub).mkdir(parents=True, exist_ok=True)
+        (study / "pages").mkdir(parents=True, exist_ok=True)
+        (study / "boards" / "p012-01").mkdir(parents=True, exist_ok=True)
         shutil.copy(FIXTURES / "page-012.json", study / "pages" / "page-012.json")
-        shutil.copy(FIXTURES / "lesson.json", study / "lessons" / "p012-01.json")
         shutil.copy(FIXTURES / "state.json", study / "state.json")
         shutil.copy(FIXTURES / "answers.json", study / "answers.json")
-        concept = json.loads((FIXTURES / "concept.json").read_text(encoding="utf-8"))
-        (study / "concepts.json").write_text(json.dumps({"schema": 1, "concepts": {concept["id"]: concept}}, ensure_ascii=False, indent=1),
-                                             encoding="utf-8")
+        (study / "boards" / "p012-01" / "board.json").write_text(json.dumps(board("p012-01"), ensure_ascii=False, indent=1), encoding="utf-8")
     return root
 
 

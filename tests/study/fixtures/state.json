@@ -5,20 +5,18 @@
   "model": "sonnet",
   "effort": "medium",
   "order": "concept",
-  "follow": true,
-  "fold": {}
+  "follow": true
  },
  "settings_at": {
   "model": "2026-12-17T10:00:00.000+09:00",
   "effort": "2026-12-17T10:00:00.000+09:00",
   "order": "2026-12-17T10:00:00.000+09:00",
-  "follow": "2026-12-17T10:00:00.000+09:00",
-  "fold": "2026-12-17T10:00:00.000+09:00"
+  "follow": "2026-12-17T10:00:00.000+09:00"
  },
  "at": {
   "mode": "learn",
   "problem": "p012-01",
-  "scene": "read",
+  "scene": "tau",
   "page": 12,
   "at": "2026-12-17T10:00:00.000+09:00"
  },

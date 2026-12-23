@@ -316,6 +316,23 @@ def stream(ecfg: dict, text: str, cwd: Path, cancel: threading.Event, on_model=N
         raise engines.EngineError(netcheck.explain(ecfg, str(err))) from None
 
 
+def agent(ecfg: dict, text: str, cwd: Path, cancel: threading.Event, meter, mcp: dict, limit: int) -> Iterator[str]:
+    """问答之外的长任务（题库的讲解制作）：同样的只读工具加上 nuguna 工具，自己一步步做完。limit：最多多少秒。"""
+    e = ecfg.get("engine")
+    bad = netcheck.problem(ecfg)
+    if bad:
+        raise engines.EngineError(bad)
+    try:
+        if e == "claude":
+            yield from _stream_claude(ecfg["claude"], text, cwd, cancel, None, meter, mcp)
+        else:
+            options = chat_tools.for_chat(ecfg)
+            options[e].update(_mcp=mcp, timeout=limit)
+            yield engines.run(options, text, cwd, [], cancel, meter)
+    except engines.EngineError as err:
+        raise engines.EngineError(netcheck.explain(ecfg, str(err))) from None
+
+
 def _stream_claude(c: dict, text: str, cwd: Path, cancel, on_model=None, meter=None, mcp: dict | None = None) -> Iterator[str]:
     """问答可读取、搜索论文和网页；保持无写入、无命令执行的工具范围。"""
     exe = engines.claude_path(c)

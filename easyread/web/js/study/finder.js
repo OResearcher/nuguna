@@ -3,7 +3,7 @@
 (function (PR) {
   "use strict";
   const F = PR.studyFinder = {};
-  const LIMIT = 5, NEXT = 3, PARALLEL = 2;  // PARALLEL: study/jobs.py 의 일꾼 수
+  const LIMIT = 5, NEXT = 1, PARALLEL = 2;  // PARALLEL: study/jobs.py 의 일꾼 수
 
   /* 고른 쪽에 n 을 넣거나 뺀다. 한 번에 limit 쪽까지: 넘치면 그대로 두고 error:"count" */
   F.togglePick = function (pages, n, limit) {
@@ -13,7 +13,8 @@
     return { pages: [...now, n].sort((x, y) => x - y) };
   };
 
-  /* 순서상 지금 문제 다음 3문제 중 설명도 작업도 없고, 아직 요청하지 않은 것 */
+  /* 순서상 바로 다음 문제에 해설도 작업도 없고, 아직 요청하지 않았으면 그것. 해설 하나가 몇 분과 적지 않은 사용량을 쓰므로 하나만 앞서 만든다
+     （지운 해설은 서버가 건너뛴다: study_api.py） */
   F.nextLessons = function (problems, how, currentId, jobFor, asked) {
     const list = PR.studySchedule.order(problems, how), i = list.findIndex((p) => p.id === currentId);
     if (i < 0) return [];
@@ -154,12 +155,7 @@
   const live = (j) => j.state === "queued" || j.state === "running";
   function jobText(j) {
     if (j.kind === "scan") return t("在第 {n} 页找题", { n: j.key });
-    if (j.kind === "render") {
-      const q = S.problem(String(j.key).split("/")[0]);
-      return q ? t("为第 {page} 页 {no} 题做图示", { page: q.page, no: q.no }) : t("做图示");
-    }
     const p = S.problem(j.key);
-    if (j.kind === "look") return p ? t("检查第 {page} 页 {no} 题的图", { page: p.page, no: p.no }) : t("检查图");
     return p ? t("为第 {page} 页 {no} 题做讲解", { page: p.page, no: p.no }) : t("做讲解");
   }
   /* 한 줄: 점（상태）· 할 일 / 상태와 시간（data-clock, core.js 가 1초마다 바꾼다）· 모델 · 단추 */
@@ -184,13 +180,13 @@
   }
   /* 하는 중·오류는 늘 보이고, 끝난 것（완료·취소）은 접어 두고 한꺼번에 지운다 */
   function jobs() {
-    const all = (data().jobs || []).filter((j) => ["scan", "lesson", "look", "render"].includes(j.kind));
+    const all = (data().jobs || []).filter((j) => ["scan", "lesson"].includes(j.kind));
     const rank = (j) => (j.state === "running" ? 0 : j.state === "queued" ? 1 : 2);
     const now = all.filter((j) => live(j) || j.state === "error").sort((a, b) => rank(a) - rank(b) || S.jobOrder(a) - S.jobOrder(b));
     const done = all.filter((j) => j.state === "done" || j.state === "cancelled").reverse();  // 최근 것부터
     const box = $(".sf-work"), n = now.filter(live).length, notes = [];
     if (now.some((j) => j.state === "queued")) notes.push(t("同时做 {n} 个，其余排队。", { n: PARALLEL }));
-    if (now.some((j) => j.kind === "lesson" && live(j)) && !S.typical(all, "lesson")) notes.push(t("几分钟后文字先出现，图随后一张张补上。可以先看别的题。"));
+    if (now.some((j) => j.kind === "lesson" && live(j)) && !S.typical(all, "lesson")) notes.push(t("讲解要做几分钟，做好一步就先显示一步。可以先看别的题。"));
     keep(box, () => {
       box.hidden = !all.length;
       box.innerHTML = (n ? '<div class="sf-wh"><h3>' + t("进行中的工作") + '</h3><span class="sf-wn">' + n + "</span></div>" : "") +
@@ -206,13 +202,7 @@
     if (!j) return;
     try {
       if (j.kind === "scan") await S.run("scan", { pages: [Number(j.key)], again: !!data().scanned[j.key] });
-      else if (j.kind === "render") {
-        const at = String(j.key).indexOf("/");
-        await S.api("render", { problem: j.key.slice(0, at), scene: j.key.slice(at + 1) });
-        await S.load();
-      }
-      else if (j.kind === "look") await S.relesson(j.key);  // 그림은 이미 있다. 다시 찍어 보낼지는 fig-check.js 가 정한다
-      else await S.run("lesson", { problems: [j.key], again: !!(S.problem(j.key) || {}).lesson });
+      else await S.run("lesson", { problems: [j.key], again: !!(S.problem(j.key) || {}).lesson, request: j.request || "" });
       await S.clearJobs(id);  // 새 작업이 대신하니 실패한 줄은 뺀다
     } catch (err) { say(err.message, true); }
   }
@@ -243,7 +233,7 @@
       (last ? '<span class="sf-mark" data-m="' + last + '" aria-label="' + t("最近一次：{m}", { m: MARK[last] }) + '">' + MARK[last] + "</span>" : "") + "</span>" +
       '<span class="sf-q">' + S.rich(brief(p.text)) + "</span>" + ans + "</button>" +
       '<div class="sf-side">' + les + '<button type="button" class="sf-more" data-more="' + id + '" aria-haspopup="true" aria-expanded="' + open + '" aria-label="' + t("这道题的选项") + '" title="' + t("这道题的选项") + '">' + PR.icon("more") + "</button></div>" +
-      (open ? '<div class="sf-menu" role="menu"><button type="button" role="menuitem" data-edit="' + id + '">' + (a.from ? t("修改答案") : t("填写答案")) + '</button><button type="button" role="menuitem" data-lesson="' + id + '"' + (job ? " disabled" : "") + ">" + (p.lesson ? t("重新生成讲解") : t("生成讲解")) + '</button><button type="button" role="menuitem" data-hide="' + id + '">' + t("隐藏这道题") + "</button></div>" : "") +
+      (open ? '<div class="sf-menu" role="menu"><button type="button" role="menuitem" data-edit="' + id + '">' + (a.from ? t("修改答案") : t("填写答案")) + '</button><button type="button" role="menuitem" data-lesson="' + id + '"' + (job ? " disabled" : "") + ">" + (p.lesson ? t("重新生成讲解") : t("生成讲解")) + "</button>" + (p.lesson ? '<button type="button" role="menuitem" data-dropl="' + id + '">' + t("删除讲解") + "</button>" : "") + '<button type="button" role="menuitem" data-hide="' + id + '">' + t("隐藏这道题") + "</button></div>" : "") +
       (editing === p.id ? '<form class="sf-edit" data-form="' + id + '"><label for="sfAns">' + t("答案（选项编号或答案文字）") + '</label><input id="sfAns" class="sf-input" autocomplete="off" value="' + esc(editVal) + '"><button type="submit" class="sf-btn">' + t("保存") + '</button><button type="button" class="sf-btn" data-cancel-edit>' + t("取消") + "</button></form>" : "") + "</div>";
   }
   function list() {
@@ -292,6 +282,7 @@
     if (d.open) return S.go({ mode: "learn", problem: d.open });
     if (d.page) return S.go({ page: +d.page });
     if (d.lesson) { menu = ""; drawList(); const el = $('[data-more="' + d.lesson + '"]'); if (el) el.focus(); return makeLesson(d.lesson); }
+    if (d.dropl) { menu = ""; return S.dropLessons([d.dropl], { stop: true }).catch((err) => say(err.message, true)); }
     if (d.more) { menu = menu === d.more ? "" : d.more; drawList(); const el = $('[data-more="' + d.more + '"]'); return el && el.focus(); }
     if (d.edit) { editing = d.edit; menu = ""; focused = false; const p = S.problem(d.edit); editVal = p && p.answer && p.answer.from ? p.answer.no ? String(p.answer.no) : p.answer.text : ""; return drawList(); }
     if (d.hide) {

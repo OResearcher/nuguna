@@ -29,7 +29,7 @@
   function head() {
     const d = S.data, sub = document.querySelector("#bar .bar-section");
     if (!d || !sub) return;
-    const list = d.problems || [], i = S.now.mode === "find" ? -1 : list.findIndex((p) => p.id === S.now.problem);
+    const list = PR.studySchedule.order(d.problems || [], S.setting("order", "concept")), i = S.now.mode === "find" ? -1 : list.findIndex((p) => p.id === S.now.problem);
     sub.textContent = i < 0 ? t("{n} 道题", { n: list.length }) : t("第 {page} 页 {no} 题 · {i} / {n}", { page: list[i].page, no: list[i].no, i: i + 1, n: list.length });
   }
 

@@ -1,110 +1,101 @@
-"""Serve the study-mode sample (tests/study/sample.py) in a disposable library.
+"""Serve the workbook sample (tests/study/sample.py) in a disposable library.
 
     python scripts/preview_study.py --port 18830 [--lang ko]
+    electron scripts/board_room.cjs http://127.0.0.1:18830     # only needed to make or edit lessons
 
-Then open http://127.0.0.1:18830/study/demo0study01 . No model is configured, so
-asking AI or generating lessons only queues work; the sample already has one lesson.
+Then open http://127.0.0.1:18830/study/demo0study01 . Page 12 is already scanned and its first problem
+has a lesson; page 11 has an inverse Laplace problem and page 3 five problems of different kinds, all without one. Models already set up on this PC
+(Claude Code, Codex) can be used; settings are written to the disposable home only.
 
---structured generates both Korean series RL lessons locally and blocks model calls during generation.
-
---demo-jobs adds problems on pages 7-11 and a fake engine: finding problems and making
-explanations take --job-seconds (default 25) and then save a copy of the sample, so the
-job list, the clock and "clear finished" can be seen working.
-
---film <folder> puts a rendered film (<name>.mp4 and its <name>.json, as manim_run writes them)
-in front of the sample concept's scenes, as scene "film". A poster is cut with ffmpeg if missing.
+--demo-jobs replaces the models with a fake: finding problems and making lessons take --job-seconds
+(default 25) and then save a copy of the sample, so the job list and the waiting screen can be seen working.
+--board p011-01=<file> puts a board source on that problem.
+--copies N gives problems on pages 5-10 the sample lesson too, to try selecting and deleting many.
 """
 import argparse
+import copy
 import json
 import logging
 import os
-import shutil
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+LAPLACE = {"id": "p011-01", "page": 11, "no": "7", "boxes": [[0.07, 0.095, 0.62, 0.25]], "text": "다음 함수의 역 라플라스 변환은?\n$F(s)=\\dfrac{3}{(s+1)(s+4)}$",
+           "choices": ["$e^{-t}+e^{-4t}$", "$e^{-t}-e^{-4t}$", "$e^{t}-e^{4t}$", "$3(e^{-t}-e^{-4t})$"],
+           "answer": {"no": 2, "text": "$e^{-t}-e^{-4t}$", "box": None, "from": "book"}, "kind": "calc", "topic": "역 라플라스 변환", "source": "", "figure": False}
 
 
-def demo_jobs(library: Path, seconds: float):
-    """쪽 7~11에 문제를 더 넣고, 모델 대신 seconds 초 기다렸다가 예제를 복사해 저장하는 가짜 일꾼을 단다."""
-    import copy
-    from easyread.engines.engines import Cancelled
-    from easyread.study import files, generate
+
+def _kind(i: int, box: list, text: str, choices: list, no: int, topic: str, kind: str = "calc") -> dict:
+    return {"id": f"p003-{i:02d}", "page": 3, "no": str(i), "boxes": [box], "text": text, "choices": choices, "answer": {"no": no, "text": choices[no - 1], "box": None, "from": "book"},
+            "kind": kind, "topic": topic, "source": "", "figure": False}
+
+
+KINDS = [  # 회로, 전자기, 확률, 제어, 암기: 해설이 분야를 가리지 않는지 본다
+    _kind(1, [0.07, 0.095, 0.48, 0.215], "저항 $3\\,\\Omega$, 코일의 리액턴스 $8\\,\\Omega$, 콘덴서의 리액턴스 $4\\,\\Omega$을 직렬로 잇고 교류 $100\\,\\mathrm{V}$를 걸 때 전류[A]는?", ["10", "20", "25", "33.3"], 2, "RLC 직렬 회로"),
+    _kind(2, [0.07, 0.325, 0.48, 0.445], "진공 중의 점전하에서 $2\\,\\mathrm{m}$ 떨어진 곳의 전계의 세기가 $90\\,\\mathrm{V/m}$이다. 같은 전하에서 $6\\,\\mathrm{m}$ 떨어진 곳의 전계[V/m]는?", ["10", "15", "30", "45"], 1, "점전하의 전계"),
+    _kind(3, [0.07, 0.555, 0.49, 0.7], "부품의 1 %가 불량이다. 검사기는 불량품을 99 % 잡아내지만 좋은 부품도 5 %는 불량이라고 한다. 불량이라고 나온 부품이 정말 불량일 확률은 약 몇 %인가?", ["99", "95", "50", "17"], 4, "조건부 확률"),
+    _kind(4, [0.51, 0.095, 0.95, 0.195], "전달함수가 $G(s)=\\dfrac{25}{s^2+6s+25}$인 2차 제어계의 감쇠비는?", ["0.3", "0.6", "1.2", "3"], 2, "감쇠비"),
+    _kind(5, [0.51, 0.325, 0.95, 0.42], "전선의 색으로 구분할 때 중성선(N)의 색으로 옳은 것은?", ["갈색", "흑색", "회색", "청색"], 4, "전선의 색", "memory"),
+]
+
+
+def more(study: Path, copies: int) -> None:
+    """11쪽의 역 라플라스 문제, 3쪽의 다섯 문제, 그리고 copies 개의 해설 있는 문제."""
     from tests.study import sample
-    study = library / sample.PID / "study"
+    for n, problems in ((3, KINDS), (11, [LAPLACE])):
+        page = {"schema": 1, "page": n, "at": "2026-12-17T10:00:00.000+09:00", "by": {"model": "sonnet"}, "problems": problems}
+        (study / "pages" / f"page-{n:03d}.json").write_text(json.dumps(page, ensure_ascii=False), encoding="utf-8")
     base = json.loads((sample.FIXTURES / "page-012.json").read_text(encoding="utf-8"))
-    topics = ["합성 인덕턴스", "추치 제어", "역 라플라스 변환", "3상 전력", "속도 편차 상수", "시정수", "전압의 구분"]
-    for n in range(7, 12):
+    left = copies
+    for n in range(5, 11):
+        if left <= 0:
+            break
         page = copy.deepcopy(base)
         page["page"] = n
-        for i, q in enumerate(page["problems"]):
-            q["id"], q["page"], q["no"] = f"p{n:03d}-{i + 1:02d}", n, f"{(n - 7) * 3 + i + 1:02d}"
-            q["topic"] = topics[(n + i) % len(topics)]
-            q["text"] += " 단, 회로는 정상 상태에 있고 처음 전류는 0이다. 보기 가운데 가장 가까운 값을 고르시오."
+        for i, q in enumerate(page["problems"], 1):
+            q["id"], q["page"], q["no"] = f"p{n:03d}-{i:02d}", n, str((n - 5) * 3 + i)
+            if left > 0:
+                folder = study / "boards" / q["id"]
+                folder.mkdir(parents=True)
+                (folder / "board.json").write_text(json.dumps(sample.board(q["id"]), ensure_ascii=False), encoding="utf-8")
+                left -= 1
         (study / "pages" / f"page-{n:03d}.json").write_text(json.dumps(page, ensure_ascii=False), encoding="utf-8")
-    lesson = json.loads((sample.FIXTURES / "lesson.json").read_text(encoding="utf-8"))
 
-    def wait(cancel):
-        if cancel is not None and cancel.wait(seconds):
-            raise Cancelled()
 
-    def make_lesson(ws, pid, ecfg, by, cancel, meter=None, tell=None):
-        wait(cancel)
-        files.save_lesson(ws, {**copy.deepcopy(lesson), "id": pid, "by": by}, None)
+def fake_models(seconds: float) -> None:
+    from easyread.engines.engines import Cancelled
+    from easyread.study import files, generate
+    from easyread.study.board import agent, store
+    from tests.study import sample
+
+    def wait(cancel, tell=None):
+        done = sample.board("p012-01")
+        for i, stage in enumerate(("read", "calc", "write", "look", "write", "look")):
+            if tell:
+                tell(stage, i // 2, len(done["steps"]))
+            if cancel.wait(seconds / 6):
+                raise Cancelled()
+        return done
+
+    def make(app, ws, pid, ecfg, by, cancel, meter=None, tell=None, request=""):
+        b = wait(cancel, tell)
+        return store.save(ws, pid, b["source"], b["title"], b["steps"], by, "make")
 
     def scan_page(ws, n, ecfg, by, cancel, meter=None):
         wait(cancel)
         if n % 4 == 0:
             raise RuntimeError("가짜 엔진: 이 쪽은 일부러 실패시켰어요")
-        page = copy.deepcopy(base)
-        for i, q in enumerate(page["problems"]):
-            q["id"], q["page"] = f"p{n:03d}-{i + 1:02d}", n
+        page = json.loads((sample.FIXTURES / "page-012.json").read_text(encoding="utf-8"))
+        for i, q in enumerate(page["problems"], 1):
+            q["id"], q["page"] = f"p{n:03d}-{i:02d}", n
         files.save_page(ws, n, page["problems"], by)
-    generate.make_lesson, generate.scan_page = make_lesson, scan_page
+    agent.make, agent.ready, generate.scan_page = make, lambda room, engine: None, scan_page
 
 
-def add_film(library: Path, folder: Path):
-    """만든 영상 하나를 예제 공통 개념의 맨 앞 장면（id "film"）으로 끼운다."""
-    from tests.study import sample
-    study = library / sample.PID / "study"
-    info = next(p for p in sorted(folder.glob("*.json")) if p.with_suffix(".mp4").exists())
-    render = json.loads(info.read_text(encoding="utf-8"))
-    render = {k: render[k] for k in ("file", "dur", "sections", "cues", "poster", "issues") if render.get(k)}
-    media = study / "media"
-    media.mkdir(exist_ok=True)
-    shutil.copy(folder / render["file"], media / render["file"])
-    poster = render.get("poster") or info.stem + ".jpg"
-    if (folder / poster).exists():
-        shutil.copy(folder / poster, media / poster)
-    elif shutil.which("ffmpeg"):
-        subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", "2", "-i", str(media / render["file"]), "-frames:v", "1", str(media / poster)], check=True)
-    if (media / poster).exists():
-        render["poster"] = poster
-    path = study / "concepts.json"
-    data = json.loads(path.read_text(encoding="utf-8"))
-    for concept in data["concepts"].values():
-        concept["scenes"].insert(0, {"id": "film", "title": "왜 그런지 영상으로", "body": ["자막을 따라가며 보세요."],
-                                     "fig": {"kind": "manim", "alt": "두 전류 화살표를 이어 붙여 √3배를 보여 주는 영상",
-                                             "render": {"state": "done", "key": "preview", **render}}})
-    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-
-
-def structured_sample(root: Path):
-    """실제 생성 경로를 거쳐 예제 두 문제를 만든다. 실수로 모델을 호출하면 즉시 실패한다."""
-    import threading
-    from unittest.mock import patch
-
-    from easyread.library.store import Workspace
-    from easyread.study import generate
-
-    with patch.object(generate.engines, "run", side_effect=RuntimeError("Expected a local lesson")):
-        for pid in ("p012-01", "p012-02"):
-            generate.make_lesson(Workspace(root), pid, {"engine": "none"}, {"model": "local"}, threading.Event())
-
-
-def serve_study(home: Path, port: int, lang: str, demo: bool = False, seconds: float = 25, film: str = "", structured: bool = False):
+def serve_study(home: Path, port: int, lang: str, demo: bool = False, seconds: float = 25, copies: int = 0, given: tuple = ()):
     library = home / "library"
     library.mkdir(parents=True)
     os.environ.update(EASYREAD_HOME=str(home), EASYREAD_LIBRARY=str(library), EASYREAD_SYSTEM_LANG=lang, EASYREAD_LANG=lang)
@@ -112,13 +103,13 @@ def serve_study(home: Path, port: int, lang: str, demo: bool = False, seconds: f
     from easyread.server.launch import serve
     from tests.study import sample
 
-    root = sample.make(library, with_study=True)
-    if structured:
-        structured_sample(root)
+    more(sample.make(library, with_study=True) / "study", copies)
+    for pid, path in (x.split("=", 1) for x in given):
+        folder = library / sample.PID / "study" / "boards" / pid
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "board.json").write_text(json.dumps(sample.board(pid, 1, Path(path)), ensure_ascii=False), encoding="utf-8")
     if demo:
-        demo_jobs(library, seconds)
-    if film:
-        add_film(library, Path(film))
+        fake_models(seconds)
     (home / "config.json").write_text(json.dumps({"engine": "none", "auto_translate": False,
         "check_updates": False, "library_dir": str(library)}), encoding="utf-8")
     print(f"study sample: http://127.0.0.1:{port}/study/{sample.PID}", flush=True)
@@ -130,15 +121,13 @@ def serve_study(home: Path, port: int, lang: str, demo: bool = False, seconds: f
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--port", type=int, default=18830)
     parser.add_argument("--lang", default="ko", help="UI language: ko, en, zh-CN, zh-Hant")
-    parser.add_argument("--structured", action="store_true", help="preview the two local Korean RL lessons")
-    parser.add_argument("--demo-jobs", action="store_true", help="more problems and a slow fake engine")
+    parser.add_argument("--demo-jobs", action="store_true", help="a slow fake instead of the models")
     parser.add_argument("--job-seconds", type=float, default=25)
-    parser.add_argument("--film", default="", help="folder with a rendered film (.mp4 and .json)")
+    parser.add_argument("--copies", type=int, default=0, help="this many more problems with a lesson (at most 18)")
+    parser.add_argument("--board", action="append", default=[], metavar="PROBLEM=FILE", help="a lesson to start with")
     args = parser.parse_args()
-    if args.structured and (args.lang != "ko" or args.film or args.demo_jobs):
-        parser.error("--structured requires ko and cannot be combined with --demo-jobs or --film")
     with tempfile.TemporaryDirectory(prefix="easyread-study-") as tmp:
-        serve_study(Path(tmp), args.port, args.lang, args.demo_jobs, args.job_seconds, args.film, args.structured)
+        serve_study(Path(tmp), args.port, args.lang, args.demo_jobs, args.job_seconds, args.copies, tuple(args.board))

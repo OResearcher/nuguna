@@ -105,8 +105,8 @@ JSON 里 TeX 的反斜杠要写两个（`\\frac`）。`\f` `\b` `\t` `\n` `\r` �
 
 **习题集模式的笔记**也存在 `notes` 里，区别只在 `anchor`（`key` 与它相同）和多出的 `place`：
 
-- 题目场景：`study/p/<encodeURIComponent(题 id)>/<encodeURIComponent(场景 id)>`
-- 共用概念场景：`study/c/<encodeURIComponent(概念 id)>/<encodeURIComponent(场景 id，不含 concept/ 前缀)>`
+- 讲解的一步：`study/p/<encodeURIComponent(题 id)>/<encodeURIComponent(步骤 id)>`
+- 1.7 及以前的共用概念场景：`study/c/<encodeURIComponent(概念 id)>/<encodeURIComponent(场景 id，不含 concept/ 前缀)>`（现在不再产生，旧笔记照样显示）
 - `place`：`{ "problem", "scene", "page", "no", "label" }`，`label` 如 `"12 页 1 题 · 场景标题"`，让不在习题集模式时也能显示出处。论文笔记没有 `place`。
 
 文档笔记（`paper_note.body`）里的出处链接是 `[第 3 页](#b-<块 id>)`。锚点含 `[A-Za-z0-9_-]` 以外的字符时（习题集锚点）写成 `#b-x--…`：除字母、数字和 `-` 外的每个字符记作 `_` 加两位十六进制。
@@ -155,25 +155,22 @@ PDF 的 `paper.json` 在同一次写入中保存正文、`translation.done_pages
 
 ## study/（题集模式）
 
-`laplace.simple@1` 表示已核对选项和系数的部分分式模板。`experiment.kind = "trace"` 也适用于通用讲解。它以 `scene` 指向曲线图，`labels` 对应各曲线，`frames` 每行是同一横坐标上的 `[x, y1, …, yn]`。网页滑块和 Manim 视频共用这些采样值。
-
-`settings.structured` 默认开启。新讲解保留 `schema: 2` 和已有的 `scenes`、`steps`，可选的 `explanation` 带 `version: 1`、生成规则 `rule`、输入指纹和按场景 ID 索引的 `steps`。每步记录 `question`、`reason`、`conclusion` 和 `more`。通用讲解另存条件和依据，`basis[id].needs` 指向先前场景。串联 RL 模板的 `values` 按 Ω、H、s 保存 R、L、tau。`experiment.frames` 是显示用的演示数据，`fig.rise` 让视频复用同一组数据。编辑后标记 `edited` 并移除关联的实验和派生视频，撤销时恢复。没有这个字段的旧讲解仍逐场景显示。
-
 题集模式的数据放在论文目录的 `study/` 下。每个文件只有一方写，所以不会互相覆盖；所有写入都在 `study/` 目录锁内读、改、原子写。示例 JSON 见 `tests/study/fixtures/`。
 
 | 文件 | 谁写 | 内容 |
 |---|---|---|
 | `state.json` | 页面（ops） | 设置、上次位置、O/△/X 记录、看过次数、“为什么？”提问、用户的修改。`rev` 每次有改动加一；各项带 `at`，较新的赢（示例：`state.json`） |
 | `pages/page-012.json` | 模型任务 | 这一页找出的题：`schema`、`page`、`at`、`by`、`problems`（示例：`page-012.json`） |
-| `lessons/p012-01.json` | 模型任务 | 单题讲解：`goal`、`check`、`terms`、`spots`、`steps`、`concept`、`scenes`（示例：`lesson.json`）。新生成的是 `schema` 2：没有公共概念（`concept` 为空），多了 `colors`（a、b、c、t 四种颜色各指什么）、`why`（最难懂的“为什么” `{q, scene}`）、每个场景的 `idea`；`fig` 为 `{"kind": "wait"}` 表示图还没画好；`look` 是等页面截图检查的场景 `{state, round, scenes}`，检查完就没有这一项 |
-| `parts.json` | 模型任务 | 图的零件（电池、灯泡等），画别的讲解时接着用，最多 80 个 |
-| `old/p012-01/*.json` | 模型任务 | 重新生成之前的讲解，每题留最近 3 份 |
-| `concepts.json` | 模型任务 | 公共概念 `{schema, concepts: {<id>: {…}}}`，已有的概念不会被覆盖（示例：`concept.json`）。概念视频是 `scenes` 最前面 id 为 `film` 的场景；`"film": false` 表示这个概念不做视频 |
+| `boards/p012-01/board.json` | 模型任务、聊天 | 一道题的讲解：`schema`（3）、`id`、`version`、`at`、`by`、`from`（`make` 新做、`chat` 聊天里改、`back` 换回旧版）、`title`、`steps`（`{id, title}`）、`source`（讲解稿的全文）、`usage`、`seconds`（示例：`rl.board`） |
+| `boards/p012-01/v/0001.json` | 模型任务、聊天 | 以前的版本，格式相同，最多 20 份 |
+| `work/board-<题 id>/draft.json` | 模型任务 | 正在做的稿子，页面用它一步步显示，做完就删 |
+| `trash/<时间>/<题 id>/` | 页面 | 删除的讲解，30 天后清掉（最多 40 批） |
 | `answers.json` | 旧版模型任务、迁移 | 旧版“为什么？”的回答 `{schema, answers: {<提问 id>: {text, by, at}}, moved}`。打开题集时这些问答会搬进论文聊天（一道题一段对话），原记录不删，搬过的提问 id 记在 `moved`，不会重复搬（示例：`answers.json`） |
 | `work/*.jpg` | 服务 | 给模型看的页图，可重新生成 |
-| `work/lesson-<题 id>/` | 模型任务 | 生成讲解时每一步的结果，中断后从这里接着做，做完就删 |
-| `work/usage/*.json` | 任务队列 | 每条讲解、绘图检查和渲染任务一份用量摘要，按阶段记录尝试、供应商报告的 token 和费用以及耗时。未报告与零次调用分开统计，不存提示词、正文或异常内容 |
-| `media/*` | 制作图的任务 | 做好的视频、图表。格式见 `easyread/study/visuals/__init__.py` |
+
+讲解稿（`source`）是一份纯文本：`=== id 标题` 开始一步，下面是 `text`、`eq`、`plot`、`plot3d`、`svg`、`table`、`ask`、`goal`、`note`、`code`、`symbols`（公式里字母的意思：`字母 | 意思 | 单位`；`eq` 里的 `pieces` 把公式分成有意义的几块）等块，`a = 1 in [0, 4]` 这样的一行就是一个滑块。写法见 `easyread/study/board/cards/board.md`。
+
+1.7 及以前的 `lessons/`、`concepts.json`、`media/`、`edits/`、`old/` 不再读取，也不会自动删除；在「讲解管理」里点一下就能清掉。
 
 坐标一律是相对页宽、页高的 0~1 比例，`[x0, y0, x1, y1]`，保留四位小数。
 

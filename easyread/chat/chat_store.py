@@ -57,7 +57,7 @@ def append(ws: Workspace, tid: str, user: dict, answer: str, model_id: str, mode
            "model": model_name, "anchor": user.get("anchor"), "note": user.get("note"), "answer_style": style}
     if user.get("answer_style_name"):
         msg["answer_style_name"] = user["answer_style_name"]
-    for key in ("study", "study_turn"):  # 문제집 채팅은 답에도 보던 곳과 turn 을 남긴다
+    for key in ("study", "study_turn", "study_edits"):  # 문제집 채팅은 답에도 보던 곳, turn, 고친 해설을 남긴다
         if user.get(key):
             msg[key] = user[key]
     if sources is not None:
