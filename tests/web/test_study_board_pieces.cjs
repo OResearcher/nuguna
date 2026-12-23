@@ -60,6 +60,15 @@ test("@{색|말} 안의 | 는 칸을 나누지 않는다", () => {
 });
 
 test("문법 카드의 예", () => {
-  const [, body] = /```\r?\n(eq\r?\n[\s\S]*?pieces[\s\S]*?)```/.exec(read("easyread/study/board/cards/board.md"));
-  assert.deepEqual(Array.from(ctx.StudyBoardDoc.parse("title 제목\n\n=== a 단계\n" + body).errors, (e) => e.message), []);
+  const body = Array.from(read("easyread/study/board/cards/board.md").matchAll(/```(?:board)?\r?\n([\s\S]*?)```/g), (m) => m[1]).find((x) => /^ *pieces$/m.test(x));
+  const doc = ctx.StudyBoardDoc.parse("title 제목\n" + body);
+  assert.deepEqual(Array.from([...doc.errors, ...doc.unclear], (e) => e.message), []);
+});
+
+test("글자 식이 있는 새 해설은 핵심 식을 덩어리로 나눠야 한다", () => {
+  const unread = (body) => { const doc = ctx.StudyBoardDoc.parse("title 제목\nsymbols\n  a | 하나\n  b | 둘\n  c | 셋\n\n=== s 단계\n" + body); assert.deepEqual(Array.from(doc.errors), []); return Array.from(doc.unclear, (m) => m.line + (m.making ? "!" : "") + " " + m.message.slice(0, 22)); };
+  assert.deepEqual(unread("text 글\neq a = \\frac{b}{c}\n"), ["9! No equation is read in"]);
+  assert.deepEqual(unread("eq\n  a = \\frac{b}{c}\n  pieces\n    \\frac{b}{c} | 나눈 것 | 풀이\n"), ["8! These pieces never com"]);
+  assert.deepEqual(unread("eq\n  a = \\frac{b}{c}\n  pieces\n    \\frac{b}{c} | 나눈 것 | 풀이\n    whole | 문장\n"), []);
+  assert.deepEqual(unread("eq 25 = 5 \\times 5\neq a = 3 + 4\neq \\text{넓이} = 2 \\times 3\n"), []);  // 숫자뿐인 식은 조르지 않는다
 });

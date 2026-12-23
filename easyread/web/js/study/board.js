@@ -34,6 +34,8 @@
     paint({});
     return fixed ? null : paint;
   }
+  /* 계산이 "7 −" 에서 끊기지 않게: 줄은 = 앞에서만 나뉜다 */
+  const keepSums = (text) => text.replace(/(\S) ([−+×÷]) (?=\S)/g, "$1\u00a0$2\u00a0").replace(/ = (?=\S)/g, " =\u00a0");
   function writeRich(el, text, env) {
     const updates = [];
     el.textContent = "";
@@ -43,7 +45,7 @@
       el.append(span);
       if (i % 2) { const up = writeTex(span, piece.slice(1, -1), false, env); if (up) updates.push(up); return; }
       const lives = [];
-      span.innerHTML = esc(piece)
+      span.innerHTML = esc(keepSums(piece))
         .replace(/\{\{([^{}]+)\}\}/g, (all) => { lives.push(all.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")); return '<span class="bd-live"></span>'; })
         .replace(Doc.holes, (_, name, shown) => {
           const color = colorOf(name, env);

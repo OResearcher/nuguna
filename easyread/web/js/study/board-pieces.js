@@ -71,12 +71,12 @@
     return { list, sentence };
   }
 
-  /* 식（@{…} 를 바꾼 뒤）에 밑괄호와 이름을 붙인다. 덩어리 안의 식은 제 색을 지킨다 */
+  /* 식（@{…} 를 바꾼 뒤）에 밑괄호와 이름을 붙인다. 덩어리 안의 식은 제 색을 지킨다. 보이지 않는 \rule 은 이름이 분수 선에 붙지 않게 한다 */
   function wrap(tex, pieces) {
     const cuts = [];
     pieces.forEach((p) => {
       cuts.push({ at: p.start, open: true, size: p.end - p.start, text: "{\\htmlClass{bd-chunk bd-k-" + p.id + (p.color ? " bd-c-" + p.color : "") + "}{\\underbrace{\\htmlClass{bd-plain}{" });
-      cuts.push({ at: p.end, open: false, size: p.end - p.start, text: "}}_{\\text{" + p.name + "}}}}" });
+      cuts.push({ at: p.end, open: false, size: p.end - p.start, text: "}}_{\\text{" + p.name + "}\\rule[-.32em]{0em}{.1em}}}}" });
     });
     /* 같은 자리면 닫는 것이 먼저, 큰 덩어리가 바깥 */
     cuts.sort((a, b) => a.at - b.at || a.open - b.open || (a.open ? b.size - a.size : a.size - b.size));

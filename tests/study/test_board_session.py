@@ -86,6 +86,11 @@ class MakeTest(Base):
         self.ok(s, "look", step="fast")
         self.ok(s, "finish")
 
+    def test_a_key_equation_must_be_read_in_pieces(self):
+        s = self.open()
+        self.ok(s, "edit", source=SOURCE + "eq P\n")
+        self.assertIn("read it in pieces", self.bad(s, "finish"))
+
     def test_edits_are_exact_and_all_or_nothing(self):
         s = self.open()
         self.ok(s, "edit", source=SOURCE)
@@ -144,6 +149,7 @@ class ChatTest(Base):
         text = self.ok(s, "edit", edits=[{"old": "=== feel 코일이 있으면", "new": "=== more 하나 더\neq Q\n\n=== feel 코일이 있으면"}])["text"]
         self.assertIn("Saved as version 2", text)
         self.assertIn("what Q means", text)
+        self.assertNotIn("read it in pieces", self.ok(s, "edit", edits=[{"old": "eq Q", "new": "eq P"}])["text"])  # 고칠 때마다 조르지 않는다
 
     def test_there_is_nothing_to_finish(self):
         self.assertIn("unknown tool", self.bad(self.open("p012-01", "chat"), "finish"))

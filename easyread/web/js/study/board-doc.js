@@ -340,7 +340,7 @@
     }
     if (steps.length > MAX_STEPS) fail(steps[MAX_STEPS].line, `At most ${MAX_STEPS} steps`);
     errors.sort((a, b) => a.line - b.line);
-    return { title, steps, errors, env: base, source: text, unclear: unexplained(missing).concat(numbered(steps)).sort((a, b) => a.line - b.line) };
+    return { title, steps, errors, env: base, source: text, unclear: unexplained(missing).concat(numbered(steps), unread(steps)).sort((a, b) => a.line - b.line) };
   }
   /* unclear: 그려지기는 하지만 배우는 사람이 헷갈릴 것들. 오류와 따로 둔다: 이미 만든 해설은 그대로 보이고, 새로 쓸 때만 꼭 고치게 한다（session.py） */
   /* 단계마다 번호를 붙인 이름（L2, L3, L5）은 화면에 L₂, L₃, L₅ 라는 다른 글자로 보인다. R1 과 R2 가 한 단계에 함께 있으면 정말 다른 것이다 */
@@ -358,6 +358,16 @@
       const names = [...new Set(list.map((x) => x.name))];
       return names.length < 2 ? [] : list.filter((x) => x.digits).map((x) => ({ line: x.line, message: `${x.name} is drawn as a new letter, so one thing gets a different name in each step (${names.join(", ")}). Call it ${base} in every step; each step may define its own ${base}` }));
     });
+  }
+  /* 글자가 든 식이 있는데 어느 것도 덩어리로 나눠 읽어 주지 않은 해설. making: 새로 만들 때만 말한다（옛 해설을 조금 고칠 때마다 조르지 않게）*/
+  function unread(steps) {
+    const eqs = steps.flatMap((step) => cellsOf(step).filter((c) => c.kind === "eq" && c.rows).map((c) => ({ c, env: step.env }))), split = eqs.filter(({ c }) => c.pieces && c.pieces.list.length);
+    if (split.length) return split.filter(({ c }) => !c.pieces.sentence).map(({ c }) => ({ line: c.line, making: true, message: "These pieces never come together: add a last line whole | the whole equation read as one plain sentence" }));
+    const key = eqs.find(({ c, env }) => c.rows.some((r) => {
+      const tex = texRefs(r.tex, env);
+      return /=/.test(tex) && /\\d?frac|\\sqrt|\\times|[+\-^]/.test(tex.replace(/\\htmlClass\{[^{}]*\}/g, "")) && new Set(Symbols.letters(tex).map((x) => x.key)).size > 2;
+    }));
+    return key ? [{ line: key.c.line, making: true, message: "No equation is read in pieces yet. Find the key equation of this problem, put pieces under it where it first appears (two or three parts that mean something, then whole), and draw each piece in its own colour in a picture beside it" }] : [];
   }
   /* 뜻을 적지 않은 글자 */
   function unexplained(missing) {

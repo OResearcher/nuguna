@@ -229,6 +229,8 @@ class Session:
         res = self.room.run(self._work("check"), self.cancel)
         self.steps, self.title, self.problems = res.get("steps") or [], str(res.get("title") or ""), res.get("problems") or []
         self.unclear = res.get("unclear") or []
+        if self.mode == "chat":
+            self.unclear = [p for p in self.unclear if not p.get("making")]
         if self.mode == "make":  # 새 해설은 헷갈릴 것이 없어야 끝난다. 이미 있는 해설을 고칠 때는 알려만 준다
             self.problems = sorted(self.problems + self.unclear, key=lambda p: p["line"])
 
