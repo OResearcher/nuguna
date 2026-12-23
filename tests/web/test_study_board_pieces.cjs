@@ -77,3 +77,11 @@ test("글자 식이 있는 새 해설은 핵심 식을 덩어리로 나눠야 �
   assert.deepEqual(once("  a = \\frac{b - c}{c}\n" + pieces("b - c", "c")), []);
   assert.deepEqual(unread("eq 25 = 5 \\times 5\neq a = 3 + 4\neq \\text{넓이} = 2 \\times 3\n"), []);  // 숫자뿐인 식은 조르지 않는다
 });
+
+test("기준으로 삼는 두 해설: 오류도, 뜻이 빠진 글자도, 나누지 않은 핵심 식도 없다", () => {
+  for (const [name, count] of [["circuit", 1], ["laplace", 2]]) {
+    const doc = ctx.StudyBoardDoc.parse(read(`tests/study/fixtures/${name}.board`));
+    assert.deepEqual(Array.from([...doc.errors, ...doc.unclear], (e) => e.line + ": " + e.message), [], name);
+    assert.equal(doc.steps.flatMap((s) => s.parts.flat()).flatMap((c) => c.kind === "row" ? c.cells : [c]).filter((c) => c.pieces).length, count, name);
+  }
+});
