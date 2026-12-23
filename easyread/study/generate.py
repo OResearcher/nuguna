@@ -46,5 +46,3 @@ def read_problem(ws, key: str, ask: dict, ecfg: dict, by: dict, cancel, meter=No
     if not got:
         raise ValueError(tr("这个范围里没有读到题目"))
     reread.hold(ws, key, ask["kind"], got, by, ask["hint"])
-
-
