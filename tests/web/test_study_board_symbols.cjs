@@ -8,7 +8,7 @@ const { test } = require("node:test");
 const read = (p) => fs.readFileSync(path.resolve(__dirname, "..", "..", p), "utf8");
 const ctx = vm.createContext({ console, setTimeout, clearTimeout, performance });
 ctx.window = ctx.self = ctx.globalThis = ctx;
-for (const f of ["vendor/study-plot.js", "vendor/katex/katex.min.js", "js/study/board-symbols.js", "js/study/board-doc.js"]) vm.runInContext(read("easyread/web/" + f), ctx);
+for (const f of ["vendor/study-plot.js", "vendor/katex/katex.min.js", "js/study/board-symbols.js", "js/study/board-pieces.js", "js/study/board-doc.js"]) vm.runInContext(read("easyread/web/" + f), ctx);
 const Symbols = ctx.StudyBoardSymbols, parse = (source) => ctx.StudyBoardDoc.parse(source);
 const keys = (tex) => Array.from(Symbols.letters(tex), (x) => x.key).join(" ");
 const missing = (doc) => Array.from(doc.unclear, (m) => m.line + ":" + /what (.+?) means?\./.exec(m.message)[1]).join(" ");

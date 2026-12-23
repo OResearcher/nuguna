@@ -138,10 +138,10 @@
   }
   function legend(list, label, pen) {
     const box = document.createElement("dl");
-    box.className = "bd-legend" + (list.length > 4 ? " is-many" : ""); box.setAttribute("aria-label", label); box.setAttribute("data-st-text", "");
+    box.className = "bd-letters" + (list.length > 4 ? " is-many" : ""); box.setAttribute("aria-label", label);
     for (const s of list) {
       const row = document.createElement("div"), name = document.createElement("dt"), told = document.createElement("dd");
-      row.className = "bd-legend-row"; if (s.color) name.className = "bd-ref bd-c-" + s.color;
+      row.className = "bd-letter"; if (s.color) name.className = "bd-ref bd-c-" + s.color;
       pen.tex(name, s.tex); say(told, s, pen);
       row.append(name, told); box.append(row);
     }
@@ -158,7 +158,7 @@
       hide();
       if (!s) return;
       el.querySelectorAll("." + id).forEach((x) => x.classList.add("is-lit"));
-      if (target.closest(".bd-legend")) return;  // 뜻이 바로 옆에 있다
+      if (target.closest(".bd-letters")) return;  // 뜻이 바로 옆에 있다
       tip = document.createElement("div"); tip.className = "bd-tip"; tip.setAttribute("role", "tooltip");
       say(tip, s, pen);
       el.append(tip);

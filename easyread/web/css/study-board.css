@@ -45,17 +45,31 @@ b.bd-ref { font-weight: 650; }
 .bd-row .bd-eq.is-list .katex-display, .bd-row .bd-eq.is-list .katex-display > .katex { text-align: left; }
 .bd-row .bd-eq.is-list .bd-eq-note { grid-column: 1; margin-bottom: 14px; }
 
-/* 수식 아래: 그 수식에 든 글자의 뜻 */
-.bd-legend { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 14px; width: fit-content; max-width: 100%; margin: 14px auto 0; padding: 10px 16px; border-radius: var(--st-r-ctl, 10px); background: var(--st-inset); color: var(--bd-soft); font-size: 15px; line-height: 1.55; text-align: left; }
-.bd-legend-row { display: contents; }
-@media (min-width: 700px) {
-  .bd-part > .bd-eq > .bd-legend.is-many { grid-template-columns: max-content minmax(0, auto) max-content minmax(0, auto); }
-  .bd-part > .bd-eq > .bd-legend.is-many .bd-legend-row:nth-child(even) dt { margin-left: 18px; }
-}
-.bd-legend dt { justify-self: end; font-size: 1.05em; } .bd-legend dt:not(.bd-ref) { color: var(--bd-ink); }
-.bd-legend dd { margin: 0; }
-.bd-unit { font-size: .92em; white-space: nowrap; }
+/* 수식 아래: 덩어리의 풀이（pieces）, 전체를 읽는 문장, 글자의 뜻（symbols）*/
+.bd-legend { width: fit-content; max-width: 100%; margin: 14px auto 0; padding: 10px 16px; border-radius: var(--st-r-ctl, 10px); background: var(--st-inset); color: var(--bd-soft); font-size: 15px; line-height: 1.55; text-align: left; }
 .bd-eq.is-list .bd-legend { grid-column: 1 / -1; margin: 0; }
+.bd-letters { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 14px; margin: 0; }
+.bd-letter { display: contents; }
+.bd-letters dt { justify-self: end; font-size: 1.05em; } .bd-letters dt:not(.bd-ref) { color: var(--bd-ink); }
+.bd-letters dd, .bd-pieces dd { margin: 0; }
+@media (min-width: 700px) {
+  .bd-part > .bd-eq .bd-letters.is-many { grid-template-columns: max-content minmax(0, auto) max-content minmax(0, auto); }
+  .bd-part > .bd-eq .bd-letters.is-many .bd-letter:nth-child(even) dt { margin-left: 18px; }
+}
+.bd-unit { font-size: .92em; white-space: nowrap; }
+.bd-pieces { display: grid; gap: 2px; margin: 0 -8px; color: var(--bd-ink); }
+.bd-piece { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 12px; padding: 4px 8px; border-radius: 7px; outline-offset: -2px; }
+.bd-piece dt { font-weight: 650; }
+.bd-piece.is-lit { background: color-mix(in srgb, var(--bd-ink) 7%, transparent); }
+.bd-whole { margin: 8px 0 0; color: var(--bd-ink); font-size: 16px; }
+.bd-pieces ~ .bd-letters, .bd-whole ~ .bd-letters { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--bd-grid); }
+/* 수식 속 덩어리: 밑괄호와 이름만 색을 띠고, 안의 식은 제 색을 지킨다 */
+.bd-chunk { color: color-mix(in srgb, var(--bd-c, var(--bd-soft)) 82%, var(--bd-ink)); cursor: help; border-radius: 4px; }
+.bd-chunk.is-lit { background: var(--bd-lit); box-shadow: 0 0 0 3px var(--bd-lit); }
+.bd-chunk:not([class*="bd-c-"]) { --bd-c: var(--bd-soft); }
+.bd-plain { color: var(--bd-ink); }
+.bd-legend .bd-live { font-weight: inherit; }
+.bd-eq:has(.bd-chunk) { padding-bottom: 10px; }
 /* 뜻이 있는 글자 */
 .bd-sym { border-radius: 4px; cursor: help; }
 .bd-sym.is-lit { background: var(--bd-lit); box-shadow: 0 0 0 3px var(--bd-lit); }

@@ -168,7 +168,7 @@ PDF 的 `paper.json` 在同一次写入中保存正文、`translation.done_pages
 | `answers.json` | 旧版模型任务、迁移 | 旧版“为什么？”的回答 `{schema, answers: {<提问 id>: {text, by, at}}, moved}`。打开题集时这些问答会搬进论文聊天（一道题一段对话），原记录不删，搬过的提问 id 记在 `moved`，不会重复搬（示例：`answers.json`） |
 | `work/*.jpg` | 服务 | 给模型看的页图，可重新生成 |
 
-讲解稿（`source`）是一份纯文本：`=== id 标题` 开始一步，下面是 `text`、`eq`、`plot`、`plot3d`、`svg`、`table`、`ask`、`goal`、`note`、`code`、`symbols`（公式里字母的意思：`字母 | 意思 | 单位`）等块，`a = 1 in [0, 4]` 这样的一行就是一个滑块。写法见 `easyread/study/board/cards/board.md`。
+讲解稿（`source`）是一份纯文本：`=== id 标题` 开始一步，下面是 `text`、`eq`、`plot`、`plot3d`、`svg`、`table`、`ask`、`goal`、`note`、`code`、`symbols`（公式里字母的意思：`字母 | 意思 | 单位`；`eq` 里的 `pieces` 把公式分成有意义的几块）等块，`a = 1 in [0, 4]` 这样的一行就是一个滑块。写法见 `easyread/study/board/cards/board.md`。
 
 1.7 及以前的 `lessons/`、`concepts.json`、`media/`、`edits/`、`old/` 不再读取，也不会自动删除；在「讲解管理」里点一下就能清掉。
 

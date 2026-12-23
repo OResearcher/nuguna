@@ -3,7 +3,7 @@
    배우기 화면（lesson.js）과 AI 가 보는 숨은 창（board-room.js）이 같은 이 파일로 그린다. */
 (function (root) {
   "use strict";
-  const Doc = root.StudyBoardDoc, Plot = root.StudyPlot, Symbols = root.StudyBoardSymbols;
+  const Doc = root.StudyBoardDoc, Plot = root.StudyPlot, Symbols = root.StudyBoardSymbols, Pieces = root.StudyBoardPieces;
   const t = (s, v) => root.PR.t(s, v), esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const still = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   const node = (tag, cls, html) => { const el = document.createElement(tag); if (cls) el.className = cls; if (html != null) el.innerHTML = html; return el; };
@@ -20,8 +20,8 @@
   /* 수식 속 값: 단위처럼 바로 선 숫자로. 음수는 괄호 없이 붙인다 */
   const texNumber = (text) => text.replace("−", "-").replace("∞", "\\infty ").replace(/×10\^(-?\d+)/, "\\times 10^{$1}");
   /* 글 한 덩어리를 el 에 그린다. {{식}} 이 있으면 값이 바뀔 때마다 부를 함수를 돌려준다 */
-  function writeTex(el, tex, display, env) {
-    const fixed = !tex.includes("{{"), plain = texRefs(tex, env);
+  function writeTex(el, tex, display, env, pieces) {
+    const fixed = !tex.includes("{{"), plain = pieces ? Pieces.wrap(texRefs(tex, env), pieces) : texRefs(tex, env);
     /* 뜻이 있는 글자는 누를 수 있게 감싼다. 감싸서 깨지는 식이면 그대로 그린다 */
     let marked = env.symbols ? Symbols.mark(plain, env.symbols) : plain;
     if (marked !== plain && katexHtml(marked.replace(/\{\{[^{}]+\}\}/g, "1")).includes("katex-error")) marked = plain;
@@ -231,6 +231,19 @@
       if ((changed || done) && opts.onValues) opts.onValues(Object.assign({}, values), !!done);
     }
 
+    /* 그림에서 color 만 남기고 나머지 색을 흐린다. 그 색이 없는 그림은 그대로 둔다. 빈 값이면 모두 제 색 */
+    const pictures = [];
+    function spotlight(color) {
+      const own = getComputedStyle(el), colors = Doc.COLORS.map((c) => ["--bd-" + c, own.getPropertyValue("--bd-" + c).trim(), c]);
+      pictures.forEach(({ box, cell, redraw }) => {
+        const on = !!color && cell.lines.some((l) => new RegExp("\\b" + color + "\\b").test(l.text));
+        if (!on && !box.classList.contains("is-spot")) return;
+        box.classList.toggle("is-spot", on);
+        colors.forEach(([name, value, c]) => { if (on && c !== color) box.style.setProperty(name, "color-mix(in srgb, " + value + " 18%, var(--bd-paper))"); else box.style.removeProperty(name); });
+        if (redraw) redraw();
+      });
+    }
+
     const paras = (cell, cls) => {
       const box = node("div", cls);
       box.setAttribute("data-st-text", "");
@@ -245,14 +258,17 @@
       note: (cell) => paras(cell, "bd-note"),
       eq(cell) {
         const box = node("div", "bd-eq" + (cell.rows.length > 1 ? " is-list" : ""));
-        cell.rows.forEach((r) => {
+        const { list, sentence } = cell.pieces || { list: [] };
+        cell.rows.forEach((r, i) => {
           const row = node("div", "bd-eq-row"), tex = node("div", "bd-eq-tex");
           row.append(tex); box.append(row);
-          live(writeTex(tex, r.tex, true, env));
+          live(writeTex(tex, r.tex, true, env, list.filter((p) => p.row === i)));
           if (tex.querySelector(".katex-error")) report(r.n, "This TeX does not work: " + (tex.querySelector(".katex-error").title || "").replace(/^ParseError: KaTeX parse error: /, "").slice(0, 160));
           if (r.note) { const note = node("div", "bd-eq-note"); note.setAttribute("data-st-text", ""); row.append(note); live(writeRich(note, r.note, env)); }
         });
-        if (cell.legend && cell.legend.length) box.append(Symbols.legend(cell.legend, t("字母的意思"), { unit: unitWords, write: (el, text) => live(writeRich(el, text, env)), tex: (el, tex) => live(writeTex(el, tex, false, env)) }));
+        const said = Pieces.list(list, sentence, (el, text) => live(writeRich(el, text, env)));
+        if (cell.legend && cell.legend.length) said.push(Symbols.legend(cell.legend, t("字母的意思"), { unit: unitWords, write: (el, text) => live(writeRich(el, text, env)), tex: (el, tex) => live(writeTex(el, tex, false, env)) }));
+        if (said.length) { const under = node("div", "bd-legend"); under.setAttribute("data-st-text", ""); under.append(...said); box.append(under); }
         return box;
       },
       plot(cell, inRow) {
@@ -263,6 +279,7 @@
         later.push(() => {
           const plot = Plot.mountPlot(box, { source: cell.source, defines: cell.defines, values, height: cell.height || (inRow ? 300 : 360), sliders, onPull: (v, done) => { stop(Object.keys(v)); set(v, done); } });
           plots.push({ plot, cell });
+          pictures.push({ box, cell, redraw: () => plot.resize() });
           live(() => plot.setValues(Object.assign({}, values)));
         });
         return box;
@@ -271,6 +288,7 @@
         const { el: svg, updates: ups } = drawSvg(cell, env, report);
         ups.forEach(live); ups.forEach((up) => up(values));
         const box = node("div", "bd-figure"); box.append(svg);
+        pictures.push({ box, cell });
         return box;
       },
       table(cell) {
@@ -459,6 +477,7 @@
     };
     el.addEventListener("pointerover", lit); el.addEventListener("pointerleave", lit);
     if (env.symbols && env.symbols.size) Symbols.tips(el, env.symbols, { unit: unitWords, write: (box, text) => { const up = writeRich(box, text, env); if (up) up(values); } });
+    Pieces.focus(el, spotlight);
     const clock = step.uses.find((n) => params.get(n).play);
     if (clock && !opts.quiet && !still()) start(clock);
 

@@ -11,6 +11,7 @@ const ctx = vm.createContext({ console, setTimeout, clearTimeout, performance })
 ctx.window = ctx.self = ctx.globalThis = ctx;
 vm.runInContext(read("easyread/web/vendor/study-plot.js"), ctx);
 vm.runInContext(read("easyread/web/js/study/board-symbols.js"), ctx);
+vm.runInContext(read("easyread/web/js/study/board-pieces.js"), ctx);
 vm.runInContext(read("easyread/web/js/study/board-doc.js"), ctx);
 const parse = (source) => ctx.StudyBoardDoc.parse(source);
 const HEAD = "title 제목\n\n=== a 첫 단계\n";

@@ -4,8 +4,8 @@
    오류 글은 AI 가 읽고 고치는 것이라 영어 한 줄이다. */
 (function (root, make) {
   if (typeof module === "object" && module.exports) module.exports = make;
-  else root.StudyBoardDoc = make(root.StudyPlot, root.StudyBoardSymbols);
-})(typeof self !== "undefined" ? self : this, function (Plot, Symbols) {
+  else root.StudyBoardDoc = make(root.StudyPlot, root.StudyBoardSymbols, root.StudyBoardPieces);
+})(typeof self !== "undefined" ? self : this, function (Plot, Symbols, Pieces) {
   "use strict";
   const CELLS = ["plot", "plot3d", "eq", "text", "note", "ask", "goal", "svg", "table", "photo", "code", "row", "symbols"];
   const BLOCK_ONLY = ["plot", "plot3d", "svg", "table", "code", "row", "symbols"];
@@ -82,12 +82,14 @@
   }
 
   /* ---------- 칸 ---------- */
-  const splitBar = (text) => {  // $…$ 안의 | 는 글자다
+  const splitBar = (text) => {  // $…$ 와 @{…} 안의 | 는 글자다
     const out = [""];
-    let math = false;
-    for (const ch of text) {
+    let math = false, deep = 0;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
       if (ch === "$") math = !math;
-      if (ch === "|" && !math) out.push(""); else out[out.length - 1] += ch;
+      if (ch === "{" && (deep || text[i - 1] === "@")) deep++; else if (ch === "}" && deep) deep--;
+      if (ch === "|" && !math && !deep) out.push(""); else out[out.length - 1] += ch;
     }
     return out.map((s) => s.trim());
   };
@@ -204,9 +206,12 @@
     else if (cell.kind === "goal") readGoal(cell, env, fail);
     else if (cell.kind === "table") readTable(cell, fail);
     else if (cell.kind === "eq") {
-      const rows = [{ n: cell.line, text: cell.arg }].concat(cell.lines).filter((l) => !isBlank(l.text));
+      const cut = cell.lines.findIndex((l) => /^pieces\s*$/.test(l.text)), below = cut < 0 ? [] : cell.lines.slice(cut + 1).filter((l) => !isBlank(l.text) && !isComment(l.text));
+      const rows = [{ n: cell.line, text: cell.arg }].concat(cut < 0 ? cell.lines : cell.lines.slice(0, cut)).filter((l) => !isBlank(l.text));
+      below.filter((l) => !indentOf(l.text)).forEach((l) => fail(l.n, "Indent the lines under pieces; pieces comes after the equations"));
       cell.rows = rows.map((l) => { const [tex, note] = splitNote(l.text); return { n: l.n, tex, note }; });
       if (!rows.length) fail(cell.line, "eq needs TeX after it or on indented lines below it");
+      else if (cut >= 0) cell.pieces = Pieces.read(below.map((l) => ({ n: l.n, cells: splitBar(l.text.trim()) })), cell.rows, (tex) => texRefs(tex, env), fail);
     } else if (cell.kind === "text" || cell.kind === "note") {
       cell.paras = paragraphs([{ n: cell.line, text: cell.arg }].concat(cell.lines));
       if (!cell.paras.length) fail(cell.line, `${cell.kind} is empty`);
@@ -250,7 +255,10 @@
   /* 칸 안에서 {{식}} 과 @{이름} 을 쓸 수 있는 글들 */
   function live(cell) {
     if (cell.paras) return cell.paras;
-    if (cell.rows && cell.kind === "eq") return cell.rows.flatMap((r) => [{ n: r.n, text: r.tex }, { n: r.n, text: r.note }]);
+    if (cell.rows && cell.kind === "eq") {
+      const { list, sentence } = cell.pieces || { list: [] };
+      return cell.rows.flatMap((r) => [{ n: r.n, text: r.tex }, { n: r.n, text: r.note }]).concat(list.map((p) => ({ n: p.n, text: p.meaning })), sentence ? [sentence] : []);
+    }
     if (cell.rows) return cell.rows.flatMap((r) => r.cells.map((text) => ({ n: r.n, text })));
     if (cell.kind === "ask") return [{ n: cell.line, text: cell.question || "" }].concat((cell.choices || []).flatMap((c) => [{ n: c.n, text: c.text }, { n: c.n, text: c.why }]));
     if (cell.kind === "goal") return [{ n: cell.line, text: cell.text || "" }, { n: cell.line, text: cell.praise || "" }].concat((cell.wrong || []).map((w) => ({ n: w.n, text: w.note })));
