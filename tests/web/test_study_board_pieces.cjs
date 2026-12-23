@@ -70,5 +70,10 @@ test("글자 식이 있는 새 해설은 핵심 식을 덩어리로 나눠야 �
   assert.deepEqual(unread("text 글\neq a = \\frac{b}{c}\n"), ["9! No equation is read in"]);
   assert.deepEqual(unread("eq\n  a = \\frac{b}{c}\n  pieces\n    \\frac{b}{c} | 나눈 것 | 풀이\n"), ["8! These pieces never com"]);
   assert.deepEqual(unread("eq\n  a = \\frac{b}{c}\n  pieces\n    \\frac{b}{c} | 나눈 것 | 풀이\n    whole | 문장\n"), []);
+  const once = (body) => Array.from(ctx.StudyBoardDoc.parse("title 제목\nsymbols\n  a | 하나\n  b | 둘\n  c | 셋\nb = 1 in [1, 4] { color: blue }\n\n=== s 단계\neq\n" + body).unclear, (m) => !!m.once);
+  const pieces = (one, two) => `  pieces\n    ${one} | 이름 | 풀이\n    ${two} | 다른 이름 | 풀이\n    whole | 문장\n`;
+  assert.deepEqual(once("  a = \\frac{@{b}}{c_1}\n" + pieces("@{b}", "c_1")).filter(Boolean), [true]);  // 한 글자씩만 나눈 것은 되묻는다
+  assert.deepEqual(once("  a = \\frac{@{b}}{2\\,c}\n" + pieces("@{b}", "2\\,c")), []);
+  assert.deepEqual(once("  a = \\frac{b - c}{c}\n" + pieces("b - c", "c")), []);
   assert.deepEqual(unread("eq 25 = 5 \\times 5\neq a = 3 + 4\neq \\text{넓이} = 2 \\times 3\n"), []);  // 숫자뿐인 식은 조르지 않는다
 });

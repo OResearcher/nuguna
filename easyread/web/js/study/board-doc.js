@@ -359,9 +359,18 @@
       return names.length < 2 ? [] : list.filter((x) => x.digits).map((x) => ({ line: x.line, message: `${x.name} is drawn as a new letter, so one thing gets a different name in each step (${names.join(", ")}). Call it ${base} in every step; each step may define its own ${base}` }));
     });
   }
+  /* 글자 하나나 수 하나뿐인 조각 */
+  function lone(tex) {
+    const found = Symbols.letters(tex);
+    const rest = (found.length ? tex.slice(0, found[0].start) + tex.slice(found[0].end) : tex.replace(/[\d.]/g, "")).replace(/\\htmlClass\s*\{[^{}]*\}/g, "").replace(/\\[,;:! ]|[{}\s]/g, "");
+    return found.length < 2 && !rest;
+  }
   /* 글자가 든 식이 있는데 어느 것도 덩어리로 나눠 읽어 주지 않은 해설. making: 새로 만들 때만 말한다（옛 해설을 조금 고칠 때마다 조르지 않게）*/
   function unread(steps) {
     const eqs = steps.flatMap((step) => cellsOf(step).filter((c) => c.kind === "eq" && c.rows).map((c) => ({ c, env: step.env }))), split = eqs.filter(({ c }) => c.pieces && c.pieces.list.length);
+    if (split.length && split.every(({ c, env }) => c.pieces.list.every((p) => lone(texRefs(c.rows[p.row].tex, env).slice(p.start, p.end))))) {
+      return [{ line: split[0].c.line, making: true, once: true, message: "Every piece here is a single letter or number, which symbols already explains. Look for a place where several letters together mean something new; it often shows in the equation before it was simplified (the distance gone (x_2 - x_1) over the time taken (t_2 - t_1), not d over t). Write that equation with its pieces and draw them" }];
+    }
     if (split.length) return split.filter(({ c }) => !c.pieces.sentence).map(({ c }) => ({ line: c.line, making: true, message: "These pieces never come together: add a last line whole | the whole equation read as one plain sentence" }));
     const key = eqs.find(({ c, env }) => c.rows.some((r) => {
       const tex = texRefs(r.tex, env);

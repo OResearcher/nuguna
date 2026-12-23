@@ -91,6 +91,15 @@ class MakeTest(Base):
         self.ok(s, "edit", source=SOURCE + "eq P\n")
         self.assertIn("read it in pieces", self.bad(s, "finish"))
 
+    def test_what_the_app_cannot_judge_is_asked_once(self):
+        s = self.open()
+        self.assertNotIn("single letters", self.ok(s, "edit", source=SOURCE + "eq O\n")["text"])
+        self.ok(s, "look", shots=[{"step": "leak"}, {"step": "fast"}])
+        self.assertIn("only single letters", self.bad(s, "finish"))
+        self.assertFalse(s.finished)
+        self.ok(s, "finish")
+        self.assertTrue(s.finished)
+
     def test_edits_are_exact_and_all_or_nothing(self):
         s = self.open()
         self.ok(s, "edit", source=SOURCE)

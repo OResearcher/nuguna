@@ -44,6 +44,7 @@ class Session:
         self.title, self.problems, self.unclear = now.get("title", ""), [], []
         self.seen: dict[str, str] = {}  # 단계 id → 사진으로 본 원고 조각
         self.finished, self.answer = False, None
+        self.asked: set[str] = set()  # 맺기 전에 한 번만 되묻는 것（once）
         self._busy = threading.Lock()  # 도구 하나씩: 원고를 두 손이 고치지 않는다
 
     # ---------- 열고 닫기 ----------
@@ -213,6 +214,10 @@ class Session:
         left = self._unseen()
         if left:
             raise ToolError("look at these steps first (they changed since you last saw them): " + ", ".join(left))
+        ask = [p for p in self.unclear if p.get("once") and p["message"] not in self.asked]
+        if ask:  # 앱이 옳고 그름을 가릴 수 없는 것: 한 번 더 생각하게 하고, 그래도 이대로면 받는다
+            self.asked |= {p["message"] for p in ask}
+            raise ToolError("think again about this, once:\n" + "\n".join(f"{p['line']}: {p['message']}" + self._quote(p["line"]) for p in ask) + "\nIf this problem truly has no such place, do not invent one; call finish again as it is.")
         answer = args.get("answer")
         if isinstance(answer, dict):
             no = answer.get("no") if isinstance(answer.get("no"), int) and not isinstance(answer.get("no"), bool) and answer["no"] > 0 else 0
@@ -232,7 +237,7 @@ class Session:
         if self.mode == "chat":
             self.unclear = [p for p in self.unclear if not p.get("making")]
         if self.mode == "make":  # 새 해설은 헷갈릴 것이 없어야 끝난다. 이미 있는 해설을 고칠 때는 알려만 준다
-            self.problems = sorted(self.problems + self.unclear, key=lambda p: p["line"])
+            self.problems = sorted(self.problems + [p for p in self.unclear if not p.get("once")], key=lambda p: p["line"])
 
     def _piece(self, step: dict) -> str:
         """단계의 글, 모두가 쓰는 머리 부분, 이 단계에 보이는 글자의 뜻. 이것이 같으면 화면도 같다."""
