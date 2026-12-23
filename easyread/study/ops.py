@@ -76,6 +76,13 @@ def _boxes(v) -> list:
     return out
 
 
+def _more(v) -> list:
+    """다른 쪽으로 이어지는 문제: [{page, boxes}]."""
+    if not isinstance(v, list) or len(v) > 2 or any(not isinstance(m, dict) or _int(m.get("page"), "page") < 1 for m in v):
+        raise ValueError(tr("修改值不对：{key}", key="more"))
+    return [{"page": m["page"], "boxes": _boxes(m.get("boxes"))} for m in v]
+
+
 def _fix(key: str, v):
     bad = ValueError(tr("修改值不对：{key}", key=key))
     if key in ("no", "topic"):
@@ -103,7 +110,9 @@ def _fix(key: str, v):
         return v
     if key == "boxes":
         return _boxes(v)
-    if key == "hidden":
+    if key == "more":
+        return _more(v)
+    if key in ("hidden", "ok", "changed"):  # ok: "확인 필요"를 보고 맞다고 했다. changed: 뜻이 바뀌게 고쳤다
         if not isinstance(v, bool):
             raise bad
         return v
@@ -206,6 +215,8 @@ def _op_fix(state: dict, op: dict, at: str) -> list[str]:
     clean = {k: _fix(k, v) for k, v in _set_dict(op).items()}
     cur = state["fixes"].get(pid) or {}
     merged = {**cur, **clean, "at": at}
+    if clean.get("changed"):
+        merged["changed"] = at  # 이보다 먼저 만든 해설은 옛 문제의 해설이다
     if not _newer(at, cur.get("at")) or merged == cur:
         return []
     state["fixes"][pid] = merged

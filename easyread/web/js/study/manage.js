@@ -3,7 +3,7 @@
    서버: GET study/manage, POST study/drop·restore·clean·reveal, 모든 책은 /api/study/…（manage.py）. 문제·표시·고친 답·채팅·형광펜은 건드리지 않는다. */
 (function (PR) {
   "use strict";
-  const MAX = 40;  // 한 번에 보내는 해설 수（서버 MAX_KEYS["lesson"]）
+  const { filter: filterLessons, chunk, byPage, toggle: pick, coverage } = PR.studyPick;  // 문제 찾기와 같이 쓰는 셈（pick.js）
 
   /* ---------- 순수 함수（시험이 직접 부른다） ---------- */
   function fmtSize(n) {
@@ -13,22 +13,6 @@
     let i = -1;
     do { n /= 1024; i++; } while (n >= 1024 && i < units.length - 1);
     return n.toFixed(1) + " " + units[i];
-  }
-  /* "3쪽"·"3页" 은 쪽, "2번" 은 번호, 숫자만이면 번호, 그 밖에는 문제 글·해설 제목에서 찾는다 */
-  function filterLessons(list, query) {
-    const q = String(query || "").trim().toLowerCase();
-    if (!q) return list.slice();
-    const page = q.match(/^(\d+)\s*(?:쪽|页|頁|p|page)$/), no = q.match(/^(\d+)\s*(?:번|题|題|no)?$/);
-    return list.filter((r) => {
-      if (page) return String(r.page) === String(Number(page[1]));
-      if (no) return String(Number(r.no)) === String(Number(no[1])) || String(r.no) === no[1];
-      return [r.text, r.problem, r.title].join(" ").toLowerCase().includes(q);
-    });
-  }
-  function chunk(list, n) {
-    const out = [];
-    for (let i = 0; i < list.length; i += n || MAX) out.push(list.slice(i, i + (n || MAX)));
-    return out;
   }
   /* 긴 경로는 가운데를 줄인다（전체는 title 과 [경로 복사]） */
   const middle = (s, n) => s.length > (n || 60) ? s.slice(0, Math.ceil((n || 60) * .4)) + "…" + s.slice(-Math.floor((n || 60) * .55)) : s;
@@ -42,25 +26,7 @@
     if (m < 43200) return PR.t("{n} 天前", { n: Math.floor(m / 1440) });
     return new Date(t).toLocaleDateString(PR.lang === "zh" ? "zh-CN" : PR.lang);
   }
-  /* 쪽 머리말로 묶는다（쪽 순서를 지킨다） */
-  function byPage(list) {
-    const out = [];
-    list.forEach((r) => {
-      let g = out[out.length - 1];
-      if (!g || g.page !== r.page) out.push(g = { page: r.page, rows: [] });
-      g.rows.push(r);
-    });
-    return out;
-  }
-  /* 고르기: shift 면 마지막에 누른 줄부터 이 줄까지를 이 줄의 새 상태로 */
-  function pick(picked, ids, id, on, from) {
-    const next = new Set(picked), a = ids.indexOf(from), b = ids.indexOf(id);
-    (from && a >= 0 && b >= 0 ? ids.slice(Math.min(a, b), Math.max(a, b) + 1) : [id]).forEach((x) => (on ? next.add(x) : next.delete(x)));
-    return next;
-  }
-  /* 보이는 줄 가운데 몇이나 골랐나: "none" · "some" · "all" */
-  const coverage = (picked, ids) => { const n = ids.filter((id) => picked.has(id)).length; return !n ? "none" : n === ids.length ? "all" : "some"; };
-  const api = { middle, fmtSize, filterLessons, chunk, ago, byPage, pick, coverage, MAX };
+  const api = { middle, fmtSize, ago };
   PR.studyManage = api;
   if (typeof document === "undefined" || !document.createElement) return;
 

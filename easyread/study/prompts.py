@@ -36,9 +36,42 @@ SCAN_FORMAT = """\
 }]}"""
 
 
+def _known(topics: list[str]) -> str:
+    return f"이 책에서 이미 쓴 개념 이름: {_json(topics[:80])}. 같은 개념이면 이 이름을 그대로 씁니다.\n" if topics else ""
+
+
+def _fields(where: str, lang: str) -> str:
+    """문제 하나의 칸을 채우는 규칙. 쪽 전체를 찾을 때와 문제 하나를 읽을 때가 같다."""
+    return f"""\
+- text와 choices는 책의 말 그대로 적습니다. 풀거나 고치지 않습니다. 보기의 번호(①)는 떼고 적습니다.
+- answer는 {where}에 적혀 있는 정답만 적습니다. 없으면 {{"no":0,"text":"","box":null}}입니다. 풀어서 채우지 않습니다.
+- kind: 숫자를 계산하면 calc, 원리를 따져서 고르면 think, 정해진 사실을 알아야 하면 memory.
+- topic: 이 문제를 풀 때 꼭 필요한 개념 하나의 짧은 이름. {lang}로 적습니다.
+- source: 문제에 붙은 출제 회차 표시가 있으면 그대로, 없으면 "".
+- figure: 문제에 그림이나 회로도가 있으면 true."""
+
+
+def read(see: str, topics: list[str], lang: str, one: bool, hint: str) -> str:
+    """사람이 잡아 준 자리만 크게 잘라 낸 그림에서 문제를 읽는다."""
+    what = "그림에는 문제가 하나 있습니다. 조각이 위아래로 이어 붙어 있으면(흰 띠로 나뉨) 이어지는 한 문제입니다. boxes는 []로 둡니다." if one else \
+        "그림에 있는 문제를 읽는 순서로 모두 적습니다. 대개 하나입니다. boxes는 그림의 왼쪽 위가 (0,0), 오른쪽 아래가 (1000,1000)인 정수로, 문제 번호부터 보기 끝까지 감쌉니다."
+    asked = f"\n배우는 사람이 알려 준 것: {_json(hint)}\n이 말을 살펴 읽습니다.\n" if hint else ""
+    return f"""\
+문제집에서 문제가 있는 곳만 크게 잘라 낸 그림입니다. 글자 하나, 지수와 첨자, 단위까지 꼼꼼히 읽어 적어 주세요.
+{see}
+{DATA_ONLY}
+{asked}
+규칙
+- {what}
+- 문제 번호가 그림에 없으면 no는 ""로 둡니다. 그림에 없는 말을 지어내지 않습니다.
+{_fields("그림", lang)}
+{_known(topics)}
+아래 모양의 JSON만 답합니다. 문제가 없으면 {{"problems":[]}}입니다.
+{SCAN_FORMAT}"""
+
+
 def scan(page: int, see: str, topics: list[str], lang: str) -> str:
     """쪽 하나에서 문제를 찾는다."""
-    known = f"이 책에서 이미 쓴 개념 이름: {_json(topics[:80])}. 같은 개념이면 이 이름을 그대로 씁니다.\n" if topics else ""
     return f"""\
 문제집의 {page}쪽에서 문제를 찾아 주세요.
 {see}
@@ -49,13 +82,8 @@ def scan(page: int, see: str, topics: list[str], lang: str) -> str:
 - 좌표는 그림의 왼쪽 위가 (0,0), 오른쪽 아래가 (1000,1000)인 정수입니다.
 - boxes는 문제 번호부터 보기 끝까지만 감쌉니다. 정답과 풀이는 빼고, 딸린 그림은 넣습니다. 단이 나뉘면 상자를 나눕니다.
 - 앞쪽에서 이어진 조각처럼 문제 번호가 없는 것과, 이 쪽에서 글이 끊겨 보기가 없는 문제는 빼고 적습니다.
-- text와 choices는 책의 말 그대로 적습니다. 풀거나 고치지 않습니다. 보기의 번호(①)는 떼고 적습니다.
-- answer는 이 쪽에 적혀 있는 정답만 적습니다. 없으면 {{"no":0,"text":"","box":null}}입니다. 풀어서 채우지 않습니다.
-- kind: 숫자를 계산하면 calc, 원리를 따져서 고르면 think, 정해진 사실을 알아야 하면 memory.
-- topic: 이 문제를 풀 때 꼭 필요한 개념 하나의 짧은 이름. {lang}로 적습니다.
-- source: 문제에 붙은 출제 회차 표시가 있으면 그대로, 없으면 "".
-- figure: 문제에 그림이나 회로도가 있으면 true.
-{known}
+{_fields("이 쪽", lang)}
+{_known(topics)}
 아래 모양의 JSON만 답합니다. 문제가 없으면 {{"problems":[]}}입니다.
 {SCAN_FORMAT}"""
 

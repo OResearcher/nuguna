@@ -9,6 +9,7 @@ has a lesson; page 11 has an inverse Laplace problem and page 3 five problems of
 
 --demo-jobs replaces the models with a fake: finding problems and making lessons take --job-seconds
 (default 25) and then save a copy of the sample, so the job list and the waiting screen can be seen working.
+Finding page 12 again (or reading one problem or a framed area again) gives one of each: same, changed, new, not seen.
 --board p011-01=<file> puts a board source on that problem.
 --copies N gives problems on pages 5-10 the sample lesson too, to try selecting and deleting many.
 """
@@ -67,7 +68,7 @@ def more(study: Path, copies: int) -> None:
 
 def fake_models(seconds: float) -> None:
     from easyread.engines.engines import Cancelled
-    from easyread.study import files, generate
+    from easyread.study import generate, reread
     from easyread.study.board import agent, store
     from tests.study import sample
 
@@ -86,13 +87,25 @@ def fake_models(seconds: float) -> None:
 
     def scan_page(ws, n, ecfg, by, cancel, meter=None):
         wait(cancel)
-        if n % 4 == 0:
+        from easyread.study import files
+        if n % 4 == 0 and n != 12:
             raise RuntimeError("가짜 엔진: 이 쪽은 일부러 실패시켰어요")
         page = json.loads((sample.FIXTURES / "page-012.json").read_text(encoding="utf-8"))
         for i, q in enumerate(page["problems"], 1):
             q["id"], q["page"] = f"p{n:03d}-{i:02d}", n
-        files.save_page(ws, n, page["problems"], by)
-    agent.make, agent.ready, generate.scan_page = make, lambda room, engine: None, scan_page
+        if files.scanned(ws, n):
+            _, second, third = page["problems"]
+            second["choices"] = ["$5$", "$50$", "$200$", "$5000$"]
+            added = {**third, "no": "9", "text": "새로 보인 문제: 코일에 저장되는 에너지 $W$를 나타낸 식은?", "choices": ["$\\frac{1}{2}LI^2$", "$LI$", "$LI^2$", "$\\frac{1}{2}LI$"], "boxes": [[0.51, 0.5, 0.95, 0.6]]}
+            page["problems"] = [page["problems"][0], second, added]
+        reread.found(ws, n, page["problems"], by)
+
+    def read_problem(ws, key, ask, ecfg, by, cancel, meter=None):
+        wait(cancel)
+        q = json.loads((sample.FIXTURES / "page-012.json").read_text(encoding="utf-8"))["problems"][0]
+        q.update(page=ask["page"], boxes=ask["boxes"], more=ask["more"], choices=["$4 \\times 10^{3}$", "$4 \\times 10^{-3}$", "$0.25$", "$2.5$"])
+        reread.hold(ws, key, ask["kind"], [q], by, ask["hint"])
+    agent.make, agent.ready, generate.scan_page, generate.read_problem = make, lambda room, engine: None, scan_page, read_problem
 
 
 def serve_study(home: Path, port: int, lang: str, demo: bool = False, seconds: float = 25, copies: int = 0, given: tuple = ()):

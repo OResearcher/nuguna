@@ -55,11 +55,20 @@
   /* 정답 한 줄: "② 4 ms" */
   const CIRC = "①②③④⑤⑥⑦⑧⑨⑩";
   S.answerText = (p) => { const a = (p && p.answer) || {}; return (a.no > 0 && !/^[\u2460-\u2473]/.test(a.text || "") ? (CIRC[a.no - 1] || a.no) + "\u00a0" : "") + (a.text || ""); };
-  /* 책에서 잘라 낸 문제 그림. 상자나 쪽 그림이 없으면 "" */
+  /* 책에서 잘라 낸 문제 그림（다음 쪽으로 이어지면 more 까지）. 상자나 쪽 그림이 없으면 "" */
   S.clip = function (p) {
-    const page = p && ((S.data && S.data.pages) || [])[p.page - 1];
-    return page && page.img && (p.boxes || []).length ? window.StudyClip.html({ src: "/p/" + encodeURIComponent(pid) + "/" + page.img + "?w=1400", w: page.w, h: page.h, boxes: p.boxes }) : "";
+    const pic = (n, boxes) => {
+      const page = ((S.data && S.data.pages) || [])[n - 1];
+      return page && page.img ? { src: "/p/" + encodeURIComponent(pid) + "/" + page.img + "?w=1400", w: page.w, h: page.h, boxes } : null;
+    };
+    const first = p && (p.boxes || []).length ? pic(p.page, p.boxes) : null;
+    return first ? window.StudyClip.html({ ...first, more: (p.more || []).map((m) => pic(m.page, m.boxes)) }) : "";
   };
+  /* 문제가 놓인 자리 전부: [{page, box}…] */
+  S.places = (p) => [...((p && p.boxes) || []).map((box) => ({ page: p.page, box })), ...((p && p.more) || []).flatMap((m) => m.boxes.map((box) => ({ page: m.page, box })))];
+  /* 공부하는 차례. 처음에는 책 순서이고 "같은 개념끼리"는 고른 사람만 */
+  S.order = () => S.setting("order", "book");
+  S.ordered = () => PR.studySchedule.order((S.data && S.data.problems) || [], S.order());
   S.load = async function () {
     const d = await S.api("");
     if (d.token) PR.token = d.token;
@@ -105,7 +114,7 @@
     aheadOf = now.problem;
     idle(() => {
       if (!S.data || !PR.studySchedule) return; // schedule.js는 이 파일 뒤에 실린다
-      const list = PR.studySchedule.order(S.data.problems || [], S.setting("order", "concept"));
+      const list = S.ordered();
       S.nextIds(list, S.now.problem, 2).forEach((id) => {
         if (!S.lessons[id] && !inflight.has(id)) S.lesson(id).catch(() => {});
       });
@@ -243,9 +252,9 @@
       if (stage) stage.innerHTML = '<p class="st-fatal" role="alert">' + PR.esc(e.message) + "</p>";
     });
   };
-  /* kind: scan | lesson. body 는 docs/api.md. 모델과 추론 강도는 이 문서의 역할별 설정을 쓴다 */
+  /* kind: scan | read | lesson. body 는 docs/api.md. 모델과 추론 강도는 이 문서의 역할별 설정을 쓴다 */
   S.run = async function (kind, body) {
-    const r = await S.api(kind, Object.assign(S.roleSetting(kind === "scan" ? "scan" : "lesson"), body));
+    const r = await S.api(kind, Object.assign(S.roleSetting(kind === "scan" || kind === "read" ? "scan" : "lesson"), body));
     const seen = new Set(r.jobs.map((j) => j.id));
     S.data.jobs = r.jobs.concat((S.data.jobs || []).filter((j) => !seen.has(j.id)));
     PR.emit("study-jobs", S.data.jobs);

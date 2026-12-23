@@ -290,10 +290,13 @@ def photo(ws, pid: str) -> dict | None:
     """보드의 photo 칸이 쓸 문제 그림: 쪽 그림의 주소와 문제 상자."""
     p = files.problem(ws, pid) or {}
     pages = ((ws.load("paper") or {}).get("meta") or {}).get("pages") or []
-    page = pages[p["page"] - 1] if 0 < int(p.get("page") or 0) <= len(pages) else {}
-    if not page.get("img") or not p.get("boxes"):
-        return None
-    return {"src": f"/p/{ws.id}/{page['img']}?w=1400", "w": page.get("w") or 1, "h": page.get("h") or 1, "boxes": p["boxes"]}
+
+    def part(n, boxes):
+        page = pages[n - 1] if 0 < int(n or 0) <= len(pages) else {}
+        return {"src": f"/p/{ws.id}/{page['img']}?w=1400", "w": page.get("w") or 1, "h": page.get("h") or 1, "boxes": boxes} if page.get("img") and boxes else None
+    first = part(p.get("page"), p.get("boxes"))
+    more = [x for m in p.get("more") or [] if (x := part(m["page"], m["boxes"]))]
+    return first and ({**first, "more": more} if more else first)
 
 
 def get(session_id: str, ws_id: str) -> Session | None:

@@ -48,7 +48,11 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 | GET | `/api/p/{id}/study/manage` | 讲解管理：`lessons`（每份讲解的题、标题、步数、大小、版本数）、`making`、`trash`、`old`（旧方式留下的文件）、`folder` |
 | GET | `/api/p/{id}/study/jobs` | `{"jobs": […]}`：本篇最近 30 个任务，只在内存里，重启后清空 |
 | POST | `/api/p/{id}/study/state` | `{"ops": […], "client": "…"}`，返回 `{"rev", "state"}`。ops 幂等，`at`（ISO 时间）较新的赢，相同则后到的赢：`settings`、`at`、`mark`、`mark_del`、`seen`、`why`、`why_del`（旧版“为什么？”，只为兼容旧页面保留）、`fix`。未知操作或非法值返回 400，且整批都不保存 |
-| POST | `/api/p/{id}/study/scan` | `{"pages": [12, 13], "model": "", "effort": "", "again": false}`，一次最多 5 页，已找过的页只有 `again` 为真才重做。返回 `{"jobs": […]}`，每页一个任务 |
+| POST | `/api/p/{id}/study/scan` | `{"pages": [12, 13], "model": "", "effort": "", "again": false}`，一次最多 5 页，已找过的页只有 `again` 为真才重做，而且结果先放进 `reads`，等用户确认。返回 `{"jobs": […]}`，每页一个任务 |
+| POST | `/api/p/{id}/study/read` | 重新识别几道题：`{"problems": ["p012-01"], "hint"}`（一次最多 40 题）；或读框选的范围：`{"regions": [{"page", "box"}], "problem": "" 或题 id, "hint"}`（最多 3 个范围，跨分栏、跨页都可以）。另可带 `model`、`effort`。返回 `{"jobs"}`，结果出现在 `GET study` 的 `reads` 里：`[{key, kind, page, at, by, hint, rows: [{row, state, id, fields, now, next}]}]`，`state` 是 `same`、`changed`、`new`、`gone` |
+| POST | `/api/p/{id}/study/take` | `{"key", "at", "rows": [row, …]}`：采用重新识别结果里选中的几项，返回改动的题 `{"problems": [id]}`。`at` 和现在的结果不一致时拒绝 |
+| POST | `/api/p/{id}/study/leave` | `{"key"}`：放弃这份结果，保持原样 |
+| POST | `/api/p/{id}/study/add` | `{"regions": [{"page", "box"}], "set": {"no", "text", "choices", "answer"}}`：不用 AI，手动添加一道题，返回 `{"problem": id}` |
 | POST | `/api/p/{id}/study/lesson` | `{"problems": ["p012-01"], "model", "effort", "again", "request"}`，一次最多 40 题。`request` 是重做时的要求（如“多用三维图”）。`ahead` 为 `true` 表示预先生成，排在其他任务之后，并跳过删除过讲解的题；同一题仍在排队时不带 `ahead` 再提交，会提前执行。返回 `{"jobs": […]}` |
 | POST | `/api/p/{id}/study/back` | `{"problem", "version"}`：回到以前的版本（不给 `version` 就是上一版），返回 `{"lesson"}`。现在的版本也会留下，可以再换回来 |
 | POST | `/api/p/{id}/study/drop` | `{"problems": ["p012-01", …] 或 "all", "stop": false}`：删除讲解（移到 `study/trash/`）。正在做的跳过，`stop` 为 `true` 时停下并一起删除。返回 `{"dropped", "skipped", "batch"}` |

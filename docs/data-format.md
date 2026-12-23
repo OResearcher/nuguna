@@ -161,6 +161,7 @@ PDF 的 `paper.json` 在同一次写入中保存正文、`translation.done_pages
 |---|---|---|
 | `state.json` | 页面（ops） | 设置、上次位置、O/△/X 记录、看过次数、“为什么？”提问、用户的修改。`rev` 每次有改动加一；各项带 `at`，较新的赢（示例：`state.json`） |
 | `pages/page-012.json` | 模型任务 | 这一页找出的题：`schema`、`page`、`at`、`by`、`problems`（示例：`page-012.json`） |
+| `reads/page-012.json`、`reads/p012-03.json`、`reads/new-012-<毫秒>.json` | 模型任务 | 重新识别的结果，等用户确认：`{schema, key, kind, page, at, by, hint, problems}`，`kind` 是 `page`（整页重找）、`problem`（一道题重读）、`add`（框选的范围）。确认采用或放弃后删除；重做时覆盖 |
 | `boards/p012-01/board.json` | 模型任务、聊天 | 一道题的讲解：`schema`（3）、`id`、`version`、`at`、`by`、`from`（`make` 新做、`chat` 聊天里改、`back` 换回旧版）、`title`、`steps`（`{id, title}`）、`source`（讲解稿的全文）、`usage`、`seconds`（示例：`rl.board`） |
 | `boards/p012-01/v/0001.json` | 模型任务、聊天 | 以前的版本，格式相同，最多 20 份 |
 | `work/board-<题 id>/draft.json` | 模型任务 | 正在做的稿子，页面用它一步步显示，做完就删 |
@@ -174,9 +175,11 @@ PDF 的 `paper.json` 在同一次写入中保存正文、`translation.done_pages
 
 坐标一律是相对页宽、页高的 0~1 比例，`[x0, y0, x1, y1]`，保留四位小数。
 
-题（`problems[]`）：`id` 是 `p` + 三位页码 + `-` + 页内两位顺序；`no` 是书上的题号（字符串）；`boxes` 是题干和选项的框（分栏时有多个，不含答案和解析）；`kind` 为 `think`、`calc`、`memory`；`answer` 为 `{no, text, box, from}`，`from` 是 `book`（书上有）、`user`（用户填的）、`ai`（生成讲解时 AI 解出）、`""`（不知道，此时 `no` 为 0、`text` 为空）；`topic` 是所需概念的短名，用来把相同概念的题放在一起。
+题（`problems[]`）：`id` 是 `p` + 三位页码 + `-` + 两位编号；编号只用来区分，用过的不再给别的题，页内顺序以数组里的先后为准（读取时给出 `seq`）；`no` 是书上的题号（字符串）；`boxes` 是题干和选项的框（分栏时有多个，不含答案和解析）；`kind` 为 `think`、`calc`、`memory`；`answer` 为 `{no, text, box, from}`，`from` 是 `book`（书上有）、`user`（用户填的）、`ai`（生成讲解时 AI 解出）、`""`（不知道，此时 `no` 为 0、`text` 为空）；`topic` 是所需概念的短名，用来把相同概念的题放在一起。跨页的题另有 `more`：`[{page, boxes}]`，最多两项。用户手动添加的题带 `hand: true`。
 
-`state.json` 的 ops：`settings`（只许 `model`、`effort`、`scan_model`、`scan_effort`、`lesson_model`、`lesson_effort`（题集按用途选的模型，缺省沿用 `model`/`effort`）、`order`、`follow`、`fold`，每个键各自比较时间，记在 `settings_at`）、`at`（上次位置）、`mark`（`o`、`tri`、`x`，同一 `at` 视为替换，按时间排序）、`mark_del`、`seen`（取较大的次数）、`why`、`why_del`（记 `deleted: true`；旧版“为什么？”，现在的页面不再发，只为兼容保留）、`fix`（只许 `no`、`text`、`choices`、`answer`、`kind`、`topic`、`boxes`、`hidden`）。用户通过 `fix.answer` 填的答案在列表里显示为 `from: "user"`。
+已经找过的页再找一次、一道题重读、框选范围，都不会直接改 `pages/`：结果先放进 `reads/`，服务端按文字、位置、题号给新旧两边的题配对（`easyread/study/reread.py`），分成没变、有变化、新找到、这次没看到四种，用户选中的才写入。题不会从 `pages/` 里消失；“没看到”的题被选中时只是隐藏（`fix.hidden`）。
+
+`state.json` 的 ops：`settings`（只许 `model`、`effort`、`scan_model`、`scan_effort`、`lesson_model`、`lesson_effort`（题集按用途选的模型，缺省沿用 `model`/`effort`）、`order`（`book` 按书的顺序，默认；`concept` 按概念）、`follow`、`fold`，每个键各自比较时间，记在 `settings_at`）、`at`（上次位置）、`mark`（`o`、`tri`、`x`，同一 `at` 视为替换，按时间排序）、`mark_del`、`seen`（取较大的次数）、`why`、`why_del`（记 `deleted: true`；旧版“为什么？”，现在的页面不再发，只为兼容保留）、`fix`（只许 `no`、`text`、`choices`、`answer`、`kind`、`topic`、`boxes`、`more`、`hidden`，以及 `ok`（用户确认“这样是对的”，不再提示待确认）、`changed`（为真表示题意改了，早于它的讲解会标出“题目改过”））。用户通过 `fix.answer` 填的答案在列表里显示为 `from: "user"`。
 
 ## 数据目录里的其他文件
 

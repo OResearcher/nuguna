@@ -329,6 +329,9 @@
   }
   const clear = (cls) => pageNodes.forEach(p => { const el = p.node.querySelector("." + cls); if (el) el.innerHTML = ""; });
   PR.pageview = {
+    /* 쪽 하나의 층에 넣는다. 층마다 이름（클래스）이 다르다 */
+    put(page, cls, html) { const el = layer(page, cls); if (el) el.innerHTML = html; },
+    page: () => pvPage,
     marks(page, html) { const el = layer(page, "pv-marks"); if (el) el.innerHTML = html; },
     clearMarks: () => clear("pv-marks"),
     tag(page, html) { const el = layer(page, "pv-tag"); if (el) el.innerHTML = html; },
