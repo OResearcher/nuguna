@@ -145,13 +145,15 @@ PDF 的 `paper.json` 在同一次写入中保存正文、`translation.done_pages
 
 ```json
 { "threads": [
-  { "id": "t…", "title": "我标红的那些公式有什么联系", "model": "opus", "created": "…", "updated": "…",
+  { "id": "t…", "title": "我标红的那些公式有什么联系", "model": "opus", "mode": "paper", "answer_style": "standard", "created": "…", "updated": "…",
     "messages": [
       { "role": "user", "content": "…", "anchor": "s1-recs", "quote": "", "note": null, "at": "…" },
       { "id": "m…", "role": "assistant", "content": "……", "model": "Claude Opus 5", "anchor": "s1-recs", "note": null, "at": "…" } ] } ] }
 ```
 
 一篇论文可以有多个对话。`note` 不为空时，这次是在回答页边那条笔记里的问题，回答同时写进 discussion.json（`reply_to` 那条笔记，`live: true`）。“放到页边”把一条回答写成 discussion.json 里的 `qa` 条目。提问时会把读者的全部标记（按颜色分组）一起交给模型。
+
+`mode` 表示在哪里提问（`paper` 或 `study`），旧对话按有没有附带题目判断。删除的对话移到 `chat-trash.json`，格式相同，另有 `deleted`（时间）和 `batch`（同一次删除相同），30 天后连同只有它们用到的粘贴图片一起清除。
 
 ## study/（题集模式）
 
@@ -203,7 +205,7 @@ PDF 的 `paper.json` 在同一次写入中保存正文、`translation.done_pages
 
 EasyRead 是个人工具：一个人、一台电脑、几十到几百篇论文。每篇一个文件夹、几个 JSON，好处是能直接看、能直接备份和同步（网盘、git 都行），agent 在对话里也能直接读写；按“谁写哪个文件”分开之后，也不需要数据库的并发控制。文献库列表每次扫描各文件夹生成，几百篇以内是毫秒级。浏览器 localStorage 只用来暂存还没写进文件的修改和缓存偏好，不是数据的正本。
 
-自定义回答方式保存在 `config.json` 的 `answer_prompts` 字段。`templates` 中每项包含稳定的 `id`、显示名称 `name`、要求文本 `prompt`，`default` 指定新对话的回答方式。对话与消息保存 `answer_style`，使用模板的消息另存当时的 `answer_style_name`。
+自定义回答方式保存在 `config.json` 的 `answer_prompts` 字段。`templates` 中每项包含稳定的 `id`、显示名称 `name`、要求文本 `prompt` 和使用位置 `where`（`paper`、`study`、`both`，没有时为 `both`）；`defaults` 按 `paper`、`study` 分别指定新对话的回答方式。1.10 以前只有一个 `default`，读取时两处共用。对话与消息保存 `answer_style`，使用模板的消息另存当时的 `answer_style_name`。
 
 跨论文提问时，`chat.json` 的用户消息记录 `library_scope`。对应回答保存当时使用的 `sources`（论文、段落、标题和节选）和所选论文中没有提供正文的 `missing`。旧对话可继续使用。
 

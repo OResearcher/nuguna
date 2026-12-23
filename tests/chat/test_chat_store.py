@@ -15,7 +15,7 @@ class ChatStoreTest(unittest.TestCase):
             chat_store.append(ws, "t1", {"content": "q"}, "a", "m", "M")
             chat_store.rename(ws, "t1", "renamed")
             self.assertEqual(chat_store.get(ws, "t1")["title"], "renamed")
-            chat_store.delete(ws, "t1")
+            chat_store.delete(ws, ["t1"])
             self.assertEqual(chat_store.threads(ws), [])
 
     def test_same_clock_tick_does_not_alias_threads_or_pinned_answers(self):

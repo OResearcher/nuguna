@@ -29,9 +29,12 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 | --- | --- | --- |
 | GET | `/api/version` | `{"api": 1, "version": "1.3.1"}`；`api` 是本页约定的版本，`version` 是应用版本 |
 | GET | `/api/library` | 文献库列表 `items`（每篇的 `id`、标题、作者、DOI、进度、笔记数等）和写操作要用的 `token` |
-| GET | `/api/p/<id>/answer-templates` | 返回三种内置回答方式的实际提示词，标准回答中的语言按当前论文解析 |
-| POST | `/api/chat/templates` | 传 `action`（默认 `create`，也可 `update`、`delete`）与自建模板 `id`；新建、编辑另传 `name` 和 `prompt`。编辑、删除可附上操作前的模板 `previous` 来检查并发更改。返回更新后的 `answer_prompts` |
-| POST | `/api/p/<id>/chat` | 阅读器流式问答。`answer_style` 可指定内置模式或自定义模板 ID。省略时继承当前对话，新对话取 `config.answer_prompts.default`。可选 `library_scope` 为 `{}`（全库）、`{"category":"…"}` 或 `{"papers":[…]}`。检索后返回 `sources` 和 `missing` 事件，并保存到该条回答。省略或传 null 使用当前论文。题集模式可传 `study`：`{"problem": "p012-01", "step": "…", "values": {"a": 2}}`，服务端把这道题和这一步加进上下文，用 Claude Code 或 Codex 时 AI 还能直接改讲解：每改一次发一个 `study_edit` 事件（`problem`、`version`、`steps`、`show`） |
+| GET | `/api/p/<id>/answer-templates` | 返回内置回答方式的实际提示词：`{"paper": {"standard", "brief", "easy", "deep"}, "study": {"standard", "brief", "easy", "hint"}}`，回答语言按当前论文解析 |
+| POST | `/api/chat/templates` | 传 `action`（默认 `create`，也可 `update`、`delete`）与自建模板 `id`；新建、编辑另传 `name`、`prompt` 和 `where`（`paper`、`study` 或默认的 `both`）。编辑、删除可附上操作前的模板 `previous` 来检查并发更改。`{"action": "default", "mode": "paper"|"study", "id"}` 设定该模式新对话的回答方式。返回更新后的 `answer_prompts` |
+| POST | `/api/p/<id>/chat/delete` | `{"threads": ["t…"]}`（或单个 `thread`）把对话移到回收站，返回 `deleted`、`busy`（正在回答，没有删除）、`batch`、`threads`、`trash` |
+| POST | `/api/p/<id>/chat/restore` | `{"batch"}` 恢复一次删除的全部对话，或 `{"threads": […]}` 恢复指定对话 |
+| POST | `/api/p/<id>/chat/purge` | 彻底删除回收站里的对话；传 `threads` 只删指定的 |
+| POST | `/api/p/<id>/chat` | 阅读器流式问答。`answer_style` 可指定内置模式或自定义模板 ID。省略时继承当前对话，新对话取 `config.answer_prompts.defaults` 中该模式的一项。`mode` 为 `paper`（默认）或 `study`，决定可用的回答方式和发送的内容；旧名 `ste100`、`xray` 仍可用，分别等于 `brief`、`deep`。可选 `library_scope` 为 `{}`（全库）、`{"category":"…"}` 或 `{"papers":[…]}`。检索后返回 `sources` 和 `missing` 事件，并保存到该条回答。省略或传 null 使用当前论文。题集模式可传 `study`：`{"problem": "p012-01", "step": "…", "values": {"a": 2}}`，服务端只发送这道题（文字、选项、答案和从书上裁下的图片）、这一步和问题里提到的其他题，用 Claude Code 或 Codex 时 AI 还能直接改讲解：每改一次发一个 `study_edit` 事件（`problem`、`version`、`steps`、`show`） |
 | POST | `/api/library/ask` | 传 `query`；自动检索可附 `category`，手动选文献则传 `papers` ID 数组。返回回答、来源、用量和未提供正文的所选论文 |
 | POST | `/api/p/{id}/suggest-categories` | 用默认问答模型生成分类候选；若已有待审建议，返回该建议 |
 | POST | `/api/p/{id}/review-categories` | 传建议 `id` 和确认的 `categories` 数组，空数组表示跳过 |

@@ -9,7 +9,7 @@ const source = name => fs.readFileSync(path.join(__dirname, "../../easyread/web/
 const settled = () => new Promise(resolve => setImmediate(resolve));
 
 async function reader(threads = [], options = {}) {
-  const listeners = new Map(), events = new Map(), nodes = new Map(), requests = [], copied = [], confirmations = [];
+  const listeners = new Map(), events = new Map(), nodes = new Map(), requests = [], copied = [], confirmations = [], calls = [];
   let finish;
   const pendingReads = [];
   const panelEvents = new Map();
@@ -21,7 +21,7 @@ async function reader(threads = [], options = {}) {
       const ta = { value: (html.match(/<textarea[^>]*>(.*?)<\/textarea>/s) || [])[1] || "", focus() {} };
       nodes.set("#chatInput", ta);
       nodes.set("#chatList", { scrollHeight: 100, scrollTop: 0, clientHeight: 100 });
-      // 回答方式按钮：按钮上的 data-style 就是当前选择（standard / ste100 / xray）
+      // 回答方式按钮：按钮上的 data-style 就是当前选择（standard / brief / deep）
       nodes.set("#chatAnswerStyle", {
         value: (html.match(/data-style="([a-z0-9]+)"/) || [])[1] || "standard",
         disabled: /data-c="style"[^>]* disabled/.test(html),
@@ -37,7 +37,7 @@ async function reader(threads = [], options = {}) {
     on(name, fn) { events.set(name, fn); }, openSide(side) { this.side = side; },
     dockVisible(side) { return this.side === side; }, closeDockTab() { this.side = null; },
     readingBlock: () => null, blockById: {}, myNotes: () => [],
-    api: async () => ({ threads: structuredClone(threads), models: [{ id: "m", label: "Model" }, { id: "m2", label: "Other model" }], default: "m" }),
+    api: async (url, opts) => { calls.push([url, opts?.body]); return options.api?.(url, opts?.body) || ({ threads: structuredClone(threads), models: [{ id: "m", label: "Model" }, { id: "m2", label: "Other model" }], default: "m", answer_prompts: options.prompts }); },
     confirm: async opts => { confirmations.push(opts); return true; },
     nowIso: () => "2026-01-01T00:00:00Z", shortTime: () => "today", autosize() {}, imageUrl: name => "/p/test/" + name,
     esc: text => String(text || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"), icon: () => "", logo: () => "", md: text => text, mdBlocks: text => text,
@@ -57,7 +57,7 @@ async function reader(threads = [], options = {}) {
   vm.runInNewContext(source("chat-effort"), { window: { PR } });
   vm.runInNewContext(source("surfaces"), { window: { PR } });
   PR.surfaces.add({ id: "paper", cite: a => !!PR.blockById[a] || a === "head", go: a => PR.jumpTo("b-" + a) });
-  vm.runInNewContext(source("chat-answer-styles") + "\n" + source("chat-images") + "\n" + source("chat-documents") + "\n" + source("chat-sources") + "\n" + source("chat-references") + "\n" + source("chat"), {
+  vm.runInNewContext(source("chat-answer-styles") + "\n" + source("pick") + "\n" + source("chat-list") + "\n" + source("chat-images") + "\n" + source("chat-documents") + "\n" + source("chat-sources") + "\n" + source("chat-references") + "\n" + source("chat"), {
     window: { PR, addEventListener() {} },
     document: { addEventListener(name, fn) { if (!listeners.has(name)) listeners.set(name, []); listeners.get(name).push(fn); } },
     navigator: { clipboard: { async writeText(text) { copied.push(text); } } },
@@ -100,7 +100,7 @@ async function reader(threads = [], options = {}) {
     await click("style");                                        // 打开回答方式菜单
     await click("style-pick", null, null, { s: value });          // 选一档
   };
-  return { PR, panel, nodes, requests, copied, confirmations, dispatch, click, selectThread, setStyle,
+  return { calls, PR, panel, nodes, requests, copied, confirmations, dispatch, click, selectThread, setStyle,
     drop: files => panelEvents.get("drop")({ dataTransfer: { files }, preventDefault() {}, stopPropagation() {} }),
     choose: files => panelEvents.get("change")({ target: { id: "chatFileInput", files } }),
     finishImages: () => pendingReads.splice(0).forEach(done => done()),
@@ -164,59 +164,61 @@ test("dropped documents reach the request and a new thread clears picked attachm
 test("the answer-style button opens a menu and every mode reaches the request", async () => {
   const r = await reader();
   assert.equal(r.nodes.get("#chatAnswerStyle").value, "standard");
-  const modes = [["ste100", "简明回答"], ["xray", "精读"], ["standard", "标准回答"]];
+  const modes = [["brief", "简短"], ["easy", "浅显讲解"], ["deep", "深入推敲"], ["standard", "基本说明"]];
   for (const [value, label] of modes) {
     await r.setStyle(value);
     assert.equal(r.nodes.get("#chatAnswerStyle").value, value);
     assert.ok(r.panel.innerHTML.includes("<span>" + label + "</span>"), "按钮上应显示 " + label);
   }
-  // 菜单里三档都在，选中的那档打勾
+  // 菜单里都在，每项有一句说明，选中的那档打勾
   await r.click("style");
   assert.equal(r.nodes.get("#chatAnswerStyle").value, "standard");
   for (const [value, label] of modes) {
     assert.ok(r.panel.innerHTML.includes('data-s="' + value + '"'), "菜单里应有 " + label);
   }
   assert.ok(r.panel.innerHTML.includes('aria-pressed="true" data-s="standard"'));
-  await r.setStyle("xray");
+  assert.ok(r.panel.innerHTML.includes("<small>只说结论和重要的数字、条件</small>"));
+  assert.ok(!r.panel.innerHTML.includes('data-s="hint"'), "只给提示是习题集的方式");
+  await r.setStyle("deep");
   r.nodes.get("#chatInput").value = "这个设计为什么长这样";
   const sending = r.click("send");
   await settled();
-  assert.equal(r.requests[0].answer_style, "xray");
+  assert.equal(r.requests[0].answer_style, "deep");
   r.finish();
   await sending;
-  assert.ok(r.panel.innerHTML.includes('class="cm-style">精读</span>'));
+  assert.ok(r.panel.innerHTML.includes('class="cm-style">深入推敲</span>'));
 });
 
-test("STE selection reaches the request, stays fixed during streaming, and copies the complete Chinese answer", async () => {
+test("a picked style reaches the request, stays fixed during streaming, and copies the complete Chinese answer", async () => {
   const r = await reader();
   assert.equal(r.nodes.get("#chatAnswerStyle").value, "standard");
   r.nodes.get("#chatInput").value = "总结论文";
-  await r.setStyle("ste100");
+  await r.setStyle("brief");
   assert.equal(r.nodes.get("#chatInput").value, "总结论文");
   const sending = r.click("send");
   await settled();
-  assert.equal(r.requests[0].answer_style, "ste100");
+  assert.equal(r.requests[0].answer_style, "brief");
   assert.equal(r.nodes.get("#chatAnswerStyle").disabled, true);
   await r.setStyle("standard");
   r.finish();
   await sending;
-  assert.equal(r.nodes.get("#chatAnswerStyle").value, "ste100");
+  assert.equal(r.nodes.get("#chatAnswerStyle").value, "brief");
   assert.equal(r.nodes.get("#chatAnswerStyle").disabled, false);
-  assert.ok(r.panel.innerHTML.includes('class="cm-style">简明回答</span>'));
-  assert.match(r.panel.innerHTML, /<button class="[^"]*\bon\b[^"]*" data-c="style" data-style="ste100"/);
+  assert.ok(r.panel.innerHTML.includes('class="cm-style">简短</span>'));
+  assert.match(r.panel.innerHTML, /<button class="[^"]*\bon\b[^"]*" data-c="style" data-style="brief"/);
   assert.ok(!r.panel.innerHTML.includes("英文在前"));
   assert.ok(r.panel.innerHTML.includes(answer));
   await r.click("copy", { dataset: { id: "answer" } });
   assert.deepEqual(r.copied, [answer]);
 });
 
-test("each saved conversation restores its mode; legacy and new conversations start in normal mode", async () => {
+test("each saved conversation restores its style; a new conversation starts in the remembered one", async () => {
   const r = await reader([
-    { id: "ste", title: "STE", answer_style: "ste100", messages: [{ id: "a", role: "assistant", content: answer, answer_style: "ste100" }] },
+    { id: "ste", title: "STE", answer_style: "brief", messages: [{ id: "a", role: "assistant", content: answer, answer_style: "brief" }] },
     { id: "old", title: "Old", messages: [{ id: "b", role: "assistant", content: "旧回答" }] },
   ]);
   await r.selectThread("ste");
-  assert.equal(r.nodes.get("#chatAnswerStyle").value, "ste100");
+  assert.equal(r.nodes.get("#chatAnswerStyle").value, "brief");
   assert.ok(r.panel.innerHTML.includes("cm-style"));
   await r.selectThread("old");
   assert.equal(r.nodes.get("#chatAnswerStyle").value, "standard");
@@ -228,9 +230,9 @@ test("each saved conversation restores its mode; legacy and new conversations st
 
 test("saved formulas render in answers, questions and thread titles without rewriting copy content", async () => {
   const content = String.raw`积分：\[\frac{1}{L}\int_0^L e^{-(a+j\beta)z}\,dz\]`;
-  const r = await reader([{ id: "formula", title: String.raw`$\alpha$ 的解释 <img src=x>`, answer_style: "ste100", messages: [
+  const r = await reader([{ id: "formula", title: String.raw`$\alpha$ 的解释 <img src=x>`, answer_style: "brief", messages: [
     { id: "q", role: "user", content: String.raw`解释 \(\alpha\)。` },
-    { id: "a", role: "assistant", content, answer_style: "ste100" },
+    { id: "a", role: "assistant", content, answer_style: "brief" },
   ] }], { markup: true });
   await r.selectThread("formula");
   assert.equal((r.panel.innerHTML.match(/class="katex"/g) || []).length, 3);
@@ -245,12 +247,12 @@ test("saved formulas render in answers, questions and thread titles without rewr
 
 test("switching conversation during a streamed answer cannot change the visible mode", async () => {
   const r = await reader([{ id: "old", title: "Old", messages: [] }]);
-  await r.setStyle("ste100");
+  await r.setStyle("brief");
   r.nodes.get("#chatInput").value = "question";
   const sending = r.click("send");
   await settled();
   await r.selectThread("old");
-  assert.equal(r.nodes.get("#chatAnswerStyle").value, "ste100");
+  assert.equal(r.nodes.get("#chatAnswerStyle").value, "brief");
   r.finish();
   await sending;
   assert.ok(r.panel.innerHTML.includes(answer));
@@ -259,16 +261,16 @@ test("switching conversation during a streamed answer cannot change the visible 
 test("saving model settings keeps the chosen mode and unsent draft", async () => {
   const r = await reader([{ id: "old", title: "Old", answer_style: "standard", messages: [] }]);
   await r.selectThread("old");
-  await r.setStyle("ste100");
+  await r.setStyle("brief");
   r.nodes.get("#chatInput").value = "还没发送的问题";
   await r.emit("settings-saved");
-  assert.equal(r.nodes.get("#chatAnswerStyle").value, "ste100");
+  assert.equal(r.nodes.get("#chatAnswerStyle").value, "brief");
   assert.equal(r.nodes.get("#chatInput").value, "还没发送的问题");
 });
 
 test("saving settings during an answer cannot discard the active conversation", async () => {
   const r = await reader();
-  await r.setStyle("ste100");
+  await r.setStyle("brief");
   r.nodes.get("#chatInput").value = "正在回答的问题";
   const sending = r.click("send");
   await settled();
@@ -286,7 +288,7 @@ test("the selected model and mode return together when switching back to a conve
     { id: "second", title: "Second", model: "m", messages: [] },
   ]);
   await r.selectThread("first");
-  await r.setStyle("ste100");
+  await r.setStyle("brief");
   await r.click("model");
   r.nodes.get("#chatInput").value = "用另一模型回答";
   const sending = r.click("send");
@@ -296,31 +298,31 @@ test("the selected model and mode return together when switching back to a conve
   await sending;
   await r.selectThread("second");
   await r.selectThread("first");
-  assert.equal(r.nodes.get("#chatAnswerStyle").value, "ste100");
+  assert.equal(r.nodes.get("#chatAnswerStyle").value, "brief");
   assert.ok(r.panel.innerHTML.includes('title="换模型和思考强度">Other model'));
 });
 
-test("a streamed conversation cannot be deleted; stopping enables a new normal conversation", async () => {
+test("a streamed conversation cannot be deleted; stopping enables a new conversation", async () => {
   const r = await reader([{ id: "old", title: "Old", messages: [] }]);
   await r.selectThread("old");
-  await r.setStyle("ste100");
+  await r.setStyle("brief");
   r.nodes.get("#chatInput").value = "正在回答的问题";
   const sending = r.click("send");
   await settled();
   await r.click("del", null, { dataset: { t: "old" } });
-  assert.equal(r.confirmations.length, 0);
-  assert.equal(r.nodes.get("#chatAnswerStyle").value, "ste100");
+  assert.ok(!r.calls.some(([url]) => url.endsWith("/chat/delete")));
+  assert.equal(r.nodes.get("#chatAnswerStyle").value, "brief");
   await r.click("stop");
   await sending;
   assert.equal(r.nodes.get("#chatAnswerStyle").disabled, false);
   assert.ok(r.panel.innerHTML.includes("已停止"));
   await r.click("new");
-  assert.equal(r.nodes.get("#chatAnswerStyle").value, "standard");
+  assert.equal(r.nodes.get("#chatAnswerStyle").value, "brief");
 });
 
 test("a failed first question can be left for a new conversation and retried without leaking a local ID", async () => {
   const r = await reader([], { failFirst: true });
-  await r.setStyle("ste100");
+  await r.setStyle("brief");
   r.nodes.get("#chatInput").value = "失败的问题";
   await r.click("send");
   assert.ok(r.panel.innerHTML.includes("连接失败"));
@@ -328,9 +330,9 @@ test("a failed first question can be left for a new conversation and retried wit
   const localId = r.panel.innerHTML.match(/data-t="([^"]*)"/)[1];
   await r.click("new");
   assert.ok(!r.panel.innerHTML.includes("失败的问题"));
-  assert.equal(r.nodes.get("#chatAnswerStyle").value, "standard");
+  assert.equal(r.nodes.get("#chatAnswerStyle").value, "brief");
   await r.selectThread(localId);
-  assert.equal(r.nodes.get("#chatAnswerStyle").value, "ste100");
+  assert.equal(r.nodes.get("#chatAnswerStyle").value, "brief");
   r.nodes.get("#chatInput").value = "重试问题";
   const sending = r.click("send");
   await settled();
@@ -414,4 +416,32 @@ test("saved attachments use scoped URLs and malformed image paths are ignored", 
   assert.ok(r.panel.innerHTML.includes('/p/test/' + image));
   assert.ok(!r.panel.innerHTML.includes("../../config.json"));
   assert.ok(!r.panel.innerHTML.includes("javascript:alert"));
+});
+
+test("the picked style is remembered for this mode only, and templates show where they belong", async () => {
+  const prompts = { templates: [{ id: "custom-a", name: "表格", prompt: "p", where: "both" }, { id: "custom-b", name: "习题用", prompt: "p", where: "study" }], defaults: { paper: "easy", study: "hint" } };
+  const r = await reader([], { prompts });
+  assert.equal(r.nodes.get("#chatAnswerStyle").value, "easy");
+  await r.click("style");
+  assert.ok(r.panel.innerHTML.includes('data-s="custom-a"') && !r.panel.innerHTML.includes('data-s="custom-b"'));
+  await r.setStyle("deep");
+  assert.deepEqual(JSON.parse(JSON.stringify(r.calls.at(-1))), ["/api/chat/templates", { action: "default", mode: "paper", id: "deep" }]);
+  await r.click("new");
+  assert.equal(r.nodes.get("#chatAnswerStyle").value, "deep");
+});
+
+test("deleting the open conversation leaves a new one and offers undo", async () => {
+  const thread = { id: "old", title: "Old", updated: "2026-01-01", answer_style: "deep", messages: [] };
+  const r = await reader([thread], { api: (url, body) => url.endsWith("/delete") ? { deleted: body.threads, busy: [], batch: "b1", threads: [], trash: [{ id: "old", title: "Old", count: 0 }] }
+    : url.endsWith("/restore") ? { restored: ["old"], threads: [thread], trash: [] } : null });
+  const toasts = []; r.PR.toast = (text, action) => toasts.push([text, action]);
+  await r.selectThread("old");
+  await r.click("del", null, { dataset: { t: "old" } });
+  await settled();
+  assert.equal(r.confirmations.length, 0);
+  assert.deepEqual([toasts[0][0], toasts[0][1].label, r.nodes.get("#chatAnswerStyle").value], ["已删除 1 个对话", "撤销", "standard"]);
+  toasts[0][1].fn(); await settled();
+  assert.equal(toasts[1][0], "已恢复 1 个对话");
+  await r.selectThread("old");
+  assert.equal(r.nodes.get("#chatAnswerStyle").value, "deep");
 });

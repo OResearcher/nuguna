@@ -57,30 +57,45 @@ def save_config(patch: dict) -> dict:
 
 
 def save_answer_template(body: dict) -> dict:
+    """템플릿을 만들고 고치고 지운다. action="default" 는 그 모드（mode）에서 새 대화를 시작할 때의 방식을 정한다."""
     action = body.get("action", "create")
     key = body.get("id")
+    if action == "default":
+        return _default_style(body.get("mode"), key)
     if action not in ("create", "update", "delete") or not answer_styles.custom_id(key):
         raise ValueError(tr("无效的回答方式"))
-    row = None if action == "delete" else answer_styles.validate_prompts({"templates": [body]})["templates"][0]
+    row = None if action == "delete" else answer_styles.template(body)
     with config.write_lock:
-        saved = config.load()["answer_prompts"]
+        saved = answer_styles.settings(config.load()["answer_prompts"])
         entries = {t["id"]: t for t in saved["templates"]}
         existing = entries.get(key)
         if existing == row:
             return saved
         if (action == "create" and existing is not None) or (action == "update" and existing is None):
             raise ValueError(tr("模板已变更，请重新打开模板管理"))
-        if action != "create" and "previous" in body and body["previous"] != existing:
+        previous = body.get("previous")
+        if action != "create" and "previous" in body and (previous and {"where": answer_styles.BOTH, **previous}) != existing:
             raise ValueError(tr("模板已变更，请重新打开模板管理"))
         if action == "delete":
             del entries[key]
-            if saved["default"] == key:
-                saved["default"] = answer_styles.DEFAULT
         else:
             entries[key] = row
-        saved["templates"] = list(entries.values())
-        config.save({"answer_prompts": saved})
-        return saved
+        return _save_styles({**saved, "templates": list(entries.values())})
+
+
+def _default_style(mode, key) -> dict:
+    if mode not in answer_styles.MODES:
+        raise ValueError(tr("无效的回答方式"))
+    with config.write_lock:
+        saved = answer_styles.settings(config.load()["answer_prompts"])
+        saved["defaults"][mode] = answer_styles.parse(key, mode)
+        return _save_styles(saved)
+
+
+def _save_styles(saved: dict) -> dict:
+    saved = answer_styles.settings(saved)  # 없어졌거나 그 모드에서 못 쓰게 된 템플릿이 기본값이면 여기서 돌아간다
+    config.save({"answer_prompts": saved})
+    return saved
 
 
 def save_chat_models(body: dict) -> dict:

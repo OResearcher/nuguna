@@ -10,6 +10,7 @@ import copy
 import re
 from pathlib import Path
 
+from . import answer_styles
 from ..engines import engines
 from ..engines.presets import PRESETS
 from ..app.i18n import tr
@@ -184,7 +185,7 @@ def listing(cfg: dict) -> dict:
                     "detail": (actual_of(m.get("model", "")) or m.get("model") or _claude_default()) if e == "claude"
                     else m.get("model") or (tr("{model}（跟随 Codex 默认）", model=codex_default_model()) if e == "codex" and codex_default_model() else "")})
     default = (cfg.get("chat") or {}).get("default") or (out[0]["id"] if out else "")
-    return {"models": out, "default": default, "answer_prompts": cfg.get("answer_prompts", {}),
+    return {"models": out, "default": default, "answer_prompts": answer_styles.settings(cfg.get("answer_prompts")),
             "translate": translation_id(cfg), "study": study_of(cfg), "presets": [{"id": p["id"], "name": p["name"], "models": p.get("models", []), "api": p.get("api", "chat")} for p in PRESETS]}
 
 

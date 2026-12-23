@@ -48,9 +48,14 @@ def post(app, ws, parts: list[str], body: dict):
             chat_store.pin(ws, tid, body.get("id", ""))
         elif sub == "rename":
             chat_store.rename(ws, tid, body.get("title", ""))
-        elif sub == "delete":
-            chat_store.delete(ws, tid)
-        return {"threads": chat_store.threads(ws)}
+        extra = {}
+        if sub == "delete":
+            extra = chat_store.delete(ws, body["threads"] if "threads" in body else [tid])
+        elif sub == "restore":
+            extra = chat_store.restore(ws, str(body.get("batch") or ""), body.get("threads"))
+        elif sub == "purge":
+            chat_store.purge(ws, body.get("threads"))
+        return {**extra, "threads": chat_store.threads(ws), "trash": chat_store.trashed(ws)}
     if action == "discussion_del":
         return {"deleted": paperdata.delete_discussion(ws, str(body.get("id", "")))}
     if action == "ops":

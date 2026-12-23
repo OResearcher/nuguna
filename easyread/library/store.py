@@ -232,7 +232,7 @@ class Workspace:
         return path
 
     def load(self, name: str):
-        defaults = {"reader": empty_reader(), "discussion": empty_discussion(), "layout": {}, "item": {}, "job": {}, "chat": {"messages": []}}
+        defaults = {"reader": empty_reader(), "discussion": empty_discussion(), "layout": {}, "item": {}, "job": {}, "chat-trash": {}, "chat": {"messages": []}}
         path = self.root / f"{name}.json"
         try:
             data = read_json(path, defaults.get(name))

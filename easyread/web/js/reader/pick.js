@@ -1,4 +1,4 @@
-/* 문제나 해설의 목록에서 거르고 고르는 셈. 문제 찾기（finder-list.js）와 해설 관리（manage.js）가 같이 쓴다. 화면을 건드리지 않는다. */
+/* 목록에서 거르고 고르는 셈. 문제 찾기（study/finder-list.js）, 해설 관리（study/manage.js）, 대화 목록（chat-list.js）이 같이 쓴다. 화면을 건드리지 않는다. */
 (function (PR) {
   "use strict";
   const MAX = 40;  // 한 번에 보내는 수（서버 MAX_KEYS 의 lesson·read）
@@ -36,5 +36,5 @@
   }
   /* 보이는 줄 가운데 몇이나 골랐나: "none" · "some" · "all" */
   const coverage = (picked, ids) => { const n = ids.filter((id) => picked.has(id)).length; return !n ? "none" : n === ids.length ? "all" : "some"; };
-  PR.studyPick = { MAX, filter, chunk, byPage, toggle, coverage };
+  PR.pick = { MAX, filter, chunk, byPage, toggle, coverage };
 })(window.PR);

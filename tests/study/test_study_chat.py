@@ -50,7 +50,7 @@ class StudyChatTest(unittest.TestCase):
 
     def test_deleted_thread_does_not_come_back(self):
         whys.move(self.ws)
-        chat_store.delete(self.ws, "twhy-p012-01")
+        chat_store.delete(self.ws, ["twhy-p012-01"])
         whys.move(self.ws)
         self.assertEqual(chat_store.threads(self.ws), [])
 
@@ -80,7 +80,9 @@ class StudyChatTest(unittest.TestCase):
         self.assertEqual((user["study"], user["study_label"]), ({"problem": "p012-01", "step": "slow", "values": {"L": 0.2}, "picked": "틀린 보기"}, "12쪽 1번"))
         prompt, user = ask({"problem": "../x"})
         self.assertNotIn("지금 보는 문제", prompt)
+        self.assertIn("논문을 읽는 사람", prompt)
         self.assertNotIn("study", user)
+        self.assertEqual(user["mode"], "paper")
 
 
 if __name__ == "__main__":

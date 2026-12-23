@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 
+from ..chat.answer_styles import FORMULAS
 from .board.prompt import DATA_ONLY, LEARNER, WRITING, chat_rules
 
 
@@ -88,34 +89,75 @@ def scan(page: int, see: str, topics: list[str], lang: str) -> str:
 {SCAN_FORMAT}"""
 
 
-def chat_context(problem: dict, board: dict | None, where: dict, lang: str, tools: bool) -> str:
-    """"AI에게 질문" 프롬프트 뒤에 붙이는 지금 보는 문제와 해설. where: {step, values, picked, quote} 가운데 있는 것."""
-    seen = ""
-    if board:
-        steps = board.get("steps") or []
-        now = next((s for s in steps if s.get("id") == where.get("step")), None)
-        seen = "해설의 단계: " + _json([s.get("title") for s in steps]) + "\n"
-        if now:
-            seen += f"지금 보는 단계: {steps.index(now) + 1}번째 「{now.get('title')}」（id {now.get('id')}）\n"
-        if where.get("values"):
-            seen += f"슬라이더의 지금 값: {_json(where['values'])}\n"
-        if where.get("picked"):
-            seen += f"배우는 사람이 이 단계의 질문에 고른 것: {_json(where['picked'])}\n"
-        if now:
-            seen += "지금 보는 단계의 원고(그림과 글을 만든 글):\n<<<\n" + step_source(board.get("source") or "", now["id"]) + "\n>>>\n"
-    return f"""
+def ask(*, lang: str, style: str, problem: dict | None, board: dict | None, where: dict, others: list, sheets: list, images: list[str],
+        again: str, reads: bool, tools: bool, quotes: list[str], marks: str, fallback: str, evidence: str | None, talk: list[dict]) -> str:
+    """"AI에게 질문"의 프롬프트. 무엇을 싣는지는 ask.py 가 고른다. where: {step, values, picked} 가운데 있는 것."""
+    parts = [f"문제집으로 공부하는 사람 옆에서 묻는 것에 답합니다. {lang}로 답합니다.", LEARNER, WRITING]
+    parts.append("# 이번 답의 방식\n길이와 말하는 법은 이것을 가장 먼저 따릅니다.\n" + style.strip())
+    if problem:
+        parts.append("# 지금 보는 문제\n질문은 이 문제에 대한 것으로 읽습니다.\n" + _problem_text(problem))
+        parts.append(_seen(board, where))
+    if others:
+        parts.append("# 질문에 나온 듯한 다른 문제\n" + "\n".join(
+            f"- {p['page']}쪽 {p.get('no') or '?'}번: " + _problem_text(p) + ("" if sure else " (보기 번호를 말한 것일 수도 있습니다. 질문에 맞을 때만 씁니다)") for p, sure in others))
+    for n, words, cut in sheets:
+        parts.append(f"# 책 {n}쪽에서 뽑은 글\n" + (f"<<<\n{words}\n>>>" + ("\n(뒤가 더 있습니다)" if cut else "") if words else "이 쪽에서는 글자를 뽑지 못했습니다."))
+    if again:
+        parts.append(f"지금 보는 문제를 책에서 잘라 낸 그림은 앞에서 이미 보았습니다. 다시 봐야 답할 수 있을 때만 엽니다: {again}")
+    if images:
+        parts.append("# 붙인 그림\n앞에서부터 차례로: " + ", ".join(f"{i}) {label}" for i, label in enumerate(images, 1)) + ". 그 뒤의 그림은 배우는 사람이 붙인 것입니다.\n"
+                     "문제의 글은 그림에서 읽어 낸 것이라 틀릴 수 있습니다. 둘이 다르면 그림이 맞습니다. 답에 영향을 줄 만큼 다르면 무엇이 다른지 한 문장으로 알리고, "
+                     "'문제' 화면에서 그 문제의 '이 문제만 다시 읽기'를 권합니다. 띄어쓰기나 수식 표기만 다른 것은 말하지 않습니다.")
+    if evidence:
+        parts.append("# 서재에서 찾은 글\n" + evidence)
+    if fallback:
+        parts.append(fallback)
+    if evidence is None:
+        parts.append("# 모자랄 때\n위에 있는 것으로 답할 수 있으면 더 찾지 않습니다. " + (
+            "책의 설명이나 다른 쪽이 꼭 필요하면 지금 폴더의 extract/page-012.txt(12쪽의 글)처럼 그 쪽만 읽습니다. 책 전체를 읽지 않습니다." if reads
+            else "책의 다른 부분이 있어야 답할 수 있으면 짐작하지 말고, 몇 쪽이 필요한지 말합니다."))
+    parts.append(MATH)
+    if problem:
+        parts.append(chat_rules(tools, bool(board)).strip())
+    if marks:
+        parts.append(marks)
+    if quotes:
+        parts.append("# 배우는 사람이 고른 글\n질문은 이 부분을 가리킵니다.\n" + "\n".join(f"「{q}」" for q in quotes))
+    past = "\n\n".join(("배우는 사람" if m["role"] == "user" else "나") + ": " + m["content"] for m in talk[:-1])
+    if past:
+        parts.append("# 지금까지의 대화\n이 문제가 아닌 다른 문제를 이야기했을 수도 있습니다. 앞 답의 말투와 길이는 따르지 않습니다.\n" + past)
+    parts.append("# 지금 묻는 것\n" + (talk[-1]["content"] if talk else ""))
+    return "\n\n".join(x for x in parts if x)
 
-# 지금 보는 문제
-배우는 사람이 문제집에서 아래 문제를 보며 질문합니다. 질문은 이 문제에 대한 것으로 읽고 {lang}로 답합니다.
 
-문제: {_json({k: problem.get(k) for k in ("text", "choices", "answer")})}
-{seen}여기서 해설은 책에 인쇄된 풀이가 아니라, 앱이 배우기에서 만든 움직이는 보드를 가리킵니다.
+MATH = """# 적는 법
+- 답만 적습니다. 인사말이나 질문 되풀이, 문제 id·단계 id 같은 안쪽 이름은 쓰지 않습니다. 굵게는 **굵게** 로 적습니다.
+""" + FORMULAS + """
+- 원고의 @{…} 나 {{…}} 표시는 답에 쓰지 않습니다."""
 
-{LEARNER}
 
-{WRITING}
+def _problem_text(p: dict) -> str:
+    a = p.get("answer") or {}
+    source = {"book": "책에 적힌 답", "user": "배우는 사람이 적은 답", "ai": "AI 가 푼 답"}.get(a.get("from"), "")
+    known = {k: a.get(k) for k in ("no", "text") if a.get(k)}
+    return _json({"text": p.get("text"), "choices": p.get("choices"), **({"answer": {**known, "source": source}} if source and known else {})})
 
-네 문단 이하로 짧게 답합니다. 첫 문장에서 바로 이유를 말합니다. 식을 늘리지 말고 그림이 떠오르는 예를 하나 듭니다. 굵게는 **굵게**, 수식은 $TeX$로 적습니다. 원고의 @{{…}} 나 {{{{…}}}} 표시는 답에 쓰지 않습니다.""" + chat_rules(tools, bool(board))
+
+def _seen(board: dict | None, where: dict) -> str:
+    if not board:
+        return ""
+    steps = board.get("steps") or []
+    now = next((s for s in steps if s.get("id") == where.get("step")), None)
+    out = ["# 보고 있는 해설", "책에 인쇄된 풀이가 아니라, 앱이 배우기에서 만든 움직이는 보드입니다.", "단계: " + _json([s.get("title") for s in steps])]
+    if now:
+        out.append(f"지금 보는 단계: {steps.index(now) + 1}번째 「{now.get('title')}」（id {now.get('id')}）")
+    if where.get("values"):
+        out.append(f"슬라이더의 지금 값: {_json(where['values'])}")
+    if where.get("picked"):
+        out.append(f"배우는 사람이 이 단계의 질문에 고른 것: {_json(where['picked'])}")
+    if now:
+        out.append("지금 보는 단계의 원고(그림과 글을 만든 글):\n<<<\n" + step_source(board.get("source") or "", now["id"]) + "\n>>>")
+    return "\n".join(out)
 
 
 def step_source(source: str, step: str) -> str:

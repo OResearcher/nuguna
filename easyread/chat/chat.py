@@ -6,6 +6,7 @@
   读者的标记（按颜色分好的划线、笔记、问题）只在问题提到“标红的”“划线”“笔记”时才带上，
   提到具体颜色就只带那种颜色，所以可以问“我标红的那些公式之间有什么联系”。
   所有回答方式都附带已整理正文（超长论文按段节选）；Claude Code / Codex 还可读取本地文件。
+  指示用韩文写，回答语言由 answer_styles 填进去。习题集的提问另有一套：study/ask.py。
 """
 from __future__ import annotations
 
@@ -29,7 +30,7 @@ from ..translate.prompts import _block_text, _glossary_items
 from ..library.store import Workspace
 
 HISTORY = 12  # 带上最近几轮对话
-COLOR_NAMES = {"yellow": "黄", "green": "绿", "blue": "蓝", "pink": "红"}  # i18n-ok
+COLOR_NAMES = {"yellow": "노란색", "green": "초록색", "blue": "파란색", "pink": "빨간색"}
 MARKS_BUDGET = 9000  # 标记部分最多带多少字
 PAPER_BUDGET = 30000  # 各种问答方式都带上正文，长论文各段取节选，保留后面的结果和结论
 
@@ -49,26 +50,26 @@ def _context(ws: Workspace, anchor: str | None, quote: str, refs: list[dict] | N
     paper = ws.load("paper")
     meta = paper.get("meta", {})
     blocks = paper.get("blocks", [])
-    lines = [f"论文：《{meta.get('title_zh') or ''}》{meta.get('title_en') or ''}，{meta.get('authors', '')[:200]}。"]  # i18n-ok
+    lines = ["논문: " + " / ".join(x for x in (meta.get("title_zh"), meta.get("title_en"), (meta.get("authors") or "")[:200]) if x)]
     abstract = next((_block_text(b) for b in blocks if b.get("role") == "abstract"), "")
     if abstract:
-        lines.append("摘要：" + abstract[:1500])  # i18n-ok
+        lines.append("초록: " + abstract[:1500])
     idx = next((i for i, b in enumerate(blocks) if b.get("id") == anchor), None)
     if idx is not None:
         h = next((b for b in reversed(blocks[:idx + 1]) if b.get("type") == "heading"), None)
         if h:
-            lines.append(f"读者正在读的章节：{h.get('num', '')} {h.get('zh') or h.get('en', '')}")  # i18n-ok
+            lines.append(f"지금 읽는 절: {h.get('num', '')} {h.get('zh') or h.get('en', '')}")
         selected = {anchor, *(r.get("anchor") for r in refs or [])}
         near = [b for b in blocks[max(0, idx - 3): idx + 3] if b.get("id") not in selected]
         if near:
-            lines.append("附近的段落：\n" + "\n\n".join(f"[{b['id']}] {_block_text(b)[:1200]}" for b in near))  # i18n-ok
+            lines.append("가까운 문단:\n" + "\n\n".join(f"[{b['id']}] {_block_text(b)[:1200]}" for b in near))
         focus = blocks[idx]
         source, translation = _source_text(focus), _block_text(focus)
-        lines.append(f"读者指着的段落 [{focus['id']}]：\n" + source)  # i18n-ok
+        lines.append(f"읽는 사람이 가리킨 문단 [{focus['id']}]:\n" + source)
         if translation and translation != source:
-            lines.append("译文：" + translation)  # i18n-ok
+            lines.append("번역문: " + translation)
     if quote:
-        lines.append(f"读者选中的原话：「{quote}」")  # i18n-ok
+        lines.append(f"읽는 사람이 고른 글: 「{quote}」")
     extra = [r for r in (refs or []) if r.get("anchor") != anchor or (r.get("quote") or "") != quote]
     if extra:
         by_id = {b.get("id"): b for b in blocks}
@@ -76,14 +77,14 @@ def _context(ws: Workspace, anchor: str | None, quote: str, refs: list[dict] | N
         for r in extra[:12]:
             b = by_id.get(r.get("anchor")) or {}
             q = (r.get("quote") or "").strip()
-            if str(r.get("anchor")).startswith("study/"):  # 习题集锚点没有论文块，题目与场景另由 study 附上
-                parts.append(f"[{r.get('anchor')}] 读者选中：「{q[:800]}」")  # i18n-ok
+            if str(r.get("anchor")).startswith("study/"):  # 习题集锚点没有论文块
+                parts.append(f"[{r.get('anchor')}] 고른 글: 「{q[:800]}」")
                 continue
-            parts.append(f"[{r.get('anchor')}] " + (f"读者选中：「{q[:800]}」\n  所在段落：" if q else "") + _source_text(b)[:1200])  # i18n-ok
-        lines.append("读者引用了这几处（问题可能是在问它们之间的关系）：\n" + "\n".join(parts))  # i18n-ok
+            parts.append(f"[{r.get('anchor')}] " + (f"고른 글: 「{q[:800]}」\n  들어 있는 문단: " if q else "") + _source_text(b)[:1200])
+        lines.append("함께 가리킨 곳(이들 사이의 관계를 묻는 것일 수 있습니다):\n" + "\n".join(parts))
     gl = _glossary_items(paper)
     if gl:
-        lines.append("术语表：" + "；".join(gl[:80]))  # i18n-ok
+        lines.append("용어표: " + "; ".join(gl[:80]))
     return "\n\n".join(lines)
 
 
@@ -95,14 +96,14 @@ def _paper_context(ws: Workspace) -> str:
     for b in blocks:
         text = _source_text(b)
         if text:
-            page = f"第 {b['page']} 页" if b.get("page") else ""  # i18n-ok
+            page = f"{b['page']}쪽" if b.get("page") else ""
             parts.append(f"[{b.get('id', '')}] {page}\n{text}")
     if not parts:
-        return "论文正文尚未提供；只能依据摘要、引用和当前段落回答。"  # i18n-ok
+        return "논문 본문은 아직 없습니다. 초록과 고른 글, 가리킨 문단만으로 답합니다."
     complete = sum(map(len, parts)) + 2 * (len(parts) - 1) <= PAPER_BUDGET
     if not complete:
         limit = max(0, PAPER_BUDGET // len(parts) - 2)
-        marker = "\n…（本段节选）…\n"  # i18n-ok
+        marker = "\n…(이 문단의 가운데는 줄임)…\n"
         clipped = []
         for part in parts:
             if len(part) > limit:
@@ -112,12 +113,12 @@ def _paper_context(ws: Workspace) -> str:
                 part = (part[:head] + marker + (part[-tail:] if tail else "")) if room else part[:limit]
             clipped.append(part)
         parts = clipped
-    label = "当前已导入的正文" if complete else "正文节选（长文超出上下文预算，各段只保留部分内容）"  # i18n-ok
+    label = "지금까지 들여온 본문 전체" if complete else "본문 발췌(글이 길어 문단마다 일부만 남김)"
     total = paper.get("meta", {}).get("page_count")
     done = paper.get("translation", {}).get("done_pages")
     if total and done is not None and len(set(done)) < total:
-        label += f"（只完成整理 {len(set(done))} / {total} 页）"  # i18n-ok
-    return label + "；没有提供的页面和省略部分不能视为已读：\n\n" + "\n\n".join(parts)  # i18n-ok
+        label += f" ({total}쪽 가운데 {len(set(done))}쪽만 정리됨)"
+    return label + ". 여기에 없는 쪽과 줄인 부분은 읽은 것으로 치지 않습니다.\n\n" + "\n\n".join(parts)
 
 
 def _marks(ws: Workspace, colors: set[str] | None = None) -> str:
@@ -129,45 +130,57 @@ def _marks(ws: Workspace, colors: set[str] | None = None) -> str:
     if not notes:
         return ""
     notes.sort(key=lambda n: order.get(n.get("anchor"), 1e9))
-    kinds = {"highlight": "划线", "note": "笔记", "question": "问题"}  # i18n-ok
+    kinds = {"highlight": "밑줄", "note": "메모", "question": "질문"}
     groups: dict[str, list[str]] = {}
     shown: set[str] = set()
     for n in notes:
-        color = COLOR_NAMES.get(n.get("color") or "yellow", "黄") if n.get("quote") else "无颜色"  # i18n-ok
+        color = COLOR_NAMES.get(n.get("color") or "yellow", "노란색") if n.get("quote") else NO_COLOR
         if colors and color not in colors:
             continue
         b = blocks.get(n.get("anchor")) or {}
-        line = f"- [{n.get('anchor')}] {kinds.get(n.get('kind'), '笔记')}"  # i18n-ok
+        line = f"- [{n.get('anchor')}] {kinds.get(n.get('kind'), '메모')}"
         if n.get("quote"):
-            line += f"：「{n['quote']}」" + ("（英文原文）" if n.get("side") == "en" else "")  # i18n-ok 发给模型的上下文
+            line += f": 「{n['quote']}」" + (" (원문)" if n.get("side") == "en" else "")
         if n.get("body"):
-            line += f"；读者写道：{n['body'][:300]}"  # i18n-ok
+            line += f"; 적은 글: {n['body'][:300]}"
         if b and b.get("id") not in shown:
             shown.add(b["id"])
-            line += f"\n  所在段落：{_block_text(b)[:600]}"  # i18n-ok
+            line += f"\n  들어 있는 문단: {_block_text(b)[:600]}"
         groups.setdefault(color, []).append(line)
-    parts, used = [], 0
-    for color in ["红", "黄", "绿", "蓝", "无颜色"]:  # i18n-ok
+    parts, used, shown_colors = [], 0, set()
+    for color in ["빨간색", "노란색", "초록색", "파란색", NO_COLOR]:
         for line in groups.get(color, []):
             if used > MARKS_BUDGET:
                 break
-            if not parts or not parts[-1].startswith(f"【{color}"):  # i18n-ok 发给模型的上下文
-                parts.append(f"【{color}色】" if color != "无颜色" else "【没有颜色的笔记和问题】")  # i18n-ok
+            if color not in shown_colors:
+                shown_colors.add(color)
+                parts.append(f"[{color}]")
             parts.append(line)
             used += len(line)
-    return ("读者在译文上做的标记（按颜色分组，读者说“红的”“黄色那些”就是指这里；每处附所在段落译文，行内公式是 $TeX$）：\n"  # i18n-ok
-            + "\n".join(parts) + ("\n（标记太多，只列了一部分；Claude Code 可以 Read reader.json 看全部）" if used > MARKS_BUDGET else ""))  # i18n-ok
+    return ("읽는 사람이 해 둔 표시입니다. 색깔별로 묶었고, \"빨간 것들\"처럼 말하면 이것을 가리킵니다. 표시마다 들어 있는 문단을 붙였습니다.\n"
+            + "\n".join(parts) + ("\n(표시가 많아 일부만 실었습니다. 전부는 reader.json 에 있습니다)" if used > MARKS_BUDGET else ""))
 
 
-MARK_WORDS = re.compile(r"标[红黄绿蓝记了过的出注]|划线|划过|划的|画线|高亮|涂|颜色|[红黄绿蓝][色的]|笔记|批注|标记|我的问题|highlight", re.I)  # i18n-ok
+NO_COLOR = "색 없는 메모와 질문"
+MARK_WORDS = re.compile(r"标[红黄绿蓝记了过的出注]|划线|划过|划的|画线|高亮|涂|颜色|[红黄绿蓝][色的]|笔记|批注|标记|我的问题"  # i18n-ok
+                        r"|밑줄|형광|하이라이트|표시한|표시해|칠한|메모|내 질문|색으로|색깔|(?:빨간|노란|초록|파란)\s*(?:색|것|거|부분|표시|글)|빨강|노랑|초록|파랑|분홍"
+                        r"|highlight|underlin|my (?:notes?|marks?|questions?)|\b(?:red|yellow|green|blue|pink) (?:ones|parts?|marks?|notes?)", re.I)
+MARK_COLORS = {"빨간색": r"红[色的]|标红|빨간|빨강|분홍|\bred\b|\bpink\b", "노란색": r"黄[色的]|标黄|노란|노랑|\byellow\b",  # i18n-ok
+               "초록색": r"绿[色的]|标绿|초록|\bgreen\b", "파란색": r"蓝[色的]|标蓝|파란|파랑|\bblue\b"}  # i18n-ok
+OWN_WORDS = re.compile(r"笔记|问题|批注|메모|질문|\bnotes?\b|\bquestions?\b", re.I)  # i18n-ok
 
 
 def wants_marks(text: str) -> tuple[bool, set[str] | None]:
-    """问题里提到“标红的”“划线”“我的笔记”这类词，才把读者的标记带上；提到具体颜色就只带那几种。"""
+    """질문에 "빨간 것들", "밑줄", "내 메모" 같은 말이 있을 때만 표시를 싣는다. 색을 말하면 그 색만."""
     if not MARK_WORDS.search(text or ""):
         return False, None
-    colors = {c for c in "红黄绿蓝" if re.search(c + "[色的]|标" + c, text)}  # i18n-ok
-    return True, (colors | {"无颜色"} if colors and re.search(r"笔记|问题|批注", text) else colors or None)  # i18n-ok
+    colors = {name for name, words in MARK_COLORS.items() if re.search(words, text, re.I)}
+    return True, (colors | {NO_COLOR} if colors and OWN_WORDS.search(text) else colors or None)
+
+
+def marks(ws: Workspace, ask: str) -> str:
+    want, colors = wants_marks(ask)
+    return _marks(ws, colors) if want else _marks_summary(ws)
 
 
 def _marks_summary(ws: Workspace) -> str:
@@ -176,50 +189,46 @@ def _marks_summary(ws: Workspace) -> str:
         return ""
     counts: dict[str, int] = {}
     for n in notes:
-        k = COLOR_NAMES.get(n.get("color") or "yellow", "黄") + "色" if n.get("quote") else "无颜色笔记"  # i18n-ok
+        k = COLOR_NAMES.get(n.get("color") or "yellow", "노란색") if n.get("quote") else NO_COLOR
         counts[k] = counts.get(k, 0) + 1
-    return "读者在论文上做过 " + str(len(notes)) + " 处标记（" + "、".join(f"{k} {v}" for k, v in counts.items()) + "），这次问题没提到，就没附上。"  # i18n-ok
+    return f"읽는 사람이 해 둔 표시가 {len(notes)}곳 있습니다(" + ", ".join(f"{k} {v}" for k, v in counts.items()) + "). 이번 질문과 상관없어 보여 싣지 않았습니다."
+
+
+RULES = """# 지킬 것
+- 논문에 적힌 것과 덧붙인 설명을 구분합니다. 논문에 없는 내용을 논문이 말한 것처럼 적지 않습니다.
+- 가리킨 문단과 고른 글은 질문의 초점일 뿐, 참고할 수 있는 범위를 좁히지 않습니다. 여러 절에 걸친 질문은 아래에 실린 본문을 함께 보고 답합니다. 근거가 모자라면 모자란다고 밝힙니다.
+""" + answer_styles.FORMULAS + """
+- 이 논문의 번호 붙은 그림·표·수식·절·부록·알고리즘·코드를 말할 때는 본문과 똑같이 링크로 적습니다: [표 3](#tab:3), [그림 2](#fig:2), 식 [(5)](#eq:5), [2.1](#sec:2.1)절, [부록 C](#sec:C), [알고리즘 1](#alg:1), [코드 3](#lst:3). 링크의 글자는 답하는 언어로 쓰고, 괄호 안은 그대로 둡니다.
+- 참고문헌도 본문과 똑같이 적습니다. 번호로 적는 논문이면 [13], 저자와 해로 적는 논문이면 [Jimenez et al. (2024)](#cite:Jimenez-2024) 처럼 본문에 있는 키를 씁니다.
+- 그 밖의 자리는 "4쪽의 그 문단"처럼 말합니다. [p4-5] 같은 안쪽 번호는 쓰지 않습니다.
+- 답만 적습니다. 인사말이나 질문 되풀이는 쓰지 않습니다."""
 
 
 def prompt(ws: Workspace, messages: list[dict], anchor: str | None, quote: str, engine: str, refs: list[dict] | None = None,
            answer_style: str = answer_styles.DEFAULT, context_scope: str = "paper", evidence: str | None = None,
            custom_prompt: str = "") -> str:
-    answer_style = answer_styles.parse(answer_style)
+    """논문을 읽다가 묻는 질문의 프롬프트. 문제집은 study/ask.py."""
     history = messages[-HISTORY:]
-    convo = "\n\n".join(("读者" if m["role"] == "user" else "你") + "：" + m["content"] for m in history[:-1])  # i18n-ok
+    convo = "\n\n".join(("읽는 사람" if m["role"] == "user" else "나") + ": " + m["content"] for m in history[:-1])
     ask = history[-1]["content"] if history else ""
-    tool = ("需要看全文时，用 Read 工具读当前目录的 paper.json（blocks 里是译文和原文）；读者的全部标记在 reader.json 的 notes 里。\n"  # i18n-ok
-            if engine == "claude" else "")
-    if engine in engines.CLI_ENGINES and engine != "claude":
-        tool = "需要看全文或节选中省略的内容时，可以只读当前目录的 paper.json（blocks 里是译文和原文）；读者的全部标记在 reader.json 的 notes 里。\n"  # i18n-ok
-    if custom_prompt:
-        style = "本次按读者设定的回答要求作答：\n" + custom_prompt + "\n\n"  # i18n-ok
-    else:
-        meta = ws.load("paper").get("meta") if answer_style == answer_styles.DEFAULT else None
-        style = answer_styles.builtin_prompt(answer_style, meta)
+    style = "# 이번 답의 방식\n" + answer_styles.text(answer_style, (ws.load("paper") or {}).get("meta"), custom_prompt=custom_prompt)
     if evidence is not None:
         focus = _context(ws, anchor, quote, refs) if anchor or refs else ""
         return "\n\n".join(filter(None, (style, evidence, focus, convo, ask)))
     if context_scope not in ("paper", "selection"):
         raise ValueError("Invalid paper context scope")
-    want, colors = wants_marks(ask)
-    marks = _marks(ws, colors) if want else _marks_summary(ws)
     focused = context_scope == "selection" and (anchor or refs)
-    whole = "本轮参考引用段落及相邻内容。其余正文未附入。只依据已提供或已核对的材料回答。" if focused else _paper_context(ws)  # i18n-ok
-    return ("你在陪读者读一篇学术论文，回答他边读边冒出来的问题。\n" + style  # i18n-ok
-            + "区分“论文里写了什么”和“你的补充解释”，论文里没有的内容不要说成是论文说的。"  # i18n-ok
-            "当前段落和选中文字只是提问的重点，不限制可参考的论文范围；跨章节问题应结合已提供的正文，依据不足时明确说明。"  # i18n-ok
-            "行内公式只用 $TeX$，行间公式只用 $$TeX$$。"  # i18n-ok
-            r"不要用 \(\) 或 \[\]，不要把公式放进反引号或代码块。"  # i18n-ok
-            "行间公式的 $$ 单独占一行。公式内部可以换行，但不要在公式中插入空行；多行推导使用 aligned 环境。"  # i18n-ok
-            "保留完整的上下标、括号和单位。提到本文有编号的图、表、公式、章节、附录、算法、代码清单时写成链接，和论文正文一样：[表 3](#tab:3)、[图 2](#fig:2)、式 [(5)](#eq:5)、第 [2.1](#sec:2.1) 节、[附录 C](#sec:C)、[算法 1](#alg:1)、[代码清单 3](#lst:3)；"  # i18n-ok
-            "引用文献也和正文一样：编号式写 [13]，作者-年份式写 [Jimenez 等人（2024）](#cite:Jimenez-2024)，键照论文正文里的写。"  # i18n-ok
-            "其他位置说“第 4 页那段”，不要写 [p4-5] 这类内部编号。只输出回答本身，不要客套，不要重复问题。\n" + tool + "\n"  # i18n-ok
-            + _context(ws, anchor, quote, refs)
-            + ("\n\n" + whole if whole else "")
-            + ("\n\n" + marks if marks else "")
-            + (f"\n\n之前的对话：\n{convo}" if convo else "")  # i18n-ok
-            + f"\n\n读者现在问：{ask}")  # i18n-ok
+    tool = ("- 전문이나 줄인 부분이 꼭 필요하면 지금 폴더의 paper.json(blocks 에 원문과 번역문)을 읽기만 합니다. 표시 전부는 reader.json 의 notes 에 있습니다."
+            if engine in engines.CLI_ENGINES else "")
+    return "\n\n".join(filter(None, (
+        "논문을 읽는 사람 옆에서, 읽다가 생긴 질문에 답합니다.",
+        style,
+        RULES + ("\n" + tool if tool else ""),
+        "# 자료\n" + _context(ws, anchor, quote, refs),
+        "이번에는 고른 문단과 그 앞뒤만 실었습니다. 나머지 본문은 없으니, 실린 것과 직접 확인한 것으로만 답합니다." if focused else _paper_context(ws),
+        marks(ws, ask),
+        "# 지금까지의 대화\n앞 답의 말투와 길이는 따르지 않습니다.\n" + convo if convo else "",
+        "# 지금 묻는 것\n" + ask)))
 
 
 # ---------- 流式输出 ----------
@@ -293,7 +302,7 @@ def stream(ecfg: dict, text: str, cwd: Path, cancel: threading.Event, on_model=N
     if images and engines.image_mode(ecfg) == "text":
         raise engines.EngineError(tr("当前模型未启用看图，请选择支持图片的模型"))
     if images and engines.image_mode(ecfg) == "claude":
-        text += "\n\n读者附上的图片，请用读图工具查看这些本地文件：\n" + "\n".join(str(path) for path in images)  # i18n-ok
+        text += "\n\n# 그림 파일\n답하기 전에 읽기 도구로 봅니다. 순서대로:\n" + "\n".join(str(path) for path in images)
     try:
         if library_scope and e != "openai":
             ecfg[e]["lean"] = True

@@ -158,6 +158,7 @@
   </section>
   <form hidden>
     <label>模板名称<input name="name" class="input" required></label>
+    <label>使用位置<select name="where" class="input"><option value="both">两处都用</option><option value="study">习题集</option><option value="paper">论文</option></select></label>
     <label>回答要求<textarea name="prompt" class="input" rows="4" required></textarea></label>
     <p class="hint">回答要求会发给模型。模型、思考强度和参考范围在提问框中选择。</p>
     <div class="cf-acts"><button type="button" class="btn sm" data-delete>删除</button><button type="button" class="btn sm" data-cancel>取消</button><button type="submit" class="btn sm accent">保存</button></div>
@@ -253,6 +254,8 @@
 <script src="/web/js/reader/chat-sources.js"></script>
 <script src="/web/js/reader/chat-references.js"></script>
 <script src="/web/js/reader/chat-composer.js"></script>
+<script src="/web/js/reader/pick.js"></script>
+<script src="/web/js/reader/chat-list.js"></script>
 <script src="/web/js/reader/chat.js"></script>
 <script src="/web/js/reader/chat-export.js"></script>
 <script src="/web/js/common/save-export.js"></script>
@@ -280,7 +283,6 @@
 <script src="/web/js/study/surface.js"></script>
 <script src="/web/js/study/mode.js"></script>
 <script src="/web/js/study/schedule.js"></script>
-<script src="/web/js/study/pick.js"></script>
 <script src="/web/js/study/check.js"></script>
 <script src="/web/vendor/study-plot.js"></script>
 <script src="/web/js/study/clip.js"></script>
