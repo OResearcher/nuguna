@@ -10,14 +10,14 @@ const PR = { t: String, esc: String, on() {}, emit() {} };
 const context = { PR, document: { getElementById: () => null }, console };
 context.window = context;
 vm.createContext(context);
-for (const f of ["reader/region-drag.js", "study/pick.js", "study/check.js", "study/finder-list.js", "study/reread.js", "study/problem-form.js"]) vm.runInContext(fs.readFileSync(path.join(js, f), "utf8"), context, { filename: f });
+for (const f of ["reader/region-drag.js", "reader/pick.js", "study/check.js", "study/finder-list.js", "study/reread.js", "study/problem-form.js"]) vm.runInContext(fs.readFileSync(path.join(js, f), "utf8"), context, { filename: f });
 const plain = (v) => JSON.parse(JSON.stringify(v));
 const ids = (list) => plain(list.map((p) => p.id));
 const q = (id, o) => ({ id, page: +id.slice(1, 4), no: String(+id.slice(5)), text: "문제 글이 이만큼 있다", choices: ["가", "나", "다", "라"], answer: { no: 1, text: "가", from: "book" }, ...o });
 const many = (n, page = 1) => Array.from({ length: n }, (_, i) => q("p" + String(page).padStart(3, "0") + "-" + String(i + 1).padStart(2, "0")));
 
 test("검색: 쪽, 번호, 낱말", () => {
-  const list = [q("p003-01", { text: "저항" }), q("p003-12", { text: "코일" }), q("p012-03", { text: "3상 전압", topic: "교류" })], find = (s) => ids(PR.studyPick.filter(list, s));
+  const list = [q("p003-01", { text: "저항" }), q("p003-12", { text: "코일" }), q("p012-03", { text: "3상 전압", topic: "교류" })], find = (s) => ids(PR.pick.filter(list, s));
   assert.deepEqual(find(""), ["p003-01", "p003-12", "p012-03"]);
   for (const s of ["12쪽", "12 페이지", "12页", "12p"]) assert.deepEqual(find(s), ["p012-03"], s);
   assert.deepEqual(find("12번"), ["p003-12"]);
@@ -26,7 +26,7 @@ test("검색: 쪽, 번호, 낱말", () => {
 });
 
 test("Shift 로 고르면 사이의 줄까지, 끄면 사이의 줄까지 풀린다", () => {
-  const { toggle, coverage } = PR.studyPick, rows = ["a", "b", "c", "d"];
+  const { toggle, coverage } = PR.pick, rows = ["a", "b", "c", "d"];
   const on = toggle(new Set(["a"]), rows, "c", true, "a");
   assert.deepEqual([...on].sort(), ["a", "b", "c"]);
   assert.equal(coverage(on, rows), "some");
@@ -34,7 +34,7 @@ test("Shift 로 고르면 사이의 줄까지, 끄면 사이의 줄까지 풀린
   assert.deepEqual([...toggle(new Set(), rows, "d", true, "")], ["d"]);
 });
 
-test("한 번에 보내는 수만큼 나눈다", () => assert.deepEqual(plain(PR.studyPick.chunk([1, 2, 3, 4, 5], 2)), [[1, 2], [3, 4], [5]]));
+test("한 번에 보내는 수만큼 나눈다", () => assert.deepEqual(plain(PR.pick.chunk([1, 2, 3, 4, 5], 2)), [[1, 2], [3, 4], [5]]));
 
 test("확인 필요: 책의 대다수와 다른 문제만, 맞다고 한 문제는 빼고", () => {
   const list = many(12);

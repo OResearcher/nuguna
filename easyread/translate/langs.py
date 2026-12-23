@@ -72,6 +72,17 @@ def listing() -> list[dict]:
     return [{"id": k, "name": v[0]} for k, v in TARGETS.items()]
 
 
+def reply_name(meta: dict | None) -> str:
+    """reply_lang 과 같은 언어를 그 언어의 제 이름（한국어, English）으로. 한국어로 쓴 지시문에 넣는다."""
+    meta = meta or {}
+    if meta.get("target") in TARGETS:
+        return TARGETS[meta["target"]][0]
+    if meta.get("title_zh"):
+        return TARGETS[DEFAULT][0]
+    from ..app import i18n
+    return TARGETS[valid(i18n.lang())][0]
+
+
 def reply_lang(meta: dict | None) -> str:
     """问 AI、整理笔记用什么语言回答：论文翻过就用译文语言，没翻过跟界面语言。提示词里的称呼。"""
     meta = meta or {}

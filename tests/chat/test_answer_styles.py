@@ -1,5 +1,6 @@
 """回答方式从 HTTP 请求、提示词、流式输出一直保留到对话和页边笔记。"""
 import contextlib
+import copy
 import json
 import tempfile
 import threading
@@ -12,6 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from easyread.chat import answer_styles, chat, chat_store
+from easyread.server import settings_api
 from easyread.server.server import Handler
 from easyread.library.store import Workspace, write_json_atomic
 
@@ -32,119 +34,105 @@ class AnswerStyleTest(unittest.TestCase):
             {"id": "c", "type": "para", "page": 6, "en": "A final limitation.", "zh": "局限"},
         ]})
 
+    def ask(self, text="这篇论文说了什么", anchor="b", quote="引用", engine="openai", **more):
+        return chat.prompt(self.ws, [*more.pop("before", []), {"role": "user", "content": text}], anchor, quote, engine, **more)
+
     def test_explicit_selection_does_not_attach_the_whole_paper(self):
-        messages = [{"role": "user", "content": "解释这句"}]
-        for style in answer_styles.VALUES:
-            selected = chat.prompt(self.ws, messages, "b", "引用", "openai", answer_style=style, context_scope="selection")
+        for style in answer_styles.PROMPTS["paper"]:
+            selected = self.ask(answer_style=style, context_scope="selection")
             self.assertIn("A source fact", selected)
             self.assertIn("引用", selected)
             self.assertNotIn("A final limitation.", selected)
-            self.assertIn("A final limitation.", chat.prompt(self.ws, messages, None, "", "openai", answer_style=style))
+            self.assertIn("A final limitation.", self.ask(anchor=None, quote="", answer_style=style))
 
-    def test_prompt_switches_language_without_losing_source_or_history(self):
-        messages = [{"role": "assistant", "content": "Previous answer in English."}, {"role": "user", "content": "总结论文"}]
-        for engine in ("openai", "claude", "codex"):
-            with self.subTest(engine=engine):
-                normal = chat.prompt(self.ws, messages, "b", "引用", engine)
-                ste = chat.prompt(self.ws, messages, "b", "引用", engine, answer_style="ste100")
-                self.assertIn("用中文，直接", normal)
-                self.assertNotIn("本次使用 ASD-STE100", normal)
-                self.assertIn("当前已导入的正文", normal)
-                self.assertIn("A final limitation.", normal)
-                self.assertNotIn("用中文，直接", ste)
-                self.assertIn("只输出中文回答，不附英文答案", ste)
-                self.assertNotIn("## English (ASD-STE100)", ste)
-                for fact in ("Previous answer in English.", "A source fact with $x$.", "引用", "A test condition.", "2%", "$$y=2x$$", "A final limitation."):
-                    self.assertIn(fact, ste)
-                self.assertIn("每句表达一个主要意思", ste)
-                self.assertIn("不要把英文的词数限制机械地套到中文", ste)
-                self.assertIn("不要声称", ste)
-
-    def test_standard_question_keeps_later_sections_with_or_without_selection(self):
+    def test_each_style_keeps_source_and_history(self):
+        before = [{"role": "assistant", "content": "Previous answer in English."}]
         for engine in ("openai", "claude", "codex", "opencode", "zcode"):
-            for anchor, quote in ((None, ""), ("b", "A source fact")):
-                with self.subTest(engine=engine, anchor=anchor):
-                    text = chat.prompt(self.ws, [{"role": "user", "content": "Which metrics were used?"}], anchor, quote, engine)
-                    for fact in ("A test condition.", "Test results", "2%", "A final limitation."):
-                        self.assertIn(fact, text)
-                    self.assertIn("不限制可参考的论文范围", text)
-                    if engine in ("claude", "codex"):
-                        self.assertIn("paper.json", text)
+            for style, text in answer_styles.PROMPTS["paper"].items():
+                with self.subTest(engine=engine, style=style):
+                    got = self.ask(engine=engine, answer_style=style, before=before)
+                    self.assertIn(text.splitlines()[2], got)
+                    for fact in ("Previous answer in English.", "A source fact with $x$.", "引用", "A test condition.", "Test results", "2%", "$$y=2x$$", "A final limitation."):
+                        self.assertIn(fact, got)
+                    self.assertIn("범위를 좁히지 않습니다", got)
+                    self.assertEqual("paper.json" in got, engine != "openai")
+                    self.assertIn("$TeX$", got)
 
-    def test_xray_mode_reconstructs_and_checks_instead_of_summarizing(self):
-        messages = [{"role": "assistant", "content": "Previous answer in English."}, {"role": "user", "content": "这个设计为什么长这样"}]
-        for engine in ("openai", "claude", "codex"):
-            with self.subTest(engine=engine):
-                xr = chat.prompt(self.ws, messages, "b", "引用", engine, answer_style="xray")
-                self.assertIn("本次使用精读问答模式", xr)
-                self.assertNotIn("本次使用 ASD-STE100", xr)
-                self.assertNotIn("用中文，直接", xr)
-                # 精读和简明回答一样，要拿到整篇正文作依据
-                self.assertIn("当前已导入的正文", xr)
-                for fact in ("Previous answer in English.", "A source fact with $x$.", "引用", "A test condition.", "2%", "$$y=2x$$", "A final limitation."):
-                    self.assertIn(fact, xr)
-                # 还原作者出发点、分清承重和装饰
-                self.assertIn("先还原作者的出发点", xr)
-                self.assertIn("承重和装饰", xr)
-                # 公式要落到能手算的例子，而不是停在符号层面
-                self.assertIn("能手算的微型例子", xr)
-                # 对照条件、测试集选型、泄漏都要查
-                for check in ("基线的对照条件是否对齐", "只在测试集上挑的", "预处理有没有看过测试集"):
-                    self.assertIn(check, xr)
-                # 没报告的就说没报告，不许补一个像样的数字
-                self.assertIn("论文没有报告", xr)
-                self.assertIn("不要用常识补一个看着合理的数字", xr)
-                # 语气强度照录
-                self.assertIn('“可能”不写成“确定”', xr)
+    def test_instructions_are_korean_and_the_answer_language_follows_the_paper(self):
+        self.ws.update("paper", lambda p: p.update(blocks=[], meta={"target": "en"}))
+        for style in answer_styles.PROMPTS["paper"]:
+            got = self.ask(anchor=None, quote="", text="why?", engine="claude", answer_style=style)
+            self.assertIn("English로", got)
+            self.assertNotRegex(got, "[\u4e00-\u9fff]")
+        for target, name in (("ko", "한국어로"), ("ja", "日本語로"), ("zh", "简体中文로")):
+            for mode, styles in answer_styles.PROMPTS.items():
+                for style in styles:
+                    text = answer_styles.text(style, {"target": target}, mode)
+                    self.assertNotIn("{lang}", text)
+                    self.assertTrue(mode == "study" or name in text)
+            self.assertIn(name, answer_styles.text("custom-x", {"target": target}, custom_prompt="표로"))
 
-    def test_ste_context_only_includes_annotations_when_the_question_requests_them(self):
+    def test_old_names_and_styles_of_the_other_mode(self):
+        parse = answer_styles.parse
+        self.assertEqual([parse(x) for x in (None, "ste100", "xray", "hint", "custom-1")], ["standard", "brief", "deep", "hint", "custom-1"])
+        self.assertEqual([parse("xray", "study"), parse("deep", "study"), parse("hint", "paper"), parse("ste100", "study")], ["standard", "standard", "standard", "brief"])
+
+    def test_settings_keep_a_default_for_each_mode(self):
+        row = {"id": "custom-1", "name": "표", "prompt": "표로"}
+        old = answer_styles.settings({"templates": [row, {"id": "bad"}], "default": "xray"})
+        self.assertEqual(old, {"templates": [{**row, "where": "both"}], "defaults": {"paper": "deep", "study": "standard"}})
+        only = {**row, "where": "paper"}
+        got = answer_styles.settings({"templates": [only], "defaults": {"paper": "custom-1", "study": "custom-1"}})
+        self.assertEqual(got["defaults"], {"paper": "custom-1", "study": "standard"})
+        self.assertEqual(answer_styles.settings(None), {"templates": [], "defaults": {"paper": "standard", "study": "standard"}})
+
+    def test_templates_and_defaults_are_saved_per_mode(self):
+        saved = {"answer_prompts": {"templates": [{"id": "custom-old", "name": "옛것", "prompt": "p"}], "default": "ste100"}}
+        with patch.object(settings_api.config, "load", side_effect=lambda: copy.deepcopy(saved)), patch.object(settings_api.config, "save", side_effect=saved.update):
+            call = settings_api.save_answer_template
+            self.assertEqual(call({"action": "default", "mode": "study", "id": "hint"})["defaults"], {"paper": "brief", "study": "hint"})
+            call({"id": "custom-new", "name": "표", "prompt": "표로", "where": "study"})
+            self.assertEqual(call({"action": "default", "mode": "study", "id": "custom-new"})["defaults"]["study"], "custom-new")
+            self.assertEqual(call({"action": "default", "mode": "paper", "id": "custom-new"})["defaults"]["paper"], "standard")
+            old = {"id": "custom-old", "name": "옛것", "prompt": "p"}  # 쓸 곳이 없던 때 화면에 띄워 둔 것도 고칠 수 있다
+            self.assertEqual(call({"action": "update", **old, "name": "새 이름", "previous": old})["templates"][0], {**old, "name": "새 이름", "where": "both"})
+            self.assertEqual(call({"action": "delete", "id": "custom-new"})["defaults"]["study"], "standard")
+            for bad in ({"action": "default", "mode": "x", "id": "hint"}, {"id": "custom-z", "name": "z", "prompt": "z", "where": "x"}, {"action": "update", **old, "previous": old}):
+                with self.assertRaises(ValueError):
+                    call(bad)
+
+    def test_annotations_come_only_when_the_question_asks_for_them(self):
         write_json_atomic(self.ws.root / "reader.json", {"notes": {
             "r": {"anchor": "b", "quote": "red selection", "body": "red private note", "color": "pink"},
             "b": {"anchor": "c", "quote": "blue selection", "body": "blue private note", "color": "blue"},
         }})
-        for style in ("standard", "ste100", "xray"):
-            with self.subTest(style=style):
-                plain = chat.prompt(self.ws, [{"role": "user", "content": "总结论文"}], "b", "", "openai", answer_style=style)
-                self.assertNotIn("red private note", plain)
-                self.assertNotIn("blue private note", plain)
-                red = chat.prompt(self.ws, [{"role": "user", "content": "我标红的那些有什么联系"}], "b", "", "openai", answer_style=style)
+        plain = self.ask("总结论文")
+        self.assertNotIn("private note", plain)
+        self.assertIn("빨간색 1, 파란색 1", plain)
+        for text in ("我标红的那些有什么联系", "빨간색으로 표시한 것들은 무슨 관계야?", "How are the red ones related?"):
+            with self.subTest(text=text):
+                red = self.ask(text)
                 self.assertIn("red private note", red)
                 self.assertNotIn("blue private note", red)
+        self.assertIn("blue private note", self.ask("내가 밑줄 친 것을 이어 줘"))
+        self.assertEqual(chat.wants_marks("왜 이 값이 커져?"), (False, None))
 
-    def test_all_modes_and_engines_require_renderable_math_output(self):
-        for engine in ("openai", "claude", "codex"):
-            for style in ("standard", "ste100", "xray"):
-                with self.subTest(engine=engine, style=style):
-                    prompt = chat.prompt(self.ws, [{"role": "user", "content": "推导这个公式"}], "eq", "", engine, answer_style=style)
-                    self.assertIn("行内公式只用 $TeX$", prompt)
-                    self.assertIn("行间公式只用 $$TeX$$", prompt)
-                    self.assertIn("不要用 \\(\\) 或 \\[\\]", prompt)
-                    self.assertIn("不要把公式放进反引号或代码块", prompt)
-                    self.assertIn("不要在公式中插入空行", prompt)
-
-    def test_ste_prompt_preserves_source_conditions_and_requirement_strength(self):
-        source = "At room temperature, this design may reduce loss. Only some devices were tested. The operator should check the sample. Use no more than 5 V."
-        self.ws.update("paper", lambda p: p.update(blocks=[{"id": "p1", "type": "para", "page": 1, "en": source}]))
-        for engine in ("openai", "claude", "codex"):
-            with self.subTest(engine=engine):
-                prompt = chat.prompt(self.ws, [{"role": "user", "content": "所有器件都能降低损耗吗？"}], None, "", engine, answer_style="ste100")
-                self.assertIn(source, prompt)
-                self.assertIn('“可能”不能改成“确定”', prompt)
-                self.assertIn('“建议”不能改成“必须”', prompt)
-                self.assertIn('“部分”不能改成“全部”', prompt)
-                self.assertIn("准确性优先于简短", prompt)
-                self.assertIn("不补造原文未说明", prompt)
+    def test_strength_and_conditions_are_protected_even_when_short(self):
+        got = self.ask(answer_style="brief")
+        for rule in ("단위", "조건", '"일부"를 "모두"로 적지 않습니다'):
+            self.assertIn(rule, got)
+        self.assertIn("논문에 보고되지 않았다", self.ask(answer_style="deep"))
 
     def test_long_paper_excerpt_is_bounded_and_keeps_late_results(self):
         blocks = [{"id": f"p{i}", "type": "para", "page": i + 1,
                    "en": f"Start{i}. " + "middle " * 2000 + f" Final{i}."} for i in range(50)]
         self.ws.update("paper", lambda p: p.update(blocks=blocks))
         excerpt = chat._paper_context(self.ws)
-        self.assertIn("正文节选", excerpt)
-        self.assertIn("不能视为已读", excerpt)
+        self.assertIn("본문 발췌", excerpt)
+        self.assertIn("읽은 것으로 치지 않습니다", excerpt)
         self.assertIn("Start0.", excerpt)
         self.assertIn("Final49.", excerpt)
-        self.assertLessEqual(len(excerpt.split("：\n\n", 1)[1]), chat.PAPER_BUDGET)
+        self.assertLessEqual(len(excerpt.split("\n\n", 1)[1]), chat.PAPER_BUDGET)
 
     def test_legacy_messages_do_not_inherit_later_ste_badges(self):
         write_json_atomic(self.ws.root / "chat.json", {"messages": [
@@ -152,13 +140,13 @@ class AnswerStyleTest(unittest.TestCase):
         ]})
         chat_store.append(self.ws, "t-first", {"content": "新问题", "answer_style": "ste100"}, ANSWER, "m", "Model")
         saved = chat_store.get(self.ws, "t-first")
-        self.assertEqual(saved["answer_style"], "ste100")
-        self.assertEqual([m["answer_style"] for m in saved["messages"]], ["standard", "standard", "ste100", "ste100"])
+        self.assertEqual(saved["answer_style"], "brief")
+        self.assertEqual([m["answer_style"] for m in saved["messages"]], ["standard", "standard", "brief", "brief"])
 
     def test_partially_imported_paper_identifies_missing_pages(self):
         self.ws.update("paper", lambda p: p.update(meta={"page_count": 12}, translation={"done_pages": [1, 2]}))
         text = chat._paper_context(self.ws)
-        self.assertIn("只完成整理 2 / 12 页", text)
+        self.assertIn("12쪽 가운데 2쪽만 정리됨", text)
 
     def test_note_question_reply_keeps_chinese_answer_and_formula(self):
         write_json_atomic(self.ws.root / "reader.json", {"notes": {"n1": {"id": "n1", "anchor": "b", "kind": "question", "body": "explain"}}})
@@ -199,41 +187,39 @@ class AnswerStyleTest(unittest.TestCase):
                 patch("easyread.server.server.chat.stream", side_effect=lambda *a: iter([ANSWER[:35], ANSWER[35:]])) as stream:
             events = self.post({"text": "总结论文", "anchor": "b", "answer_style": "ste100"})
             tid = events[0]["thread"]
-            self.assertEqual(events[0]["answer_style"], "ste100")
+            self.assertEqual(events[0]["answer_style"], "brief")
             self.assertEqual("".join(e.get("t", "") for e in events), ANSWER)
             saved = chat_store.get(self.ws, tid)
-            self.assertEqual(saved["answer_style"], "ste100")
+            self.assertEqual(saved["answer_style"], "brief")
             self.assertEqual(saved["messages"][-1]["content"], ANSWER)
             chat_store.pin(self.ws, tid, events[-1]["id"])
             self.assertEqual(self.ws.load("discussion")["entries"][0]["body"], ANSWER)
             inherited = self.post({"thread": tid, "text": "再解释一下"})
-            self.assertEqual(inherited[0]["answer_style"], "ste100")
-            self.assertIn("本次使用 ASD-STE100", stream.call_args.args[1])
+            self.assertEqual(inherited[0]["answer_style"], "brief")
+            self.assertIn("네 문장을 넘기지 않습니다", stream.call_args.args[1])
             standard = self.post({"thread": tid, "text": "普通解释", "answer_style": "standard"})
             self.assertEqual(standard[0]["answer_style"], "standard")
-            self.assertNotIn("本次使用 ASD-STE100", stream.call_args.args[1])
+            self.assertNotIn("네 문장을 넘기지 않습니다", stream.call_args.args[1])
             saved = chat_store.get(self.ws, tid)
             self.assertEqual(saved["answer_style"], "standard")
-            self.assertEqual(saved["messages"][1]["answer_style"], "ste100")
+            self.assertEqual(saved["messages"][1]["answer_style"], "brief")
 
     def test_every_declared_mode_round_trips_through_the_server(self):
         self.start_server()
         engine = {"engine": "openai"}
         model = {"id": "m", "name": "Model", "engine": "openai", "model": "test"}
-        for style in answer_styles.VALUES:
+        for style in answer_styles.PROMPTS["paper"]:
             with self.subTest(style=style), patch("easyread.server.server.config.load", return_value={}), \
                     patch("easyread.server.server.chat_models.engine_cfg", return_value=(engine, model)), \
                     patch("easyread.server.server.chat.stream", side_effect=lambda *a: iter([ANSWER])) as stream:
                 events = self.post({"text": "总结论文", "anchor": "b", "answer_style": style})
                 self.assertEqual(events[0]["answer_style"], style)
                 self.assertEqual(chat_store.get(self.ws, events[0]["thread"])["answer_style"], style)
-                # 只有要把整篇正文一起发给模型的模式，提示词里才带得上正文
-                sent = stream.call_args.args[1]
-                self.assertEqual("当前已导入的正文" in sent, style in answer_styles.WHOLE_PAPER)
+                self.assertIn("지금까지 들여온 본문 전체", stream.call_args.args[1])
 
     def test_invalid_mode_is_http_400_before_any_model_call(self):
         self.start_server()
-        for value in ("unknown", "", ["ste100"], {"style": "ste100"}):
+        for value in ("unknown", "", ["brief"], {"style": "brief"}):
             with self.subTest(value=value), patch("easyread.server.server.config.load") as cfg, \
                     patch("easyread.server.server.chat.stream") as stream:
                 with self.assertRaises(urllib.error.HTTPError) as result:

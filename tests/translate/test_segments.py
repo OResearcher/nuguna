@@ -251,7 +251,7 @@ class SkipHeadTest(unittest.TestCase):
             glossary=[{"en": "Librium", "s": "利眠宁"}, {"en": "only_en"}, "bad"],
         ))
         self.assertNotIn("已有术语表", prompts._context(self.ws, [2]))
-        self.assertNotIn("术语表：", chat._context(self.ws, "p1-1", ""))
+        self.assertNotIn("용어표: ", chat._context(self.ws, "p1-1", ""))
         retrans_prompt, _ = prompts.retranslate(self.ws, "p1-1", "")
         self.assertIn("术语表：\n", retrans_prompt)
 
@@ -279,7 +279,7 @@ class SkipHeadTest(unittest.TestCase):
             {"en": "bias", "zh": "偏差"},
         ])
         self.assertIn("已有术语表（必须沿用）：Librium = 利眠宁；standard error = 标准误差；bias = 偏差", prompts._context(self.ws, [2]))
-        self.assertIn("术语表：Librium = 利眠宁；standard error = 标准误差；bias = 偏差", chat._context(self.ws, "p1-1", ""))
+        self.assertIn("용어표: Librium = 利眠宁; standard error = 标准误差; bias = 偏差", chat._context(self.ws, "p1-1", ""))
         retrans_prompt, _ = prompts.retranslate(self.ws, "p1-1", "")
         self.assertIn("术语表：Librium = 利眠宁；standard error = 标准误差；bias = 偏差", retrans_prompt)
 

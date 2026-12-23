@@ -186,6 +186,11 @@ def target(ws) -> str:
     return langs.reply_lang((ws.load("paper") or {}).get("meta"))
 
 
+def target_name(ws) -> str:
+    """target 과 같은 언어를 제 이름（한국어）으로."""
+    return langs.reply_name((ws.load("paper") or {}).get("meta"))
+
+
 def overview(ws, jobs: list[dict]) -> dict:
     """GET study의 응답. token은 server가 넣는다."""
     meta = (ws.load("paper") or {}).get("meta") or {}

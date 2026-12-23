@@ -281,10 +281,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {**ws.versions(), "library_status": app.location.status,
                                         "figure_images_enabled": (config.load().get("figure_images") or {}).get("enabled") is True})
             if action == "chat":
-                return self._json(200, {"threads": chat_store.threads(ws), **chat_models.listing(config.load()), "limits": usage.latest()})
+                return self._json(200, {"threads": chat_store.threads(ws), "trash": chat_store.trashed(ws), **chat_models.listing(config.load()), "limits": usage.latest()})
             if action == "answer-templates":
                 meta = (ws.load("paper") or {}).get("meta")
-                return self._json(200, {key: answer_styles.builtin_prompt(key, meta) for key in answer_styles.VALUES})
+                return self._json(200, {mode: {key: answer_styles.builtin_prompt(key, meta, mode) for key in styles}
+                                        for mode, styles in answer_styles.PROMPTS.items()})
             if action == "log":
                 return self._json(200, {"text": tail(ws.root / "job.log", 300)})
             if action == "export":

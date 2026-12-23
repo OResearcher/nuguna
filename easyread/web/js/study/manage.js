@@ -3,7 +3,7 @@
    서버: GET study/manage, POST study/drop·restore·clean·reveal, 모든 책은 /api/study/…（manage.py）. 문제·표시·고친 답·채팅·형광펜은 건드리지 않는다. */
 (function (PR) {
   "use strict";
-  const { filter: filterLessons, chunk, byPage, toggle: pick, coverage } = PR.studyPick;  // 문제 찾기와 같이 쓰는 셈（pick.js）
+  const { filter: filterLessons, chunk, byPage, toggle: pick, coverage } = PR.pick;  // 문제 찾기와 같이 쓰는 셈（pick.js）
 
   /* ---------- 순수 함수（시험이 직접 부른다） ---------- */
   function fmtSize(n) {

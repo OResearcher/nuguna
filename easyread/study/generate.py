@@ -4,7 +4,6 @@ from __future__ import annotations
 from ..engines import engines
 from ..app.i18n import tr
 from . import files, normalize, pictures, prompts, reread
-from .board import store as boards
 
 
 def vision(ecfg: dict) -> dict:
@@ -49,23 +48,3 @@ def read_problem(ws, key: str, ask: dict, ecfg: dict, by: dict, cancel, meter=No
     reread.hold(ws, key, ask["kind"], got, by, ask["hint"])
 
 
-def _plain(v, limit: int = 120) -> str:
-    """채팅 요청에서 온 짧은 글. 글이 아니면 비우고, 줄바꿈은 공백으로."""
-    return " ".join(v.split())[:limit] if isinstance(v, str) else ""
-
-
-def chat_study(ws, study) -> dict | None:
-    """채팅 요청의 study={problem, step, values, picked} 를 다듬는다. 틀리거나 없는 문제면 None."""
-    if not isinstance(study, dict) or not files.is_pid(study.get("problem")) or not files.problem(ws, study["problem"]):
-        return None
-    out = {"problem": study["problem"], "step": _plain(study.get("step"), 40), "picked": _plain(study.get("picked"))}
-    values = study.get("values")
-    if isinstance(values, dict):
-        out["values"] = {str(k)[:40]: round(float(v), 6) for k, v in list(values.items())[:20] if isinstance(v, (int, float)) and not isinstance(v, bool)}
-    return {k: v for k, v in out.items() if v}
-
-
-def chat_context(ws, study: dict, tools: bool = False) -> str:
-    """다듬은 study → 프롬프트에 붙일 글. tools 면 nuguna 도구로 고치라고 안내한다."""
-    pid = study["problem"]
-    return prompts.chat_context(files.problem(ws, pid), boards.load(ws, pid), study, files.target(ws), tools)

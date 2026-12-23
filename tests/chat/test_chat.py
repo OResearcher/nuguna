@@ -57,7 +57,7 @@ class ChatStreamTest(unittest.TestCase):
             chat_store.append(ws, "t2", {"content": "新问题"}, "新回答", "opus", "Claude Opus 5.5")
             ts = chat_store.threads(ws)
             self.assertEqual([t["title"] for t in ts], ["新问题", "旧问题"])
-            chat_store.delete(ws, "t-first")
+            chat_store.delete(ws, ["t-first"])
             self.assertEqual(len(chat_store.threads(ws)), 1)
         finally:
             shutil.rmtree(root, ignore_errors=True)
@@ -76,12 +76,12 @@ class ChatStreamTest(unittest.TestCase):
             refs = [{"anchor": "b", "quote": ""}, {"anchor": "c", "quote": "丙"}]
             plain = chat.prompt(ws, [{"role": "user", "content": "这两段什么关系"}], "b", "", "openai", refs)
             self.assertNotIn("红色重点", plain)           # 没问到标记，就不带
-            self.assertIn("2 处标记", plain)
-            self.assertIn("[c] 读者选中：「丙」", plain)   # 引用的第二段也在
+            self.assertIn("표시가 2곳", plain)
+            self.assertIn("[c] 고른 글: 「丙」", plain)   # 引用的第二段也在
             study = chat._context(ws, "study/p/q1/s1", "작은 m", [{"anchor": "study/p/q1/s1", "quote": "작은 m"}, {"anchor": "study/p/q2/s1", "quote": "큰 M"}])
-            self.assertIn("读者选中的原话：「작은 m」", study)
-            self.assertIn("[study/p/q2/s1] 读者选中：「큰 M」", study)
-            self.assertNotIn("所在段落", study)          # 习题集锚点没有论文块
+            self.assertIn("읽는 사람이 고른 글: 「작은 m」", study)
+            self.assertIn("[study/p/q2/s1] 고른 글: 「큰 M」", study)
+            self.assertNotIn("들어 있는 문단", study)          # 习题集锚点没有论文块
             red = chat.prompt(ws, [{"role": "user", "content": "我标红的那些有什么联系"}], None, "", "openai")
             self.assertIn("红色重点", red)
             self.assertNotIn("黄色句子", red)              # 只带问到的颜色

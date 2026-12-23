@@ -1,5 +1,5 @@
 /* 右侧“问 AI”面板：边读边和模型实时对话，回答逐字流出来。
-   - 多个对话：顶部点标题展开对话列表，可以新建、切换、改名、删除（存在论文目录的 chat.json）。
+   - 多个对话：顶部点标题展开对话列表（chat-list.js），可以新建、切换、改名、删除（存在论文目录的 chat.json）。
    - 模型：输入框左下角切换，名单在“设置 → 模型”里配（默认 Claude Opus 5.5 / Sonnet 5.5 / GPT）。
    - 上下文：侧栏默认提问整篇论文；可以引用多段——选中文字点“问 AI”、段落操作条的“问 AI”，
      或者把选中的文字直接拖进输入框，每段一个小标签，可以逐个去掉。
@@ -14,6 +14,8 @@
   const styleOfThread = t => styles.resolve(t?.answer_style);
   let defaultStyle = "standard", pickedStyle = false;
   Object.assign(st, { chatOptions: {}, effortOpen: false, catalog: null });
+  const mode = PR.mode === "study" ? "study" : "paper";
+  const list = PR.createChatList(st, { render: () => render(), left: () => { resetAttachments(); st.cur = null; st.scope = null; st.answerStyle = defaultStyle; pickedStyle = false; } });
   const imageDraft = PR.createChatImages(st, panel, render, () => focusInput());
   const imagesHtml = imageDraft.html;
   const fileDraft = PR.createChatDocuments(st, panel, render, imageDraft.add);
@@ -61,7 +63,7 @@
     try {
       const d = await PR.api("/api/p/" + PR.pid + "/chat");
       // 设置变更只刷新模型，不能覆盖尚未发送的模式或正在流式回答的对话。
-      if (!modelsOnly) st.threads = d.threads || [];
+      if (!modelsOnly) { st.threads = d.threads || []; st.trash = d.trash || []; }
       defaultStyle = styles.configure(d.answer_prompts);
       st.answerStyle = !st.cur && !pickedStyle ? defaultStyle : styles.resolve(st.answerStyle);
       st.models = d.models || []; st.def = d.default; st.limits = d.limits || null;
@@ -123,13 +125,7 @@
     const t = thread();
     return '<div class="ch-head"><button class="ch-title" data-c="list" title="' + PR.t("全部对话") + '">' + PR.icon("menu", "sm") + "<span>" + PR.md(t ? t.title : PR.t("新对话"), { cite: false, xref: false }) + "</span>" + PR.icon("chevron", "sm") + "</button>" +
       '<span class="grow"></span><button class="btn icon" data-c="new" title="' + PR.t("新对话") + '">' + PR.icon("plus", "sm") + '</button><button class="btn icon" data-c="close" title="' + PR.t("关闭") + '">×</button></div>' +
-      (st.listOpen ? listHtml() : "");
-  }
-  function listHtml() {
-    const rows = st.threads.map((t) => '<div class="ch-thread' + (t.id === st.cur ? " on" : "") + '" data-t="' + PR.esc(t.id) + '"><div class="tt">' + PR.md(t.title, { cite: false, xref: false }) + "</div>" +
-      '<div class="tm">' + PR.t("{n} 问", { n: Math.round((t.messages || []).length / 2) }) + " · " + PR.esc(when(t.updated)) + "</div>" +
-      '<button class="tx" data-c="rename" title="' + (st.streaming ? PR.t("请先停止当前回答") : PR.t("改名")) + '"' + (st.streaming ? ' disabled' : '') + '>' + PR.icon("edit", "sm") + '</button><button class="tx" data-c="del" title="' + (st.streaming ? PR.t("请先停止当前回答") : PR.t("删除")) + '"' + (st.streaming ? ' disabled' : '') + '>' + PR.icon("trash", "sm") + "</button></div>").join("");
-    return '<div class="ch-list"><button class="ch-thread newt" data-c="new">' + PR.icon("plus", "sm") + PR.t("新对话") + "</button>" + (rows || '<div class="hint" style="padding:10px 12px">' + PR.t("还没有对话。") + "</div>") + "</div>";
+      (st.listOpen ? list.html() : "");
   }
   const copyLabel = () => PR.icon("copy", "sm") + PR.t("复制");
   async function copyAnswer(button, content) {
@@ -214,6 +210,7 @@
     el.innerHTML = headHtml() + '<div class="ch-scroll" id="chatList">' + (msgs.length ? msgs.map(msgHtml).join("") : st.loaded ? emptyHtml() : '<p class="hint" style="padding:20px">' + PR.t("加载中…") + "</p>") + "</div>" + composerHtml();
     const box = PR.$("#chatList");
     box.scrollTop = box.scrollHeight;
+    list.settle();
     const styleMenu = PR.$(".ch-style-menu");
     if (styleMenu?.offsetParent) {
       const trigger = PR.$('[data-c="style"]');
@@ -258,6 +255,7 @@
     let t = thread();
     if (!t) { t = { id: null, title: text.slice(0, 22), messages: [], updated: PR.nowIso() }; st.threads.unshift(t); }
     t.answer_style = answerStyle;
+    t.mode = mode;
     t.model = modelId;
     t.chat_options = chatOptions;
     const sourceScope = only ? null : st.scope;
@@ -274,7 +272,7 @@
     try {
       const res = await fetch("/api/p/" + PR.pid + "/chat", {
         method: "POST", signal: ctrl.signal, headers: { "Content-Type": "application/json", "X-Token": PR.token || "" },
-        body: JSON.stringify({ library_scope: sourceScope, context_scope: refs.length ? "selection" : "paper", thread: t.local ? null : t.id, text, anchor: user.anchor, quote: user.quote, refs, note: noteId || null, model: modelId, answer_style: answerStyle, chat_options: chatOptions, images, documents, ...studyFields }),
+        body: JSON.stringify({ mode, library_scope: sourceScope, context_scope: refs.length ? "selection" : "paper", thread: t.local ? null : t.id, text, anchor: user.anchor, quote: user.quote, refs, note: noteId || null, model: modelId, answer_style: answerStyle, chat_options: chatOptions, images, documents, ...studyFields }),
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "HTTP " + res.status);
       const reader = res.body.getReader(), dec = new TextDecoder();
@@ -336,7 +334,8 @@
     if (c === "attach") return PR.$("#chatFileInput")?.click();
     if (c === "unfile") { st.documents.splice(Number(b.dataset.i), 1); st.fileError = ""; return render(); }
     if (c === "unimage") { st.images.splice(Number(b.dataset.i), 1); st.imageError = ""; render(); return focusInput(); }
-    if (c === "list") { st.listOpen = !st.listOpen; st.menuOpen = st.styleOpen = false; return render(); }
+    if (list.act(c, b, e)) return;
+    if (c === "list") { list.reset(); st.listOpen = !st.listOpen; st.menuOpen = st.styleOpen = false; return render(); }
     if (c === "new") { if (st.streaming) return; st.chatOptions = {}; st.scope = null; st.effortOpen = false; st.cur = null; st.listOpen = false; st.model = st.def; st.answerStyle = defaultStyle; pickedStyle = false; st.styleOpen = false; st.refs = []; resetAttachments(); st.draft = ""; composer.write(""); render(); return focusInput(); }
     if (c === "manage-templates" && !st.streaming) {
       st.styleOpen = false;
@@ -353,6 +352,8 @@
       st.styleOpen = false;
       const t = thread();
       if (t) t.answer_style = st.answerStyle;
+      defaultStyle = st.answerStyle;
+      styles.remember(st.answerStyle);
       return render();
     }
     if (c === "effort-level") { if (st.streaming) return; const m = modelOf(st.model); st.chatOptions.reasoning_effort = b.dataset.effort === PR.chatEffort.fallback(st, m) && !m.reasoning_effort ? "" : b.dataset.effort; return render(); }  // 菜单不关；点的就是默认档就不传，跟着 CLI
@@ -367,7 +368,7 @@
     if (c === "go") return PR.surfaces.go(b.dataset.anchor);
     if (c === "study") return PR.emit("chat-study-open", { problem: b.dataset.problem, scene: b.dataset.scene });
     if (c === "unstudy") { st.studyOff = PR.chatContext?.()?.study.problem; PR.chatRefresh(); return focusInput(); }
-    if ((c === "rename" || c === "del") && st.streaming) return PR.toast(PR.t("请先停止当前回答，再修改对话"));
+    if ((c === "rename" || c === "del") && st.streaming && row?.dataset.t === st.cur) return PR.toast(PR.t("请先停止当前回答，再修改对话"));
     if (c === "rename" && row) {
       const t = st.threads.find((x) => x.id === row.dataset.t);
       if (!t) return;
@@ -375,15 +376,7 @@
       if (title) { t.title = title; if (!t.local) await PR.api("/api/p/" + PR.pid + "/chat/rename", { method: "POST", body: { thread: t.id, title: t.title } }); render(); }
       return;
     }
-    if (c === "del" && row) {
-      const t = st.threads.find((x) => x.id === row.dataset.t);
-      if (!t) return;
-      if (!(await PR.confirm({ title: PR.t("删除这个对话？"), body: PR.t("「{title}」。已经放到页边的讨论不受影响。", { title: t.title }), ok: PR.t("删除"), danger: true, at: row }))) return;
-      if (!t.local) await PR.api("/api/p/" + PR.pid + "/chat/delete", { method: "POST", body: { thread: t.id } });
-      st.threads = st.threads.filter((x) => x !== t);
-      if (st.cur === t.id) { resetAttachments(); st.cur = null; st.scope = null; st.answerStyle = defaultStyle; pickedStyle = false; }
-      return render();
-    }
+    if (c === "del" && row) return list.remove(row.dataset.t);
     const card = b.closest(".cm.ai");
     const m = card && thread() && thread().messages.find((x) => x.id === card.dataset.id);
     if (c === "export-md" && m) return PR.exportChatMarkdown(st.cur, m.id, b);
@@ -408,6 +401,7 @@
     render();
   });
   document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("dialog[open]") && e.target.closest?.("#chatpanel, body") && !(st.effortOpen || st.menuOpen || st.styleOpen) && list.back()) return;
     if (e.key === "Escape" && (st.effortOpen || st.menuOpen || st.styleOpen)) {
       const styleWasOpen = st.styleOpen;
       st.effortOpen = st.menuOpen = st.styleOpen = false;

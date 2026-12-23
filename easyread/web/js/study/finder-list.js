@@ -18,7 +18,7 @@
     }),
     /* 묶기: 책 순서면 쪽, 개념 순서면 개념. → [{key, rows}] */
     groups(rows, how) {
-      if (how === "book") return PR.studyPick.byPage(rows).map((g) => ({ key: String(g.page), page: g.page, rows: g.rows }));
+      if (how === "book") return PR.pick.byPage(rows).map((g) => ({ key: String(g.page), page: g.page, rows: g.rows }));
       const out = [];
       rows.forEach((p) => { const k = "t:" + (p.topic || ""); let g = out.find((x) => x.key === k); if (!g) out.push(g = { key: k, topic: p.topic || "", rows: [] }); g.rows.push(p); });
       return out;
@@ -28,7 +28,7 @@
   };
   const F = PR.studyFinder, root = document.getElementById("stFind"), box = root && root.querySelector(".sf-list");
   if (!box) return;
-  const S = PR.study, P = PR.studyPick, esc = PR.esc, t = PR.t;
+  const S = PR.study, P = PR.pick, esc = PR.esc, t = PR.t;
   const MARK = { o: "O", tri: "△", x: "X" }, CIRC = "①②③④⑤⑥⑦⑧⑨⑩";
   let query = "", kind = "all", picked = new Set(), last = "", menu = "", asking = "", askVal = "", why = "", page = 0, flash = "", flashTimer = 0, shift = false;
   let opened = new Map(), shown = [], state = { needs: new Map(), gaps: new Map() };

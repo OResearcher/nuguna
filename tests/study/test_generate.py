@@ -158,47 +158,6 @@ class ScanTest(Base):
         self.assertEqual(self.saved["save_page"].call_args.args[2], [])
 
 
-class ChatContextTest(Base):
-    def setUp(self):
-        super().setUp()
-        self.board = sample.board("p012-01")
-        self.patch_files(problem=lambda ws, pid: fixture("page-012.json")["problems"][0] if pid == "p012-01" else None)
-        p = mock.patch.object(generate.boards, "load", lambda ws, pid: self.board)
-        self.addCleanup(p.stop)
-        p.start()
-
-    def context(self, tools=False, **where):
-        return generate.chat_context(self.ws, generate.chat_study(self.ws, {"problem": "p012-01", **where}), tools)
-
-    def test_the_problem_and_the_step_on_screen_go_into_the_prompt(self):
-        prompt = self.context(step="tau", values={"L": 300}, picked="반대로 짧아져요")
-        self.assertIn(fixture("page-012.json")["problems"][0]["text"][:4], prompt)
-        source = self.board["source"]
-        self.assertIn("2번째 「시정수는 코일 나누기 저항이에요」", prompt)
-        self.assertIn(source[source.index("=== tau"):source.index("=== solve")].strip(), prompt)
-        self.assertIn(source.splitlines()[1], prompt)  # 모두가 쓰는 정의
-        self.assertNotIn(source[source.index("=== solve"):].splitlines()[2], prompt)
-        self.assertIn('"L": 300', prompt)
-        self.assertIn("반대로 짧아져요", prompt)
-
-    def test_unknown_step_or_no_lesson_still_answers(self):
-        self.assertNotIn("지금 보는 단계", self.context(step="nowhere"))
-        self.board = None
-        self.assertIn("아직 해설이 없습니다", self.context(tools=True))
-
-    def test_editing_is_offered_only_with_the_tools(self):
-        self.assertIn("# 해설 고치기", self.context(tools=True))
-        self.assertIn("고칠 수 없습니다", self.context())
-
-    def test_bad_input_adds_nothing(self):
-        for bad in (None, "p012-01", {}, {"problem": "p999-01"}, {"problem": 3}, {"problem": "../x"}):
-            self.assertIsNone(generate.chat_study(self.ws, bad), bad)
-        got = generate.chat_study(self.ws, {"problem": "p012-01", "step": 3, "values": {"a": True, "b": "x", "c": 1.23456789}, "picked": "가\n나" + "x" * 200})
-        self.assertEqual(got["values"], {"c": 1.234568})
-        self.assertNotIn("step", got)
-        self.assertEqual((got["picked"][:3], len(got["picked"])), ("가 나", 120))
-
-
 class PicturesTest(Base):
     def test_problem_image_covers_boxes_with_margin(self):
         problem = fixture("page-012.json")["problems"][0]
