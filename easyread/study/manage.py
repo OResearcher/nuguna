@@ -60,7 +60,7 @@ def inventory(ws, jobs: list[dict]) -> dict:
         board, m = boards.load(ws, pid) or {}, files.check_pid(pid)
         prob = files.problem(ws, pid) or {}
         rows.append({"problem": pid, "page": int(m.group(1)), "no": prob.get("no") or str(int(m.group(2))), "text": _first(prob.get("text")),
-                     "title": board.get("title", ""), "steps": len(board.get("steps") or []), "at": board.get("at", ""), "model": (board.get("by") or {}).get("model", ""),
+                     "title": board.get("title", ""), "steps": len(board.get("steps") or []), "at": board.get("at", ""), **boards.made_by(board),
                      "versions": len(boards.history(ws, pid)), "bytes": _size(boards.folder(ws, pid)), "making": making.get(pid, "")})
     trash = [{"id": b.name, "problems": sorted(p.name for p in b.iterdir() if files.is_pid(p.name)), "at": _when(b.name)} for b in _batches(ws)]
     old = _old(ws)

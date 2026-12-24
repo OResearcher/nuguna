@@ -53,6 +53,32 @@ class MakeTest(Base):
         self.assertIn("look", [t[0] for t in told])
         self.assertEqual(files.problem(self.ws, "p012-02")["answer"]["from"], "book")  # 책의 답은 바꾸지 않는다
 
+    def test_what_the_ai_did_is_kept_with_the_board(self):
+        def play(call):
+            call("problem")
+            call("edit", source=SOURCE + "BAD")
+            call("edit", source=SOURCE)
+            call("finish")  # 아직 보지 않았다
+            self.good(lambda name, **args: name == "edit" or call(name, **args))
+        board = self.make(play, "p012-01", request="더 쉽게")
+        log = board["log"]
+        self.assertEqual([r["do"] for r in log], ["problem", "edit", "edit", "finish", "look", "finish", "said"])
+        self.assertEqual((log[1]["found"][0]["kind"], log[1]["whole"], log[1]["steps"], log[2]["steps"]), ("problem", True, ["leak", "fast"], ["fast"]))
+        self.assertEqual((log[3]["back"], log[3]["found"][0]["kind"], "back" in log[5]), (True, "unseen", False))
+        self.assertTrue(all("took" in r for r in log[:-1]))
+        now, old = store.records(self.ws, "p012-01")
+        self.assertEqual((now["version"], now["model"], now["request"], now["log"]), (2, "Claude Sonnet", "더 쉽게", log))
+        self.assertEqual((old["version"], old["log"]), (1, None))  # 기록을 남기기 전의 해설
+        store.back(self.ws, "p012-01", 1)
+        self.assertEqual(store.back(self.ws, "p012-01", 2)["log"], log)  # 되돌리면 그 판의 기록도 따라온다
+
+    def test_a_tool_that_fails_leaves_its_reason(self):
+        def play(call):
+            call("look", step="none")
+            self.good(call)
+        row = self.make(play)["log"][0]
+        self.assertEqual((row["do"], row["found"][0]["kind"]), ("look", "error"))
+
     def test_making_again_keeps_the_old_version(self):
         self.make(self.good, "p012-01")
         self.assertIn("옛 원고", self.prompt)

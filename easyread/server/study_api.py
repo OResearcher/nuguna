@@ -16,9 +16,12 @@ def get(app, ws, rest: list[str]) -> dict | None:
         return {"jobs": app.study.list(ws.id)}
     if len(rest) == 2 and rest[0] == "lesson":
         making = any(j["kind"] == "lesson" and j["key"] == rest[1] and j["state"] == "running" for j in app.study.list(ws.id))
-        return {"lesson": boards.load(ws, rest[1]), "draft": boards.load_draft(ws, rest[1]) if making else None, "photo": session.photo(ws, rest[1])}
+        board = boards.load(ws, rest[1])
+        return {"lesson": board and {k: v for k, v in board.items() if k != "log"}, "draft": boards.load_draft(ws, rest[1]) if making else None, "photo": session.photo(ws, rest[1])}
     if len(rest) == 2 and rest[0] == "history":
         return {"versions": boards.history(ws, rest[1])}
+    if len(rest) == 2 and rest[0] == "record":  # 누가 어떻게 만들었나. job: 만드는 중이거나 마지막에 실패한 작업
+        return {"versions": boards.records(ws, rest[1]), "job": app.study.record(ws.id, rest[1])}
     if rest == ["manage"]:  # 해설 관리（manage.py）
         return manage.inventory(ws, app.study.list(ws.id))
     return None

@@ -13,6 +13,7 @@ from easyread.app import config
 from easyread.server import server
 from easyread.study import files, reread
 from easyread.study.board import session
+from easyread.study.board import store as boards
 from easyread.study.board.room import Room
 from tests.study import sample
 from tests.study.fake_room import SOURCE, FakeRoom
@@ -177,13 +178,26 @@ class StudyApiTest(unittest.TestCase):
             status, _ = self.json(f"/api/p/{PID}/study/scan", {"pages": pages})
             self.assertEqual(status, 400, pages)
 
+    def test_record_tells_who_made_it_and_the_lesson_itself_stays_light(self):
+        ws = self.app.lib.ws(PID)
+        now = boards.load(ws, "p012-01")
+        boards.save(ws, "p012-01", now["source"], now["title"], now["steps"], {"model": "Claude Sonnet", "effort": "high"}, "make", seconds=90, log=[{"do": "edit", "at": 1, "took": 2}])
+        status, data = self.json(f"/api/p/{PID}/study/record/p012-01")
+        row = data["versions"][0]
+        self.assertEqual((status, data["job"], row["model"], row["effort"], row["seconds"], row["log"][0]["do"]), (200, None, "Claude Sonnet", "high", 90, "edit"))
+        self.assertNotIn("source", row)
+        lesson = self.json(f"/api/p/{PID}/study/lesson/p012-01")[1]["lesson"]
+        self.assertEqual((lesson["by"]["effort"], "log" in lesson), ("high", False))
+        self.assertEqual(self.json(f"/api/p/{PID}/study/history/p012-01")[1]["versions"][0]["version"], row["version"] - 1)
+        boards.back(ws, "p012-01")
+
     def test_scan_skips_scanned_page_and_queues_new(self):
         with patch("easyread.study.generate.scan_page", lambda *a, **k: None):
             self.assertEqual(self.json(f"/api/p/{PID}/study/scan", {"pages": [12]}), (200, {"jobs": []}))  # 12쪽은 이미 찾음
             status, data = self.json(f"/api/p/{PID}/study/scan", {"pages": [12, 13], "again": True, "effort": "low"})
             self.assertEqual(status, 200)
             self.assertEqual([j["key"] for j in data["jobs"]], ["12", "13"])
-            self.assertTrue(data["jobs"][0]["model"].endswith(" · low"))
+            self.assertEqual(data["jobs"][0]["effort"], "low")
 
     def test_read_again_take_leave_add(self):
         base = f"/api/p/{PID}/study/"

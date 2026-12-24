@@ -18,7 +18,7 @@ function open(lists = {}, cfg = {}) {
     $: (sel) => sel === "#settingsDlg" ? dialog : slots[sel] || null,
     api: async (url, o) => { calls.push([url, o.body]); const r = lists[o.body.engine === "openai" ? o.body.preset || o.body.connection || o.body.base_url : o.body.engine]; return typeof r === "function" ? r(o.body) : r || { models: [] }; } };
   const context = { window: { PR, addEventListener() {} }, document: { addEventListener() {} }, location: { search: "" }, URLSearchParams, URL, setTimeout, clearTimeout };
-  for (const name of ["settings", "settings-models", "settings-connections", "settings-model-form", "settings-translation", "settings-chat"]) {
+  for (const name of ["settings-rows", "settings", "settings-models", "settings-connections", "settings-model-form", "settings-translation", "settings-chat"]) {
     vm.runInNewContext(fs.readFileSync(`easyread/web/js/common/${name}.js`, "utf8"), context);
   }
   const cli = (id, name) => ({ id, name, installed: true, install_url: "https://x" });
@@ -177,4 +177,25 @@ test("Codex shows the levels of the chosen model, its configured default and the
   await add();
   assert.equal(last().service_tier, "fast");
   assert.equal(s.saved.codex.service_tier, "fast");
+});
+
+test("one place picks the model for each use, and the list shows where each model is used", async () => {
+  const { PR, s, toasts, press } = open();
+  PR.modelDefault = () => "";
+  s.chat.models.push({ id: "b", engine: "opencode", model: "kimi", name: "Kimi", source: "OpenCode", ready: true });
+  const html = PR.settingsTabs.chat.render(s);
+  assert.match(html, /data-model-role="translate"><option value="a" selected>/);
+  assert.match(html, /data-model-role="chat"><option value="a" selected>/);
+  assert.match(html, /<span>翻译<\/span><span>问 AI<\/span>/);
+  const choose = (role, value) => PR.settingsTabs.chat.change({ target: { dataset: { modelRole: role }, value, matches: () => false } }, s);
+  assert.equal(choose("translate", "b"), true);
+  assert.deepEqual([s.cfg.engine, s.cfg.opencode.model, s.chat.default], ["opencode", "kimi", "a"]);
+  choose("chat", "b");
+  assert.equal(s.chat.default, "b");
+  await press("data-cm", { cm: "more", i: "1" });
+  await s.menu.find((x) => x.icon === "trash").fn();
+  assert.equal(s.chat.models.length, 2);
+  assert.match(toasts.at(-1), /翻译正在用这个模型/);
+  s.menu.find((x) => x.icon === "arrowUp").fn();
+  assert.deepEqual([...s.chat.models].map((m) => m.id), ["b", "a"]);
 });

@@ -1,4 +1,4 @@
-/* 배우기의 ⋯ 메뉴: 다시 만들기（한마디 부탁과 함께）, 이전 해설로, 해설 지우기, 해설 관리.
+/* 배우기의 ⋯ 메뉴: 다시 만들기（한마디 부탁과 함께）, 이전 해설로, 제작 기록, 해설 지우기, 해설 관리.
    지우기·되돌리기는 여기서도 관리 시트에서도 S.dropLessons / S.restoreLessons 하나를 쓴다. */
 (function (PR) {
   "use strict";
@@ -34,7 +34,6 @@
   /* ---------- 메뉴 ---------- */
   const box = () => document.querySelector("#stLesson .st-more-pop"), button = () => document.querySelector("#stLesson [data-st-more]");
   const item = (act, text, more) => '<button type="button" class="st-more-item' + (act === "drop" ? " is-danger" : "") + '" data-more="' + act + '">' + esc(text) + (more ? "<span>" + esc(more) + "</span>" : "") + "</button>";
-  const from = (h) => ({ make: t("新生成"), chat: t("AI 修改"), back: t("恢复") })[h.from] || "";
   const when = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleString(PR.lang === "zh" ? "zh-CN" : PR.lang, { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" }); };
 
   function close(focus) {
@@ -49,7 +48,7 @@
     document.querySelector("#stLesson .st-route").append(el);
     button().setAttribute("aria-expanded", "true");
     const making = !!S.jobFor("lesson", id);
-    fill((making ? "" : item("redo", t("重新生成…"))) + item("versions", t("以前的讲解…")) + item("drop", t("删除讲解")) + '<hr>' + item("manage", t("讲解管理")));
+    fill((making ? "" : item("redo", t("重新生成…"))) + item("versions", t("以前的讲解…")) + item("record", t("制作记录")) + item("drop", t("删除讲解")) + '<hr>' + item("manage", t("讲解管理")));
   }
   function redoHtml() {
     return '<form class="st-more-form"><label for="stRedo">' + esc(t("想怎么改？（可以不写）")) + '</label><textarea id="stRedo" rows="3" maxlength="500" placeholder="' + esc(t("例：从更简单的例子开始，多用 3D 图")) + '"></textarea>' +
@@ -60,13 +59,14 @@
     let rows = [];
     try { rows = (await S.api("history/" + encodeURIComponent(id))).versions; } catch (e) { return fill('<p class="st-err" role="alert">' + esc(e.message) + "</p>"); }
     fill(rows.length ? '<p class="st-more-note">' + esc(t("点一个就换成它。现在的讲解也会留在这里。")) + "</p>" + rows.map((h) =>
-      '<button type="button" class="st-more-item" data-more="back" data-version="' + h.version + '">' + esc(S.plain(h.title)) + "<span>" + esc([when(h.at), h.model, from(h)].filter(Boolean).join(" · ")) + "</span></button>").join("") : '<p class="st-more-note">' + esc(t("没有以前的讲解")) + "</p>");
+      '<button type="button" class="st-more-item" data-more="back" data-version="' + h.version + '">' + esc(S.plain(h.title)) + "<span>" + esc([when(h.at), PR.studyRecord.who(h), PR.studyRecord.how(h.from)].filter(Boolean).join(" · ")) + "</span></button>").join("") : '<p class="st-more-note">' + esc(t("没有以前的讲解")) + "</p>");
   }
   async function act(b) {
     const what = b.dataset.more, id = S.now.problem;
     if (what === "close") return close(true);
     if (what === "redo") return fill(redoHtml());
     if (what === "versions") return versions(id);
+    if (what === "record") { close(true); return PR.studyRecord.open(id); }
     if (what === "manage") { close(); return PR.studyManage.open(); }
     b.disabled = true;
     try {

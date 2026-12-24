@@ -24,7 +24,7 @@ const haiku = { id: "haiku", engine: "claude", model: "haiku", label: "Claude Ha
 const gpt = { id: "gpt", engine: "codex", model: "", label: "GPT-5.5", ready: true };
 const grok = { id: "grok", engine: "grok", model: "", label: "Grok", ready: false, hint: "Grok Build 없음" };
 const catalog = {
-  claude: { default: "", models: [{ id: "sonnet", actual: "Claude Sonnet 5.5" }] },
+  claude: { default: "", default_reasoning: "high", models: [{ id: "sonnet", actual: "Claude Sonnet 5.5", default_reasoning: "medium" }] },
   codex: { default: "gpt-5.5", models: [{ id: "gpt-5.5", reasoning_levels: ["low", "medium", "high", "xhigh"], default_reasoning: "medium" }] },
 };
 
@@ -42,6 +42,8 @@ test("기본 추론 강도와 버튼 글", () => {
   const { E } = load();
   assert.equal(E.fallback(sonnet, catalog), "medium");
   assert.equal(E.fallback(gpt, catalog), "medium");
+  assert.equal(E.fallback({ engine: "claude", model: "" }, catalog), "high");
+  assert.equal(E.fallback({ engine: "claude", model: "claude-new-9" }, catalog), "", "모르는 모델의 강도는 지어내지 않는다");
   assert.equal(E.text(sonnet, "", catalog), "Claude Sonnet 5.5 · 中");
   assert.equal(E.text(sonnet, "high", catalog), "Claude Sonnet 5.5 · 高");
   assert.equal(E.text(gpt, "xhigh", catalog), "GPT-5.5 · 很高");

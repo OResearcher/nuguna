@@ -30,6 +30,12 @@
   const NAMES = () => ({ none: PR.t("不思考"), off: PR.t("不思考"), minimal: PR.t("最少"), low: PR.t("低"), medium: PR.t("中"), high: PR.t("高"),
     xhigh: PR.t("很高"), max: PR.t("最高"), ultra: PR.t("极限") });
   PR.effortLabel = (v) => NAMES()[v] || v;
+  /* 不选思考强度时这个模型实际用的档位；catalog 是 /api/models 的回答。不知道就空 */
+  PR.usualEffort = function (m, catalog) {
+    const cat = (catalog || {})[m.engine] || {}, hit = (cat.models || []).find((x) => x.id === (m.model || cat.default));
+    if (m.engine === "claude" && !m.model) return cat.default_reasoning || "";
+    return cat.configured_reasoning || (hit && hit.default_reasoning) || "";
+  };
   /* 模型能选的档位。levels 是后端给的；API 模型没人说得清有哪些时给常见的五档，本机工具说不清就不给 */
   PR.modelLevels = (m, catalog) => {
     if (m.engine === "claude") return /haiku/i.test(m.model || "") ? [] : LEVELS;

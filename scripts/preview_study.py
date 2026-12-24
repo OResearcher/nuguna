@@ -81,9 +81,22 @@ def fake_models(seconds: float) -> None:
                 raise Cancelled()
         return done
 
-    def make(app, ws, pid, ecfg, by, cancel, meter=None, tell=None, request=""):
-        b = wait(cancel, tell)
-        return store.save(ws, pid, b["source"], b["title"], b["steps"], by, "make")
+    def make(app, ws, pid, ecfg, by, cancel, meter=None, tell=None, request="", trace=None):
+        ids = [s["id"] for s in sample.board("p012-01")["steps"]]
+        for n, (do, more, found) in enumerate(sample.WORK):  # 기록 창도 진짜처럼 채운다
+            row = trace.open(do)
+            trace.note(row, **{**more, "steps": ids if more.get("steps") == "all" else ids[:1] if more.get("steps") else []})
+            for kind, text in found:
+                trace.found(row, kind, [text])
+            tell({"problem": "read", "edit": "write", "look": "look"}.get(do, "calc"), min(n // 2, len(ids)), len(ids))
+            if cancel.wait(seconds / len(sample.WORK)):
+                raise Cancelled()
+            trace.close(row)
+            trace.said("두 글자가 겹쳐서 아래로 옮길게요." if do == "look" and found else "")
+        if "실패" in request:
+            raise ValueError("Claude Code의 출력이 없습니다")
+        b = sample.board("p012-01")
+        return store.save(ws, pid, b["source"], b["title"], b["steps"], by, "make", seconds=round(trace.seconds()), log=trace.rows(), request=request, usage={"calls": 1, "input": 387740, "cached": 328377, "output": 12811})
 
     def scan_page(ws, n, ecfg, by, cancel, meter=None):
         wait(cancel)

@@ -385,7 +385,7 @@ class Session:
         if want and models:
             found = match(want, [m["value"] for m in choices(models)])
             if found is None:
-                raise ModelMissing(tr("{name} 的模型列表里没有 {model}。请在设置 → 模型里重新选择。", name=self.agent.name, model=want))
+                raise ModelMissing(tr("{name} 的模型列表里没有 {model}。请在设置 → AI 模型里重新选择。", name=self.agent.name, model=want))
             self.set("model", found)
         effort = self.c.get("reasoning_effort") or ""
         if effort and effort in {x["value"] for x in choices(option(self.options, "thought_level"))}:

@@ -191,7 +191,7 @@ def listing(cfg: dict) -> dict:
             profile = next((c for c in cfg["openai"].get("custom_apis", [])
                             if key_id("", c.get("base_url", ""), c.get("id", "")) == key_id("", m.get("base_url", ""), m.get("connection", ""))), {})
             source = p["name"] if p else profile.get("name") or tr("自定义地址")
-            hint = "" if ready else tr("还没填 {source} 的 Key（设置 → 模型 → 点这张卡片 → 修改）", source=source)
+            hint = "" if ready else tr("还没填 {source} 的 Key（设置 → AI 模型 → 点这张卡片 → 修改）", source=source)
         out.append({**m, **_abilities(cfg, m), "label": label(m), "source": source, "ready": ready, "hint": hint,
                     "no_lesson": catalog.no_lesson(m), "metered": pays,
                     "detail": (actual_of(m.get("model", "")) or m.get("model") or _claude_default()) if e == "claude"

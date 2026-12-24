@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 import threading
 from pathlib import Path
@@ -63,14 +64,55 @@ def claude_default() -> str:
     return chat_models.pretty(actual) if actual else ""
 
 
+_CLAUDE_ID = re.compile(r"claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2})(?!\d))?")
+
+
+def _claude_settings() -> dict:
+    try:
+        found = json.loads((Path.home() / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def claude_effort(model: str = "") -> str:
+    """不传 --effort 时 Claude Code 实际用的思考强度；认不出是哪个模型就空。
+    顺序照官方文档（code.claude.com/docs/en/model-config 的 Adjust effort level）：环境变量 → 给这个模型存的档位（modelSettings）
+    → 通用的 effortLevel（写在用户设置里时，Opus / Sonnet / Haiku 5.5、Fable 5.2 起的模型不看它） → 模型自己的默认。"""
+    forced = os.environ.get("CLAUDE_CODE_EFFORT_LEVEL")
+    if forced:
+        return forced
+    settings = _claude_settings()
+    model = model or str(settings.get("model") or "") or "_default"
+    m = _CLAUDE_ID.match(chat_models.actual_of(model) or model)
+    if not m:
+        return ""
+    family, version = m.group(1), (int(m.group(2)), int(m.group(3) or 0))
+    per_model = settings.get("modelSettings")
+    for key, row in per_model.items() if isinstance(per_model, dict) else ():
+        k = _CLAUDE_ID.match(str(key))
+        if k and k.group(0) == m.group(0) and isinstance(row, dict) and row.get("effortLevel"):
+            return str(row["effortLevel"])
+    recent = version >= ((5, 2) if family == "fable" else (5, 5))
+    if settings.get("effortLevel") and not recent:
+        return str(settings["effortLevel"])
+    return "medium" if recent else "xhigh" if (family, version) == ("opus", (4, 7)) else "high"
+
+
+def effort_of(engine: str, model: str = "") -> str:
+    """不指定思考强度时这个模型实际用的档位，不知道就空。界面（reader/chat-effort.js）和题库的制作记录都用它。"""
+    if engine == "claude":
+        return claude_effort(model)
+    if engine == "codex":
+        listing = codex()
+        hit = next((m for m in listing["models"] if m["id"] == (model or listing["default"])), {})
+        return listing["configured_reasoning"] or hit.get("default_reasoning") or ""
+    return ""
+
+
 def claude() -> dict:
     """{"default": "Claude Opus 5.5", "models": [{"id": "opus", "name": "Opus", "desc": "最强", "actual": "Claude Opus 5.5"}]}"""
-    try:
-        settings = json.loads((Path.home() / ".claude" / "settings.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        settings = {}
-    effort = os.environ.get("CLAUDE_CODE_EFFORT_LEVEL") or settings.get("effortLevel") or ""
-    return {"configured_reasoning": effort, "default": claude_default(), "models": [{"id": a, "name": n, "desc": _alias_desc(a), "actual": chat_models.pretty(chat_models.actual_of(a)) if chat_models.actual_of(a) else ""}
+    return {"default_reasoning": claude_effort(), "default": claude_default(), "models": [{"id": a, "name": n, "desc": _alias_desc(a), "default_reasoning": claude_effort(a), "actual": chat_models.pretty(chat_models.actual_of(a)) if chat_models.actual_of(a) else ""}
                        for a, n, _ in CLAUDE_ALIASES]}
 
 

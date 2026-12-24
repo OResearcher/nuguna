@@ -1,4 +1,4 @@
-/* 设置 → 模型 → 添加 / 修改模型。从上往下三步：从哪里来 → 哪个模型 → 想多深。
+/* 设置 → AI 模型 → 添加 / 修改模型。从上往下三步：从哪里来 → 哪个模型 → 想多深。
    模型名单由后端给（/api/models/catalog），只有服务不给名单时才手填。
    填 API Key 后停一下就自动去读名单，不用另外点按钮。
    流程参考 deepseek-ai/deepseek-harness（MIT）的“读取模型 → 选择”，自定义接口的表单参考 lidge-jun/opencodex（MIT）。 */
@@ -167,7 +167,7 @@
     let out = "";
     const all = L.list.concat(f.reasoning_effort && !L.list.includes(f.reasoning_effort) ? [f.reasoning_effort] : []);
     if (all.length) {
-      const auto = (((s.models || {})[f.kind]) || {}).configured_reasoning;
+      const auto = PR.usualEffort({ engine: f.kind, model: f.model }, s.models);
       out += '<fieldset class="mp-depth"><legend>' + PR.t("推理强度") + '</legend><div class="mp-levels">' + [""].concat(all).map((v) =>
         '<label><input type="radio" name="mpLevel" value="' + esc(v) + '"' + (v === f.reasoning_effort ? " checked" : "") + "><span>" + esc(v ? PR.effortLabel(v) : auto ? PR.t("默认（{level}）", { level: PR.effortLabel(auto) }) : PR.t("默认")) + "</span></label>").join("") +
         '</div><p class="hint">' + (L.known ? PR.t("越高想得越久，答得越慢。") : PR.t("不确定这个模型支持哪些档位。出错的话改回“默认”。")) + "</p></fieldset>";

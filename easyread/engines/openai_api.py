@@ -51,7 +51,7 @@ def kind(o: dict) -> str:
 def _base(o: dict) -> str:
     base = (o.get("base_url") or "").strip().rstrip("/")
     if not base or not o.get("model"):
-        raise EngineError(tr("API 没填地址或模型（设置 → 模型）"))
+        raise EngineError(tr("API 没填地址或模型（设置 → AI 模型）"))
     return base
 
 

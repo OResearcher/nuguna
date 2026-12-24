@@ -4,13 +4,14 @@ from __future__ import annotations
 import queue
 import threading
 
-from ..app import config
+from ..app import cli_models, config
 from ..app.i18n import tr
 from ..app.log import log
 from ..chat import chat_models, chat_options
 from ..engines import detect, engines, usage
 from ..library.store import now_iso
 from . import files
+from .board.trace import Trace
 
 KINDS = {"scan": "scan", "read": "scan", "lesson": "lesson"}  # 작업 종류 → 그 일을 맡는 문제집 AI 역할
 MAX_KEYS = {"scan": 5, "read": 40, "lesson": 40}
@@ -40,6 +41,7 @@ class StudyJobs:
         self.lock = threading.Lock()
         self.jobs: dict[str, list[dict]] = {}  # 문서 id → 작업(오래된 것부터)
         self.cancels: dict[str, threading.Event] = {}  # 작업 id → 멈춤 신호
+        self.traces: dict[str, Trace] = {}  # 해설 작업 id → 한 일. 다 만든 것은 그 판에 저장되고, 여기는 하는 중이거나 실패한 것을 본다
         self.seq = 0
         self.failed: dict[tuple[str, str], int] = {}  # (문서 id, 종류) → 잇달아 실패한 수
         for _ in range(2):
@@ -60,8 +62,22 @@ class StudyJobs:
                 if asked:
                     raise
                 effort = ""  # 설정에 남은 단계를 이 모델이 안 받으면 오류 대신 모델 기본값
+        if not effort:  # 화면에 보인 강도로 만들고, 기록에도 그대로 남긴다（cli_models.effort_of）
+            effort = self._usual(ecfg)
         ecfg = engines.for_translation(ecfg)
         return ecfg, {"model": chat_models.label(m), "engine": ecfg["engine"], "effort": effort}
+
+    @staticmethod
+    def _usual(ecfg: dict) -> str:
+        """강도를 고르지 않았을 때 이 모델이 도는 강도. Claude Code 에는 그 값을 넘겨 화면과 어긋나지 않게 한다. 모르면 ""."""
+        engine, c = ecfg["engine"], ecfg.get(ecfg["engine"]) or {}
+        effort = c.get("reasoning_effort") or cli_models.effort_of(engine, c.get("model") or "")
+        if effort and engine == "claude":
+            try:
+                chat_options.apply(ecfg, {"reasoning_effort": effort})
+            except ValueError:  # 강도를 고를 수 없는 모델
+                return ""
+        return effort
 
     def _check(self, ws, kind: str, key: str) -> None:
         if kind == "scan":
@@ -87,7 +103,6 @@ class StudyJobs:
         if kind == "lesson" and self.app is not None:
             from .board import agent
             agent.ready(self.app.board_room, ecfg)
-        label = by["model"] + (" · " + by["effort"] if by["effort"] else "")
         prio = PRIO_AHEAD if ahead and kind == "lesson" else PRIO[kind]
         out = []
         with self.lock:
@@ -104,7 +119,7 @@ class StudyJobs:
                     out.append(dict(same))
                     continue
                 self.seq += 1
-                job = {"id": f"j{self.seq}", "kind": kind, "key": key, "state": "queued", "error": "", "model": label,
+                job = {"id": f"j{self.seq}", "kind": kind, "key": key, "state": "queued", "error": "", "model": by["model"], "effort": by.get("effort", ""),
                        "at": now_iso(), "started": "", "done_at": "", "prio": prio}
                 if kind == "lesson":
                     job.update(stage="", done=0, total=0, request=str(request or "").strip()[:500])
@@ -121,6 +136,7 @@ class StudyJobs:
     def _trim(self, rows: list[dict]) -> None:
         for job in [j for j in rows if j["state"] not in ACTIVE][:max(0, len(rows) - KEEP)]:
             rows.remove(job)
+            self.traces.pop(job["id"], None)
 
     # ---------- 조회, 취소 ----------
     def list(self, pid: str) -> list[dict]:
@@ -145,11 +161,23 @@ class StudyJobs:
         오류는 다시 하거나 하나씩 빼도록 남긴다（화면에서 "끝난 작업 지우기"는 완료·취소만 세어 보인다）."""
         with self.lock:
             rows = self.jobs.get(pid, [])
+            before = [j["id"] for j in rows]
             if job_id:
                 rows[:] = [j for j in rows if j["id"] != job_id or j["state"] in ACTIVE]
             else:
                 rows[:] = [j for j in rows if j["state"] not in ("done", "cancelled")]
+            for gone in set(before) - {j["id"] for j in rows}:
+                self.traces.pop(gone, None)
             return [dict(j) for j in rows]
+
+    def record(self, pid: str, key: str) -> dict | None:
+        """이 문제의 해설을 만드는 중이거나 마지막에 다 만들지 못했으면 그 작업과 기록."""
+        with self.lock:
+            job = next((j for j in reversed(self.jobs.get(pid, [])) if j["kind"] == "lesson" and j["key"] == key), None)
+            if not job or job["state"] == "done":
+                return None
+            trace = self.traces.get(job["id"])
+            return {**job, "log": trace.rows() if trace else []}
 
     def busy(self) -> bool:
         with self.lock:
@@ -202,7 +230,9 @@ class StudyJobs:
                     generate.read_problem(ws, job["key"], job["ask"], ecfg, by, cancel)
                 else:
                     from .board import agent
-                    agent.make(self.app, ws, job["key"], ecfg, by, cancel, usage.Meter(ecfg["engine"]), self._tell(job), job["request"])
+                    with self.lock:
+                        trace = self.traces[job["id"]] = Trace()
+                    agent.make(self.app, ws, job["key"], ecfg, by, cancel, usage.Meter(ecfg["engine"]), self._tell(job), job["request"], trace)
                 state, error = "done", ""
             except engines.Cancelled:
                 state, error = "cancelled", ""

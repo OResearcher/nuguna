@@ -112,6 +112,21 @@ def _book() -> Path:
     return root
 
 
+# 해설을 만드는 AI 가 한 일의 본보기: (도구, 붙는 것, [(앱이 짚은 종류, 글)])
+WORK = [
+    ("problem", {}, []),
+    ("help", {"card": "board"}, []),
+    ("calc", {"n": 3}, []),
+    ("edit", {"steps": "all", "whole": True}, [("problem", "14: unknown word 'colour'")]),
+    ("edit", {"steps": "one"}, [("crowded", '31: the text "R = 3" overlaps "X = 8" (line 29)')]),
+    ("look", {"steps": "all", "n": 3}, [("crowded", '31: the text "R = 3" overlaps "X = 8" (line 29)')]),
+    ("finish", {"back": True}, [("crowded", '31: the text "R = 3" overlaps "X = 8" (line 29)')]),
+    ("edit", {"steps": "one"}, []),
+    ("look", {"steps": "one", "n": 1}, []),
+    ("finish", {}, []),
+]
+
+
 def board(pid: str, version: int = 1, path: Path = FIXTURES / "rl.board") -> dict:
     """저장된 해설 하나. 원고는 fixtures/rl.board."""
     source = Path(path).read_text(encoding="utf-8")

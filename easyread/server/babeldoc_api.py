@@ -70,7 +70,7 @@ class BabelDocJobs:
         cfg = engine_for(config.load(), model)
         engine = cfg.get("engine")
         if engine not in (*engines.CLI_ENGINES, "openai"):
-            raise ValueError("请先在“设置 → 模型”中选择翻译引擎")
+            raise ValueError("请先在“设置 → AI 模型”中选择翻译引擎")
         options = cfg.get(engine) or {}
         if engine in engines.CLI_ENGINES and not engines.cli_path(engine, options):
             raise ValueError(f"请先安装并登录 {engines.engine_name(engine)}")

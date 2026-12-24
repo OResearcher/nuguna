@@ -1,4 +1,4 @@
-/* 设置 → 云文献库：只管理本地位置，同步交给网盘客户端。 */
+/* 设置 → 文献库位置：只管理本地位置，同步交给网盘客户端。 */
 (function (PR) {
   "use strict";
   let busy = false, dismissedHost = "";

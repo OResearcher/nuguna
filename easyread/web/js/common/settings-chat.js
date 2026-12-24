@@ -1,8 +1,8 @@
-/* 设置 → 模型：翻译和“问 AI”合在一页。
-   上面一排卡片是你能用的模型，每张卡片可以标“翻译”和“问 AI 默认”；点卡片弹出菜单：设为翻译、设为问 AI、修改、删除；拖动卡片排序。
-   添加和修改的表单在 settings-model-form.js，API 连接和 Key 在 settings-connections.js。
-   下面是翻译自己的设置（每批几页、同时译几段、导入后自动翻译、试译一句）。
-   存的时候：翻译用的那张卡片写进 config 的 engine 和对应配置（后台翻译读这些），整份名单写进 chat.models。
+/* 设置 → AI 模型。
+   上面“用在哪里”：翻译、问 AI、找题、讲解各选一个模型（后两行在 settings-study.js）。
+   下面“我的模型”：能用的模型名单，点一行就修改；“⋯”里是移动和删除，也可以拖动排序。
+   添加和修改的表单在 settings-model-form.js，API 连接和 Key 在 settings-connections.js，翻译自己的设置在 settings-translation.js。
+   存的时候：翻译用的那个模型写进 config 的 engine 和对应配置（后台翻译读这些），整份名单写进 chat.models。
    API 的 Key 每个服务或连接只存一份，翻译和问 AI 共用。 */
 (function (PR) {
   "use strict";
@@ -52,15 +52,8 @@
     c[m.engine].service_tier = m.service_tier || "";
   }
 
-  function roleButton(i, action, active, label, hint) {
-    return '<button type="button" class="model-role" data-cm="' + action + '" data-i="' + i +
-      '" aria-pressed="' + active + '" title="' + PR.esc(hint) + '">' +
-      (active ? PR.icon("check", "sm") : "") + PR.esc(label) + '</button>';
-  }
-
-  function assignRole(s, m, action) {
-    readTranslation(s);
-    if (action === "translate") useForTranslation(s, m);
+  function assignRole(s, m, role) {
+    if (role === "translate") useForTranslation(s, m);
     else s.chat.default = m.id;
     PR.saveModelSettings();
   }
@@ -76,20 +69,39 @@
   }
   PR.modelCardName = cardName;
 
-  function cardsHtml(s) {
-    const list = s.chat.models, ti = transIndex(s);
-    const rows = list.map((m, i) => {
-      const { primary, detail } = cardName(s, m);
-      const menu = ' data-cm="more" data-i="' + i + '" aria-haspopup="menu"';
-      const status = m.ready === false ? '<small class="bad">' + PR.t("不可用") + '</small>' : '';
-      return '<div class="mc model-entry" draggable="true" data-i="' + i + '">' +
-        '<button type="button" class="model-identity"' + menu + '><b>' + PR.esc(primary) + '</b><small>' + PR.esc(detail) + '</small>' + status + '</button>' +
-        '<div class="model-roles">' + roleButton(i, "translate", i === ti, PR.t("默认翻译"), PR.t("设为翻译")) +
-        roleButton(i, "chat-default", m.id === s.chat.default, PR.t("问 AI 默认"), PR.t("设为问 AI")) + '</div>' +
-        '<button type="button" class="btn icon" aria-label="' + PR.esc(PR.t("管理模型") + ' · ' + primary) + '"' + menu + '>' + PR.icon("more", "sm") + '</button></div>';
+  /* 下拉框里的一行：名字 + 来源；有同名的才写全，免得太长 */
+  PR.modelOptionName = function (s, m) {
+    const c = cardName(s, m), twin = s.chat.models.some((x) => x !== m && cardName(s, x).primary === c.primary);
+    return [c.primary, twin || !m.source || m.source === c.primary ? c.detail : m.source, m.ready === false ? PR.t("不可用") : ""].filter(Boolean).join(" · ");
+  };
+  PR.translationModel = (s) => { ensureTranslationCard(s); return s.chat.models[transIndex(s)]; };
+
+  function rolesHtml(s) {
+    const list = s.chat.models, options = list.map((m) => [m.id, PR.modelOptionName(s, m)]), tr = list[transIndex(s)];
+    const row = (role, name, hint, value) => PR.setRow(name, hint, PR.setSelect('data-model-role="' + role + '"', options, value));
+    return PR.setSection(PR.t("用在哪里"),
+      row("translate", PR.t("翻译"), PR.t("翻译论文和文档"), tr ? tr.id : "") +
+      row("chat", PR.t("问 AI"), PR.t("新对话先用它，对话里可以随时换"), s.chat.default) +
+      (PR.studySettingsRows ? PR.studySettingsRows(s) : ""),
+      { note: PR.studySettingsRows ? PR.t("习题集也可以在自己的页面里单独选。没单独选的用这里的设置。") : "" });
+  }
+
+  function usesOf(s, m, i) {
+    const study = PR.studySettings ? PR.studySettings.normalize(s.chat.study, s.chat.models) : {}, on = (role) => study[role] && (study[role].model || s.chat.default) === m.id;
+    return [i === transIndex(s) && PR.t("翻译"), m.id === s.chat.default && PR.t("问 AI"), on("scan") && PR.t("找题"), on("lesson") && PR.t("制作讲解")].filter(Boolean);
+  }
+  function listHtml(s) {
+    const rows = s.chat.models.map((m, i) => {
+      const { primary, detail } = cardName(s, m), uses = usesOf(s, m, i);
+      const more = [detail, m.reasoning_effort ? PR.t("思考 {level}", { level: PR.effortLabel(m.reasoning_effort) }) : "", m.vision === false ? PR.t("只能读文字") : ""].filter(Boolean).join(" · ");
+      return '<div class="mc model-entry" draggable="true" data-i="' + i + '"><span class="model-grip" aria-hidden="true" title="' + PR.t("拖动排序") + '"></span>' +
+        '<button type="button" class="model-identity" data-cm="edit" data-i="' + i + '" title="' + PR.t("修改") + '"><b>' + PR.esc(primary) + "</b><small>" + PR.esc(more) + "</small>" +
+        (m.ready === false ? '<small class="bad">' + PR.t("不可用") + "</small>" : "") + "</button>" +
+        '<span class="model-uses">' + uses.map((u) => "<span>" + u + "</span>").join("") + "</span>" +
+        '<button type="button" class="btn icon" data-cm="more" data-i="' + i + '" aria-haspopup="menu" aria-label="' + PR.esc(PR.t("管理模型") + " · " + primary) + '">' + PR.icon("more") + "</button></div>";
     });
-    return '<div class="model-heading"><h4 class="set-h">' + PR.t("已配置的模型") + '</h4><button class="btn sm line" data-cm="add">' +
-      PR.icon("plus", "sm") + PR.t("添加模型") + '</button></div><div class="mc-cards model-list">' + rows.join("") + '</div>';
+    return PR.setSection(PR.t("我的模型"), '<div class="mc-cards">' + rows.join("") + "</div>", { cls: "model-list",
+      action: '<button type="button" class="btn sm line" data-cm="add">' + PR.icon("plus", "sm") + PR.t("添加模型") + "</button>" });
   }
 
   /* 表单 → 卡片。能不能看图、有哪些档位先记在卡片上，下次打开由后端给 */
@@ -102,18 +114,6 @@
       source: api ? (p ? p.name : f.connection_name || PR.connections.hostName(base)) : PR.cliName(f.kind),
       reasoning_effort: f.reasoning_effort || "", service_tier: f.service_tier || "",
       vision: typeof row.vision === "boolean" ? row.vision : undefined, levels: row.levels, detail: f.model, ready: true };
-  }
-
-  /* ---------- 翻译自己的设置 ---------- */
-  const translationHtml = (s) => PR.translationSettingsHtml(s);
-
-  /* 页面上翻译那几项的值读回 cfg（存的时候 settings.js 从 cfg 取） */
-  function readTranslation(s) {
-    PR.$$("[data-k]", root()).forEach((el) => {
-      const [a, b] = el.dataset.k.split(".");
-      const v = el.type === "checkbox" ? el.checked : el.dataset.k === "openai.vision" ? el.value === "images" : el.value;
-      if (b) (s.cfg[a] ||= {})[b] = v; else s.cfg[a] = ["batch_pages", "concurrency", "paper_concurrency", "page_cap"].includes(a) ? +v : v;
-    });
   }
 
   function commitForm(s) {
@@ -151,53 +151,21 @@
       if (!s.chat) return '<p class="hint">' + PR.t("读不到模型名单。") + "</p>";
       ensureTranslationCard(s);
       if (s.editing) return PR.modelForm.html(s);
-      return cardsHtml(s) +
-        '<div class="settings-sec">' + translationHtml(s) + "</div>" +
-        (PR.studySettingsHtml ? PR.studySettingsHtml(s) : "");
+      return rolesHtml(s) + listHtml(s);
     },
-    sync(s) { PR.modelForm.read(s); readTranslation(s); },
+    sync(s) { PR.modelForm.read(s); },
     change(e, s) {
-      if (e.target.dataset && e.target.dataset.studyRole) return PR.studySettingsChange(s, e.target);
-      if (e.target.matches("[data-figure-output]")) {
-        readTranslation(s);
-        s.cfg.translate_figure_text = e.target.value !== "original";
-        (s.cfg.figure_images ||= {}).enabled = e.target.value === "image";
-        PR.saveModelSettings();
+      const d = e.target.dataset || {};
+      if (d.studyRole) return PR.studySettingsChange(s, e.target);
+      if (d.modelRole) {
+        const m = s.chat.models.find((x) => x.id === e.target.value);
+        if (m) assignRole(s, m, d.modelRole);
         return true;
       }
-      if (s.editing && PR.modelForm.change(e, s) !== null) return false;
-      if (e.target.dataset.k) {
-        if (e.target.dataset.k === "figure_images.base_url" && e.target.value.trim().replace(/\/$/, '') !== (s.cfg.figure_images?.base_url || '').trim().replace(/\/$/, '')) {
-          // A raw key typed earlier in this dialog belongs to the old endpoint.
-          // Blank lets the backend restore only the new endpoint's saved key.
-          const key = PR.$('[data-k="figure_images.api_key"]', root());
-          if (key) key.value = '';
-        }
-        readTranslation(s); PR.saveModelSettings(); return e.target.dataset.k === "figure_images.provider";
-      }
+      if (s.editing) PR.modelForm.change(e, s);
       return false;
     },
     async click(e, s) {
-      if (e.target.closest('[data-edit-translation-prompt]')) { PR.editTranslationPrompt(); return false; }
-      if (e.target.closest("[data-translation-reset]")) {  // 这页改了就存，所以先问；模型和 Key 不动
-        if (!(await PR.confirm({ title: PR.t("恢复默认翻译设置？"), ok: PR.t("恢复默认"),
-          body: PR.t("每批页数、并行数、整篇翻译确认阈值、图中文字的输出形式和翻译提示词都会恢复默认并立即保存。已添加的模型和 API Key 不变。") }))) return false;
-        try { await PR.resetSettings("translation"); } catch (err) { PR.toast(PR.t("恢复失败：{msg}", { msg: PR.esc(err.message) })); return false; }
-        PR.toast(PR.t("已恢复默认翻译设置"));
-        PR.emit("settings-saved", s);
-        return true;
-      }
-      if (e.target.closest("#testBtn")) {
-        readTranslation(s);
-        const res = PR.$("#testRes");
-        res.className = "test-result"; res.innerHTML = '<span class="spin"></span> ' + PR.t("正在让模型回一句话…");
-        try {
-          await PR.api("/api/config", { method: "POST", body: T.engine.collect(s) });
-          const r = await PR.api("/api/config/test", { method: "POST", body: { engine: s.cfg.engine } });
-          res.className = "test-result " + (r.ok ? "ok" : "bad"); res.textContent = (r.ok ? "✓ " : "✗ ") + r.message;
-        } catch (err) { res.className = "test-result bad"; res.textContent = err.message; }
-        return false;
-      }
       if (e.target.closest("[data-rescan]")) {
         e.target.disabled = true;
         const result = await PR.api("/api/engines?fresh=1").catch(() => null);
@@ -212,22 +180,19 @@
       const b = e.target.closest("[data-cm]");
       if (!b) return false;
       const i = +b.dataset.i, list = s.chat.models, act = b.dataset.cm;
-      if (act === "translate" || act === "chat-default") {
-        if (b.getAttribute("aria-pressed") === "true") return false;
-        assignRole(s, list[i], act);
-        return true;
-      }
+      const edit = (m) => { s.editing = m.id; PR.modelForm.start(s, m); };
+      const move = (m, step) => { const at = list.indexOf(m); list.splice(at, 1); list.splice(at + step, 0, m); PR.saveModelSettings(); PR.settingsRender(); };
+      if (act === "edit") { edit(list[i]); return true; }
       if (act === "more") {
-        const m = list[i], tr = i === transIndex(s);
-        readTranslation(s);
+        const m = list[i];
         PR.menu(b, [
-          { label: PR.t("设为翻译"), icon: "sparkle", disabled: tr, fn: () => { assignRole(s, m, "translate"); PR.settingsRender(); } },
-          { label: PR.t("设为问 AI"), icon: "note", disabled: s.chat.default === m.id, fn: () => { assignRole(s, m, "chat-default"); PR.settingsRender(); } },
+          { label: PR.t("修改"), icon: "edit", fn: () => { edit(m); PR.settingsRender(); } },
+          { label: PR.t("上移"), icon: "arrowUp", disabled: i === 0, fn: () => move(m, -1) },
+          { label: PR.t("下移"), icon: "chevron", disabled: i === list.length - 1, fn: () => move(m, 1) },
           "-",
-          { label: PR.t("修改"), icon: "edit", fn: () => { s.editing = m.id; PR.modelForm.start(s, m); PR.settingsRender(); } },
-          "-",
-          { label: PR.t("删除"), icon: "trash", disabled: tr, fn: async () => {
+          { label: PR.t("删除"), icon: "trash", fn: async () => {
             if (list.length <= 1) return PR.toast(PR.t("至少留一个模型"));
+            if (list.indexOf(m) === transIndex(s)) return PR.toast(PR.t("翻译正在用这个模型。先在“用在哪里”换一个，再删除。"));
             if (!(await PR.confirm({ title: PR.t("删除“{name}”？", { name: m.label || m.name }), body: PR.t("已有的对话不受影响。"), ok: PR.t("删除"), danger: true }))) return;
             const at = list.indexOf(m); if (at >= 0) list.splice(at, 1);
             if (s.chat.default === m.id) s.chat.default = list[0].id;
