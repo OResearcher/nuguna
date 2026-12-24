@@ -134,6 +134,10 @@ def path(engine: str, c: dict) -> str | None:
 
 
 # ---------- 주고받기 ----------
+class ModelMissing(RuntimeError):
+    """설정한 모델이 에이전트가 준 목록에 없다."""
+
+
 class AcpError(RuntimeError):
     def __init__(self, error: dict):
         data = error.get("data")
@@ -373,13 +377,12 @@ class Session:
 
     def choose(self) -> str:
         """설정한 모델과 추론 레벨로 맞추고, 실제로 쓰는 모델을 돌려준다."""
-        from .engines import EngineError
         want = (self.c.get("model") or "").strip()
         models = option(self.options, "model")
         if want and models:
             found = match(want, [m["value"] for m in choices(models)])
             if found is None:
-                raise EngineError(tr("{name} 的模型列表里没有 {model}。请在设置 → 模型里重新选择。", name=self.agent.name, model=want))
+                raise ModelMissing(tr("{name} 的模型列表里没有 {model}。请在设置 → 模型里重新选择。", name=self.agent.name, model=want))
             self.set("model", found)
         effort = self.c.get("reasoning_effort") or ""
         if effort and effort in {x["value"] for x in choices(option(self.options, "thought_level"))}:
@@ -494,12 +497,27 @@ def usage(u: dict) -> dict:
 def stream(engine: str, c: dict, prompt: str, cwd: Path, images: list[Path] | None = None, cancel=None, meter=None, on_model=None) -> Iterator[str]:
     """c["_chat"]: 논문 읽기와 웹 검색을 허락한다. c["_mcp"]: 문제집 도구(study.mcp_server.launch_spec)를 잇는다."""
     deadline = time.monotonic() + int(c.get("timeout") or 1200)
+    yield from _stream(engine, c, prompt, cwd, images, cancel, meter, on_model, deadline, not c.get("model"))
+
+
+def _stream(engine, c, prompt, cwd, images, cancel, meter, on_model, deadline, last) -> Iterator[str]:
+    from .engines import EngineError
     with Session(engine, c, cwd, bool(c.get("_chat")), c.get("_mcp"), cancel) as s:
-        model = s.choose()
-        if on_model and model:
-            row = next((x for x in choices(option(s.options, "model")) if x.get("value") == model), {})
-            on_model(row.get("name") or model)  # dsh 의 번호는 ["deepseek-official","…"] 같은 모양이라 이름을 보여 준다
-        yield from s.ask(prompt, images or [], deadline, meter)
+        try:
+            model = s.choose()
+        except ModelMissing as e:
+            if last:
+                raise EngineError(str(e)) from None
+            model = None
+        if model is not None:
+            if on_model and model:
+                row = next((x for x in choices(option(s.options, "model")) if x.get("value") == model), {})
+                on_model(row.get("name") or model)  # dsh 의 번호는 ["deepseek-official","…"] 같은 모양이라 이름을 보여 준다
+            yield from s.ask(prompt, images or [], deadline, meter)
+            return
+    # OpenCode 는 드물게 목록을 덜 준 채로 켜진다. 새로 켜서 한 번 더 찾는다
+    log.info("%s 목록에 %s 이 없어 다시 켬", engine, c.get("model"))
+    yield from _stream(engine, c, prompt, cwd, images, cancel, meter, on_model, deadline, True)
 
 
 def run(engine: str, c: dict, prompt: str, cwd: Path, images: list[Path] | None = None, cancel=None, meter=None) -> str:

@@ -6,6 +6,7 @@ import time
 
 LOG, MODE = open(sys.argv[1], "a", encoding="utf-8"), os.environ.get("FAKE_ACP", "")
 LEVELS = {"a/one": ["default", "low", "high"], "b/two": []}
+SHORT = MODE == "short" and os.path.getsize(sys.argv[1]) == 0  # 처음 켜졌을 때만 목록을 덜 준다
 state = {"model": "a/one", "level": "default"}
 
 
@@ -15,7 +16,7 @@ def send(**m):
 
 def options():
     out = [{"id": "m", "category": "model", "currentValue": state["model"], "options": [
-        {"group": "g", "name": "Group", "options": [{"value": "a/one", "name": "One"}, {"value": "b/two", "name": "Two"}]}]}]
+        {"group": "g", "name": "Group", "options": [{"value": "a/one", "name": "One"}, *([] if SHORT else [{"value": "b/two", "name": "Two"}])]}]}]
     if LEVELS[state["model"]]:
         out.append({"id": "t", "category": "thought_level", "currentValue": state["level"],
                     "options": [{"value": v, "name": v} for v in LEVELS[state["model"]]]})

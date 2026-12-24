@@ -220,7 +220,12 @@ def _refresh(source: dict, cfg: dict) -> dict:
     from .engines import EngineError
     key = _key(source)
     try:
-        got = {**_load(source, cfg), "at": time.time()}
+        got = _load(source, cfg)
+        had = {m["id"] for m in (_stored().get(key) or {}).get("models", [])}
+        if source.get("engine") in acp.ENGINES and had - {m["id"] for m in got["models"]}:  # 드물게 덜 준다. 정말 빠졌는지 한 번 더 본다
+            again = _load(source, cfg)
+            got = max(got, again, key=lambda x: len(x["models"]))
+        got = {**got, "at": time.time()}
         if not got["models"]:
             raise EngineError(tr("接口没有返回可用的模型，请手动填写。"))
         _store(key, got)

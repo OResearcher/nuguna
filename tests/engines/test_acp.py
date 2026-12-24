@@ -57,6 +57,11 @@ class RoundTripTest(FakeAgent):
         with self.agent(), self.assertRaisesRegex(engines.EngineError, "gone/model"):
             acp.run("fake", {"model": "gone/model"}, "hi", self.dir)
 
+    def test_a_model_missing_from_a_short_list_is_looked_for_again(self):
+        with self.agent("short"):
+            self.assertEqual(acp.run("fake", {"model": "b/two"}, "hi", self.dir), "first second")
+        self.assertEqual((len(self.sent("session/new")), len(self.sent("session/prompt"))), (2, 1))
+
     def test_level_the_model_lacks_is_not_sent(self):
         with self.agent():
             acp.run("fake", {"model": "b/two", "reasoning_effort": "high"}, "hi", self.dir)

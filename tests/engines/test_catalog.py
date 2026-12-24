@@ -159,6 +159,13 @@ class ListTest(ServerTest):
         self.assertIn("401", got["error"])
         self.assertNotIn("\"k\"", (self.dir / "model-lists.json").read_text(encoding="utf-8"))
 
+    def test_an_agent_list_that_lost_models_is_read_again(self):
+        def rows(*ids):
+            return {"models": [{"id": i, "name": i, "group": "", "levels": []} for i in ids], "default": ids[0]}
+        for answers, want in (([rows("a", "b")], 2), ([rows("a"), rows("a", "b")], 2), ([rows("a"), rows("a")], 1), ([rows("a")], 1)):
+            with mock.patch.object(catalog.acp, "catalog", side_effect=answers):  # 준비한 답보다 많이 부르면 실패한다
+                self.assertEqual(len(catalog.listing({"engine": "opencode"}, config.DEFAULTS, True)["models"]), want)
+
     def test_check_learns_whether_a_model_sees(self):
         self.rows([{"id": "nobody-knows-7"}])
         source, cfg = self.source(), {**config.DEFAULTS, "engine": "openai", "openai": {**config.DEFAULTS["openai"], **self.source(), "model": "nobody-knows-7"}}
