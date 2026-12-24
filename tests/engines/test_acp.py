@@ -45,6 +45,14 @@ class RoundTripTest(FakeAgent):
         self.assertEqual(len(self.sent("session/delete")), 1)
         self.assertFalse(Path(self.sent("session/prompt")[0]["cwd"]).exists())  # 작업 폴더는 끝나면 사라진다
 
+    def test_leftover_work_folders_are_removed_after_a_day(self):
+        for name, age in (("nuguna-acp-old", 90000), ("nuguna-acp-new", 60), ("other-old", 90000)):
+            (self.dir / name / "work").mkdir(parents=True)
+            os.utime(self.dir / name, (time.time() - age,) * 2)
+        with mock.patch.object(acp.tempfile, "gettempdir", return_value=str(self.dir)):
+            acp.sweep()
+        self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["nuguna-acp-new", "other-old"])
+
     def test_unknown_model_says_so_instead_of_using_another(self):
         with self.agent(), self.assertRaisesRegex(engines.EngineError, "gone/model"):
             acp.run("fake", {"model": "gone/model"}, "hi", self.dir)

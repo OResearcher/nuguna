@@ -263,6 +263,19 @@ def choices(opt: dict) -> list[dict]:
     return out
 
 
+TEMP_PREFIX = "nuguna-acp-"
+
+
+def sweep() -> None:
+    """에이전트가 늦게 꺼지거나 앱이 갑자기 꺼지면 작업 폴더가 남는다. 하루 지난 것은 다음에 띄울 때 지운다."""
+    for old in Path(tempfile.gettempdir()).glob(TEMP_PREFIX + "*"):
+        try:
+            if time.time() - old.stat().st_mtime > 86400:
+                shutil.rmtree(old, ignore_errors=True)
+        except OSError:
+            pass
+
+
 class Session:
     """잠그고 띄워서 대화를 연 상태. with 로 쓰고, 나올 때 끄고 치운다."""
 
@@ -279,7 +292,8 @@ class Session:
         self.exe = path(self.engine, self.c)
         if not self.exe:
             raise EngineError(tr("找不到 {name} 命令：{cmd}（先装好并登录）", name=self.agent.name, cmd=self.c.get("command") or self.agent.command))
-        self._temp = tempfile.TemporaryDirectory(prefix="nuguna-acp-", ignore_cleanup_errors=True)
+        sweep()
+        self._temp = tempfile.TemporaryDirectory(prefix=TEMP_PREFIX, ignore_cleanup_errors=True)
         try:
             return self._open()
         except BaseException:
