@@ -20,9 +20,24 @@
     return now;
   }
 
+  /* 그림의 글자가 겹치거나 잘린 곳. 처음 값에서 먼저 보고, 슬라이더를 하나씩 양 끝과 가운데로 옮겨 본다. 같은 곳은 처음 걸린 값으로 한 번만 */
+  function crowded(board, step, first) {
+    const found = new Map(), take = (when) => window.StudyBoardFit.of(room).forEach((p) => {
+      const key = p.line + p.message.replace(/ \(\d+ too far\)|\d+(\.\d+)?/g, "");
+      if (!found.has(key)) found.set(key, { line: p.line, message: p.message + when });
+    });
+    if (!room.querySelector(".bd-svg")) return [];
+    board.set(first, false); take("");
+    for (const name of step.uses) {
+      const p = step.env.params.find((q) => q.name === name);
+      for (const v of [p.min, (p.min + p.max) / 2, p.max]) { board.set(Object.assign({}, first, { [name]: v }), false); take(" when " + name + " = " + +v.toFixed(3)); }
+    }
+    return [...found.values()];
+  }
+
   /* 원고 전체를 읽고, only（없으면 모두）단계를 실제로 그려 본다 */
   async function check(work) {
-    const doc = window.StudyBoard.parse(work.source), problems = doc.errors.slice();
+    const doc = window.StudyBoard.parse(work.source), problems = doc.errors.slice(), tight = [];
     for (const step of doc.steps) {
       if (work.only && !work.only.includes(step.id)) continue;
       try {
@@ -40,6 +55,7 @@
         problems.push(...empty.map((p) => ({ line: p.line, message: p.message + " for any slider value; check its range and the view" })));
         const wide = [...room.querySelectorAll(".bd-cell")].find((c) => c.scrollWidth > c.clientWidth + 6 && !c.classList.contains("bd-plot") && !c.classList.contains("bd-row"));
         if (wide) problems.push({ line: +wide.dataset.line, message: "This cell is wider than its place and gets cut; shorten it or give it its own line" });
+        tight.push(...crowded(board, step, first));
       } catch (e) { problems.push({ line: step.line, message: "This step could not be drawn: " + (e.message || e) }); }
     }
     clear();
@@ -47,6 +63,7 @@
     return {
       title: doc.title,
       unclear: doc.unclear,
+      crowded: tight.slice(0, 20),
       problems: problems.filter((p) => { const k = p.line + p.message; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => a.line - b.line).slice(0, 40),
       steps: doc.steps.map((s) => ({ id: s.id, title: window.StudyBoard.plainTitle(s.title), line: s.line, end: s.end, parts: s.parts.length, symbols: s.symbols, kinds: window.StudyBoardDoc.cellsOf(s).map((c) => c.kind),
         sliders: s.uses.map((n) => { const p = s.env.params.find((q) => q.name === n); return { name: n, min: p.min, max: p.max, value: p.value }; }) })),
@@ -58,7 +75,7 @@
     if (!step) return null;
     await mount(step, shot, work);
     const empty = (await now.problems()).filter((p) => p.empty).map((p) => p.line);
-    return { step: step.id, height: Math.ceil(room.getBoundingClientRect().height), values: now.values(), empty };
+    return { step: step.id, height: Math.ceil(room.getBoundingClientRect().height), values: now.values(), empty, crowded: window.StudyBoardFit.of(room).slice(0, 12) };
   }
   async function settle() {
     if (!now) return;

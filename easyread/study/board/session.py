@@ -42,6 +42,7 @@ class Session:
         self.old = now.get("source", "") if mode == "make" else ""
         self.steps: list[dict] = []  # 마지막으로 그려 본 단계들 {id, title, line, end, …}
         self.title, self.problems, self.unclear = now.get("title", ""), [], []
+        self.crowded: list[dict] = []  # 그림에서 겹치거나 잘린 글자. 알려만 주고 막지 않는다
         self.seen: dict[str, str] = {}  # 단계 id → 사진으로 본 원고 조각
         self.finished, self.answer = False, None
         self.asked: set[str] = set()  # 맺기 전에 한 번만 되묻는 것（once）
@@ -132,7 +133,7 @@ class Session:
                 row += f"; lines {', '.join(map(str, got['empty']))} show nothing at these values"
             if len(got.get("images") or []) > 1:
                 row += f"; tall, so cut into {len(got['images'])} pictures from top to bottom"
-            rows.append(row)
+            rows.append(row + _listed(got.get("crowded"), "; text in the picture that may be hard to read:"))
         left = self._unseen()
         if self.mode == "make" and left:
             rows.append("not looked at since the last change: " + ", ".join(left))
@@ -149,30 +150,30 @@ class Session:
         text = self._changed(args)
         if text == self.source:
             raise ToolError("nothing changed")
-        kept = self.source, self.steps, self.title, self.problems, self.unclear
+        kept = self.source, self.steps, self.title, self.problems, self.unclear, self.crowded
         self.source = text
         try:
             self._check()
         except Exception:
-            self.source, self.steps, self.title, self.problems, self.unclear = kept
+            self.source, self.steps, self.title, self.problems, self.unclear, self.crowded = kept
             raise
         changed = [s["id"] for s in self.steps if before.get(s["id"]) != self._piece(s)]
         if self.problems:
             listed = "\n".join(f"{p['line']}: {p['message']}" + self._quote(p["line"]) for p in self.problems)
             if self.mode == "chat":  # 배우는 사람의 해설을 깨진 채로 두지 않는다
                 broken = self.source
-                self.source, self.steps, self.title, self.problems, self.unclear = kept
+                self.source, self.steps, self.title, self.problems, self.unclear, self.crowded = kept
                 return _bad(f"not saved; the board stays as it was. Problems (line: message) in your version:\n{listed}\n\nYour version around them:\n{around(broken, listed)}")
             return f"Written, with problems to fix (line: message):\n{listed}\n\n{self._outline()}"
         if self.mode == "make":
             store.save_draft(self.ws, self.pid, self.source, self.title, self.steps)
             self._stage("write")
-            return f"Written without problems. Changed steps: {', '.join(changed) or 'none'}. Look at them.\n{self._outline()}"
+            return f"Written without problems. Changed steps: {', '.join(changed) or 'none'}. Look at them.\n{self._outline()}" + _listed(self.crowded, CROWDED)
         board = store.save(self.ws, self.pid, self.source, self.title, self.steps, self.by, "chat")
         show = str(args.get("show") or "")
         show = show if any(s["id"] == show for s in self.steps) else (changed[0] if changed else "")
         self._saved(board, changed, show)
-        return f"Saved as version {board['version']}; the learner sees it now. Changed steps: {', '.join(changed) or 'none'}.\n{self._outline()}" + self._doubts()
+        return f"Saved as version {board['version']}; the learner sees it now. Changed steps: {', '.join(changed) or 'none'}.\n{self._outline()}" + self._doubts() + _listed(self.crowded, CROWDED)
 
     def _changed(self, args: dict) -> str:
         whole, edits = args.get("source"), args.get("edits")
@@ -218,6 +219,10 @@ class Session:
         if ask:  # 앱이 옳고 그름을 가릴 수 없는 것: 한 번 더 생각하게 하고, 그래도 이대로면 받는다
             self.asked |= {p["message"] for p in ask}
             raise ToolError("think again about this, once:\n" + "\n".join(f"{p['line']}: {p['message']}" + self._quote(p["line"]) for p in ask) + "\nIf this problem truly has no such place, do not invent one; call finish again as it is.")
+        tight = [p for p in self.crowded if f"{p['line']}: {p['message']}" not in self.asked]
+        if tight:  # 일부러 겹친 그림일 수도 있으니 한 번만 묻는다
+            self.asked |= {f"{p['line']}: {p['message']}" for p in tight}
+            raise ToolError("some text in the pictures may be hard to read:" + _listed(tight, "") + "\nMove it if it is a mistake. If you drew it that way on purpose, call finish again as it is.")
         answer = args.get("answer")
         if isinstance(answer, dict):
             no = answer.get("no") if isinstance(answer.get("no"), int) and not isinstance(answer.get("no"), bool) and answer["no"] > 0 else 0
@@ -233,7 +238,7 @@ class Session:
     def _check(self) -> None:
         res = self.room.run(self._work("check"), self.cancel)
         self.steps, self.title, self.problems = res.get("steps") or [], str(res.get("title") or ""), res.get("problems") or []
-        self.unclear = res.get("unclear") or []
+        self.unclear, self.crowded = res.get("unclear") or [], res.get("crowded") or []
         if self.mode == "chat":
             self.unclear = [p for p in self.unclear if not p.get("making")]
         if self.mode == "make":  # 새 해설은 헷갈릴 것이 없어야 끝난다. 이미 있는 해설을 고칠 때는 알려만 준다
@@ -265,11 +270,17 @@ class Session:
         self._tell(name, len(self.steps) - len(self._unseen()), len(self.steps))
 
 
+CROWDED = "\n\nText in the pictures that may be hard to read (move it unless you meant it; the drawing itself is up to you):"
 TOOLS = ("problem", "help", "edit", "look", "calc", "finish")
 
 
 def _bad(text: str) -> dict:
     return {"text": text or "failed", "images": [], "error": True}
+
+
+def _listed(found: list | None, head: str) -> str:
+    """줄 번호를 단 목록. 없으면 빈 글."""
+    return head + "".join(f"\n{p['line']}: {p['message']}" for p in found) if found else ""
 
 
 def number(source: str) -> str:
