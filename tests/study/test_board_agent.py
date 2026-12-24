@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from easyread.engines import catalog
 from easyread.engines.engines import Cancelled, EngineError
 from easyread.library.store import Workspace
 from easyread.study import files, live
@@ -89,6 +90,53 @@ class MakeTest(Base):
             self.make(play, cancel=cancel)
         self.assertIsNone(store.load(self.ws, "p012-02"))
         self.assertIsNone(store.load_draft(self.ws, "p012-02"))
+
+    def test_any_engine_whose_model_sees_pictures_can_make_one(self):
+        def blocked(engine, **row):
+            with mock.patch.object(catalog, "find", return_value=row), mock.patch.object(catalog, "listing"):
+                try:
+                    agent.ready(self.app.board_room, {"engine": engine, engine: {"model": "m"}})
+                except ValueError as e:
+                    return str(e)
+            return ""
+        for engine in ("opencode", "agy", "dsh", "openai"):
+            self.assertEqual(blocked(engine, vision=True, tools=True), "", engine)
+            self.assertEqual(blocked(engine, vision=True), "", engine)
+            why = [blocked(engine, vision=False, tools=True), blocked(engine, vision=True, tools=False), blocked(engine)]
+            self.assertTrue(all(why), engine)
+            self.assertEqual(len(set(why)), 3, engine)  # 까닭이 저마다 다르다
+        self.assertEqual(blocked("claude"), "")
+        self.assertTrue(blocked("grok", vision=True, tools=True))  # 도구를 이을 길이 없다
+
+    def test_an_engine_that_stops_early_is_told_what_is_left(self):
+        said = []
+
+        def fake(ecfg, text, cwd, stop, meter, kit, limit):
+            say = lambda: said.append(kit["go_on"]())  # noqa: E731
+            say()
+            kit["call"]("edit", {"source": SOURCE})
+            say()
+            kit["call"]("look", {"shots": [{"step": "leak"}, {"step": "fast"}]})
+            say()
+            kit["call"]("finish", {})
+            say()
+            yield ""
+        with mock.patch("easyread.chat.chat.agent", fake):
+            agent.make(self.app, self.ws, "p012-02", CLAUDE, BY, threading.Event())
+        for text, word in zip(said, ("`edit`", "leak", "`finish`")):
+            self.assertIn(word, text)
+        self.assertEqual(said[3], "")
+
+    def test_nudging_ends(self):
+        said = []
+
+        def fake(ecfg, text, cwd, stop, meter, kit, limit):
+            while more := kit["go_on"]():
+                said.append(more)
+            yield ""
+        with mock.patch("easyread.chat.chat.agent", fake), self.assertRaises(EngineError):
+            agent.make(self.app, self.ws, "p012-02", CLAUDE, BY, threading.Event())
+        self.assertEqual(len(said), agent.NUDGES)
 
     def test_needs_the_window_and_an_engine_with_tools(self):
         with self.assertRaises(ValueError):

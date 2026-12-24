@@ -174,11 +174,11 @@ def _abilities(cfg: dict, m: dict) -> dict:
 
 def listing(cfg: dict) -> dict:
     """给页面：名单 + 每项能不能用、来源说明。"""
-    from ..engines.detect import detect, needs_key
+    from ..engines.detect import detect, metered, needs_key
     found = detect(cfg)
     out = []
     for m in models(cfg):
-        e = m.get("engine")
+        e, pays = m.get("engine"), False
         if e in engines.CLI_ENGINES:
             ready = bool(found.get(e, {}).get("found"))
             source = engines.engine_name(e)
@@ -186,12 +186,14 @@ def listing(cfg: dict) -> dict:
         else:
             p = next((x for x in PRESETS if x["id"] == m.get("preset")), None)
             ready = bool(_key(cfg, m.get("preset") or "", m.get("base_url") or "", m.get("connection") or "")) or not needs_key({"preset": m.get("preset"), "base_url": m.get("base_url", "")})
+            pays = metered({"engine": e, "openai": m})
             from ..app.api_keys import key_id
             profile = next((c for c in cfg["openai"].get("custom_apis", [])
                             if key_id("", c.get("base_url", ""), c.get("id", "")) == key_id("", m.get("base_url", ""), m.get("connection", ""))), {})
             source = p["name"] if p else profile.get("name") or tr("自定义地址")
             hint = "" if ready else tr("还没填 {source} 的 Key（设置 → 模型 → 点这张卡片 → 修改）", source=source)
         out.append({**m, **_abilities(cfg, m), "label": label(m), "source": source, "ready": ready, "hint": hint,
+                    "no_lesson": catalog.no_lesson(m), "metered": pays,
                     "detail": (actual_of(m.get("model", "")) or m.get("model") or _claude_default()) if e == "claude"
                     else m.get("model") or (tr("{model}（跟随 Codex 默认）", model=codex_default_model()) if e == "codex" and codex_default_model() else "")})
     default = (cfg.get("chat") or {}).get("default") or (out[0]["id"] if out else "")

@@ -8,7 +8,7 @@ from ..chat import answer_styles, chat, chat_models, chat_store, documents, libr
 from ..app import config
 from ..app.i18n import tr
 from ..app.log import log
-from ..engines import engines, usage
+from ..engines import catalog, engines, usage
 from ..study import ask, live, mcp_server
 
 def handle(self, ws, body: dict):
@@ -54,10 +54,12 @@ def handle(self, ws, body: dict):
     turn, mcp, cancel = None, None, threading.Event()
     if study:
         user.update(study=study, study_label=str(body.get("study_label") or "")[:200])
-        if scope is None and mcp_server.supported(ecfg["engine"]) and self.app.board_room.open():
+        if scope is None and not catalog.no_lesson(m) and self.app.board_room.open():
             turn = live.Turn(self.app, ws, study, {"model": model, "engine": ecfg["engine"]}, cancel)
             user["study_turn"] = turn.id
-            mcp = mcp_server.launch_spec(self.app.base, self.app.token, ws.id, turn.id)
+            mcp = mcp_server.kit(self.app.base, self.app.token, ws.id, turn.session)
+            if ecfg["engine"] == "openai":
+                ecfg["openai"]["vision"] = True  # 사진을 본다고 확인된 모델이다: 문제 그림도 같이 보낸다
     self.send_response(200)
     self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
     self.send_header("Cache-Control", "no-store")

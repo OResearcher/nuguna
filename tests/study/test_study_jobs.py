@@ -127,6 +127,14 @@ class JobsTest(unittest.TestCase):
             wait_for(self.jobs, self.ws.id, a["id"])
         self.assertEqual(got, [("lesson", "p012-02")])
 
+    def test_a_paid_api_makes_only_what_was_asked_for(self):
+        def ahead(**openai):
+            cfg = {"engine": "openai", "openai": {"model": "m", **openai}}
+            with patch("easyread.study.jobs.chat_models.engine_cfg", lambda *a: (cfg, MODEL)), patch.object(agent, "make", lambda *a, **k: None):
+                return [len(self.jobs.submit(self.ws, "lesson", [key], ahead=first)) for key, first in (("p012-02", True), ("p012-03", False))]
+        self.assertEqual(ahead(preset="deepseek"), [0, 1])
+        self.assertEqual(ahead(base_url="http://127.0.0.1:11434/v1"), [1, 1])  # 이 PC 의 모델은 돈이 들지 않는다
+
     def test_lesson_reports_its_stage_and_request(self):
         """화면은 단계（읽기·쓰기·보기·계산）와 본 단계 수를 보여 주고, 부탁 한 줄이 만드는 쪽에 닿는다."""
         told, gate, got = threading.Event(), threading.Event(), []

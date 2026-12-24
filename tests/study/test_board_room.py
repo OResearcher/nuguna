@@ -2,8 +2,10 @@
 import io
 import json
 import sys
+import tempfile
 import threading
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from easyread.engines import chat_tools
@@ -85,6 +87,13 @@ class McpTest(unittest.TestCase):
         got = server.handle({"id": 3, "method": "tools/call", "params": {"name": "look", "arguments": {"step": "a"}}})["result"]
         self.assertEqual([c["type"] for c in got["content"]], ["text", "image"])
         self.assertTrue(server.call("edit", None)["isError"])
+        with tempfile.TemporaryDirectory() as tmp:  # 도구 답의 사진을 못 보는 에이전트에는 파일로 준다
+            server = mcp_server.Server({"NUGUNA_PICTURES": tmp}, lambda name, args: {"text": "ok", "images": ["QUJD", "REVG"]})
+            server.call("look", {})
+            text, = server.call("look", {})["content"]
+            names = [Path(line) for line in text["text"].splitlines()[-2:]]
+            self.assertEqual([p.read_bytes() for p in names], [b"ABC", b"DEF"])
+            self.assertEqual(len(list(Path(tmp).iterdir())), 4)  # 앞에 본 사진을 덮어쓰지 않는다
         self.assertTrue(server.call("nope", {})["isError"])
         self.assertEqual(asked, [("look", {"step": "a"}), ("edit", {})])
         self.assertEqual(server.handle({"id": 4, "method": "x"})["error"]["code"], -32601)

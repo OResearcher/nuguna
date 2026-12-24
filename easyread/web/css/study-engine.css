@@ -47,7 +47,9 @@
 .se-opt:hover:not([aria-disabled="true"]) { background: var(--st-soft-hover); }
 .se-opt[aria-checked="true"] { background: var(--st-soft); }
 .se-opt[aria-checked="true"] .se-name { font-weight: 650; }
-.se-opt[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+.se-opt[aria-disabled="true"] { flex-wrap: wrap; row-gap: 1px; cursor: not-allowed; }
+.se-opt[aria-disabled="true"] .se-name { opacity: .5; }
+.se-opt[aria-disabled="true"] .se-sub { flex: 1 0 100%; white-space: normal; text-align: start; }  /* 못 고르는 까닭은 자르지 않는다 */
 /* 추론 강도: 분할 선택 */
 .se-seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; margin: 0 6px; padding: 2px; border-radius: 10px; background: var(--st-soft); }
 .se-seg-opt { height: 30px; padding: 0 2px; border-radius: 8px; overflow: hidden; font-size: .74rem; font-weight: 550; white-space: nowrap; text-overflow: ellipsis; }
@@ -78,3 +80,4 @@
 .se-switch[aria-checked="true"] i { background: var(--st-ink); box-shadow: none; }
 .se-switch[aria-checked="true"] i::after { transform: translateX(14px); }
 @media (prefers-reduced-motion: reduce) { .se-switch i::after { transition: none; } }
+.se-warn { color: var(--st-ink); font-weight: 600; }

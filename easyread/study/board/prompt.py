@@ -80,12 +80,25 @@ def make(lang: str, request: str = "", again: bool = False) -> str:
 {card_list()}"""
 
 
+def go_on(s) -> str:
+    """해설을 만들다 멈춘 AI 에게 이어 시키는 말. s: 지금 작업（session.Session）."""
+    if not s.source:
+        left = "아직 원고가 없습니다. `edit` 로 앞 두세 단계부터 씁니다."
+    elif s.problems:
+        left = "원고에 고칠 것이 남았습니다. `edit` 로 고치고 `look` 으로 봅니다."
+    elif s._unseen():
+        left = f"마지막으로 고친 뒤 보지 않은 단계가 있습니다: {', '.join(s._unseen())}. `look` 으로 봅니다."
+    else:
+        left = "빠진 단계가 없는지 보고, 다 되었으면 `finish` 를 부릅니다."
+    return "해설이 아직 끝나지 않았습니다. 답 글로는 아무것도 남지 않으니 `nuguna` 도구로 이어서 만듭니다. " + left
+
+
 def chat_rules(tools: bool, has_board: bool) -> str:
     """"AI에게 질문"에 붙이는 해설 고치기 안내."""
     if not has_board:
         return "\n\n이 문제에는 아직 해설이 없습니다. 질문에 글로 답합니다."
     if not tools:
-        return "\n\n이 엔진은 해설을 고칠 수 없습니다. 고쳐 달라고 하면 Claude Code 나 Codex 로 바꾸면 된다고 알려 주고, 질문에는 글로 답합니다."
+        return "\n\n지금은 해설을 고칠 수 없습니다. 고쳐 달라고 하면 사진을 볼 수 있는 모델로 바꾸고 데스크톱 앱에서 열면 된다고 알려 주고, 질문에는 글로 답합니다."
     return """
 
 # 해설 고치기

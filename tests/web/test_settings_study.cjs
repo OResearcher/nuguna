@@ -59,3 +59,14 @@ test("section renders two rows and a change saves", () => {
   assert.equal(saved(), 1);
   assert.equal(PR.studySettingsChange(s, { dataset: {} }), false);
 });
+
+test("a model that cannot make lessons says so, only for lessons", () => {
+  const { PR } = load();
+  const s = { chat: { models: [{ id: "a", engine: "openai", label: "Pro", no_lesson: "사진 못 봄" }], default: "a", study: {} }, models: {} };
+  const [scan, lesson] = PR.studySettingsHtml(s).split("讲解用的模型</span>");
+  assert.doesNotMatch(scan, /做不了讲解|사진 못 봄/);
+  assert.match(lesson, /Pro · 做不了讲解/);
+  assert.match(lesson, /<p class="hint">사진 못 봄<\/p>/);
+  s.chat.models[0].no_lesson = "";
+  assert.doesNotMatch(PR.studySettingsHtml(s), /做不了讲解/);
+});

@@ -39,6 +39,19 @@
   function writeRich(el, text, env) {
     const updates = [];
     el.textContent = "";
+    /* 굵은 글씨를 먼저 가른다: 수식에서 먼저 가르면 **$x$** 의 짝이 끊겨 별표가 그대로 보인다 */
+    const bold = String(text || "").split(/\*\*((?:\$[^$]+\$|\{\{[^{}]+\}\}|\{[^{}]+\}|[^*${}])+)\*\*/g);
+    if (bold.length > 1) {
+      bold.forEach((part, i) => {
+        if (!part) return;
+        const box = document.createElement(i % 2 ? "b" : "span");
+        el.append(box);
+        const up = writeRich(box, part, env);
+        if (up) updates.push(up);
+        if (i % 2 === 0) box.replaceWith(...box.childNodes);
+      });
+      return updates.length ? (values) => updates.forEach((up) => up(values)) : null;
+    }
     String(text || "").split(/(\$[^$]+\$)/g).forEach((piece, i) => {
       if (!piece) return;
       const span = document.createElement("span");
@@ -51,7 +64,7 @@
           const color = colorOf(name, env);
           return '<b class="bd-ref bd-n-' + name + (color ? " bd-c-" + color : "") + '">' + (shown || katexHtml(nameTex(name))) + "</b>";
         })
-        .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
+        .replace(/\n/g, "<br>");
       span.querySelectorAll(".bd-live").forEach((spot, k) => {
         const live = Plot.liveText(lives[k], env.doc);
         updates.push((values) => { const now = live(values); if (spot.textContent !== now) spot.textContent = now; });

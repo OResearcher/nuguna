@@ -1,11 +1,14 @@
-"""보드 도구를 MCP(stdio)로 내놓는 작은 서버. Claude Code·Codex 가 해설을 만들고 고칠 때 쓴다.
+"""보드 도구를 MCP(stdio)로 내놓는 작은 서버. Claude Code·Codex 와 ACP 에이전트가 해설을 만들고 고칠 때 쓴다.
 
 도구의 이름과 설명만 여기 있고, 부르면 앱의 POST study/tool（X-Token）로 넘긴다. 뜻은 board/session.py 에 있다.
 얼린 앱에는 python 이 없으므로 실행 파일 자신을 --study-mcp 로 다시 띄운다（scripts/backend_entry.py）.
+API 모델은 이 서버 없이 같은 도구 설명（DEFS）으로 engines/tool_loop.py 를 지나 바로 닿는다. 둘 다 kit() 하나로 받는다.
 의존 패키지 없이 JSON-RPC 2.0 을 한 줄에 하나씩 주고받는다（MCP stdio）. stdout 에는 응답만 쓰고 로그는 stderr 로.
 """
 from __future__ import annotations
 
+import base64
+import itertools
 import json
 import os
 import sys
@@ -14,14 +17,8 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import quote
 
-ENGINES = ("claude", "codex")
 PROTOCOL = "2025-06-18"
 TIMEOUT = 150  # 그려 보기와 계산을 기다린다
-
-
-def supported(engine: str) -> bool:
-    """이 엔진에 MCP 도구를 붙일 수 있나."""
-    return engine in ENGINES
 
 
 def launch_spec(base: str, token: str, paper: str, session: str) -> dict:
@@ -31,6 +28,12 @@ def launch_spec(base: str, token: str, paper: str, session: str) -> dict:
         return {"name": "nuguna", "command": sys.executable, "args": ["--study-mcp"], "env": env}
     env["PYTHONPATH"] = str(Path(__file__).resolve().parents[2])  # easyread 가 들어 있는 폴더
     return {"name": "nuguna", "command": sys.executable, "args": ["-m", "easyread.study.mcp_server"], "env": env}
+
+
+def kit(base: str, token: str, paper: str, session, go_on=None) -> dict:
+    """엔진에 넘기는 도구 한 벌: MCP 로 붙일 곳은 실행 정보를, API 모델（tool_loop）은 defs 와 call 을 쓴다.
+    go_on(): AI 가 멈췄을 때 이어 시킬 말, 끝났으면 ""."""
+    return {**launch_spec(base, token, paper, session.id), "defs": DEFS, "call": session.call, "go_on": go_on}
 
 
 def _obj(props: dict, required: list[str] | None = None) -> dict:
@@ -98,6 +101,7 @@ def _http(base: str, token: str, paper: str, session: str):
 class Server:
     def __init__(self, env: dict | None = None, request=None):
         env = dict(os.environ if env is None else env)
+        self.pictures, self._count = env.get("NUGUNA_PICTURES") or "", itertools.count(1)
         self.request = request or _http(*(env.get("NUGUNA_" + k, "") for k in ("BASE", "TOKEN", "PAPER", "SESSION")))
 
     def handle(self, msg: dict) -> dict | None:
@@ -128,8 +132,16 @@ class Server:
             res = self.request(name, args if isinstance(args, dict) else {}) if name in TOOLS else {"text": f"unknown tool: {name}", "error": True}
         except Exception as e:  # noqa: BLE001 —— 서버가 죽지 않게
             res = {"text": f"internal error: {e}", "error": True}
-        content = [{"type": "text", "text": str(res.get("text") or "")}]
-        content += [{"type": "image", "data": data, "mimeType": "image/jpeg"} for data in res.get("images") or []]
+        text, images = str(res.get("text") or ""), res.get("images") or []
+        if images and self.pictures:  # 도구 답에 든 사진을 못 보는 에이전트: 파일로 두고 열어 보게 한다
+            files = []
+            for data in images:
+                files.append(str(Path(self.pictures) / f"look-{next(self._count):03d}.jpg"))
+                Path(files[-1]).write_bytes(base64.b64decode(data))
+            text += "\n\nThe pictures are in these files. Open every one with your file viewing tool before you go on:\n" + "\n".join(files)
+            images = []
+        content = [{"type": "text", "text": text}]
+        content += [{"type": "image", "data": data, "mimeType": "image/jpeg"} for data in images]
         return {"content": content, **({"isError": True} if res.get("error") else {})}
 
 

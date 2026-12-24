@@ -56,7 +56,7 @@ class Agent:
     login: str                                  # 로그인이 풀렸을 때 알려 줄 명령
     lock: Callable[[str, Path, bool], Launch]   # (실행 파일, 따로 쓸 폴더, 질문인가)
     forget: Callable[[str], None] | None = None  # 끝난 대화 지우기 (대화 번호). session/delete 가 되는 에이전트는 필요 없다
-    tool_images: str = "inline"                 # 도구가 준 사진을 보나: inline 그대로 / next 다음 말에 붙여야 봄
+    tool_images: str = "inline"                 # 도구가 준 사진을 보나: inline 그대로 / file 작업 폴더의 파일로 줘야 봄
 
 
 # ---------- 에이전트마다 다른 것 ----------
@@ -123,7 +123,7 @@ def _dsh_lock(exe: str, work: Path, chat: bool) -> Launch:
 
 AGENTS = {
     "opencode": Agent("OpenCode", "opencode", ("acp",), "opencode auth login", _opencode_lock),
-    "agy": Agent("Antigravity", "agy", ("acp",), "agy", _agy_lock, _agy_forget, tool_images="next"),
+    "agy": Agent("Antigravity", "agy", ("acp",), "agy", _agy_lock, _agy_forget, tool_images="file"),
     "dsh": Agent("DeepSeek Harness", "dsh", ("--profile", "acp"), "dsh", _dsh_lock),
 }
 ENGINES = tuple(AGENTS)
@@ -334,8 +334,11 @@ class Session:
             can = hello.get("agentCapabilities") or {}
             self.inline = bool((can.get("promptCapabilities") or {}).get("image"))
             self.can_delete = "delete" in (can.get("sessionCapabilities") or {})
-            servers = [{"name": "nuguna", "command": self.mcp["command"], "args": list(self.mcp["args"]),
-                        "env": [{"name": k, "value": v} for k, v in self.mcp["env"].items()]}] if self.mcp else []
+            servers = []
+            if self.mcp:
+                vars = {**self.mcp["env"], **({"NUGUNA_PICTURES": str(self.work)} if self.agent.tool_images == "file" else {})}
+                servers = [{"name": "nuguna", "command": self.mcp["command"], "args": list(self.mcp["args"]),
+                            "env": [{"name": k, "value": v} for k, v in vars.items()]}]
             new = self.peer.result("session/new", {"cwd": str(self.work), "mcpServers": servers}, deadline, self.cancel)
         except AcpError as e:
             raise self._explain(e) from None
@@ -495,7 +498,7 @@ def usage(u: dict) -> dict:
 
 
 def stream(engine: str, c: dict, prompt: str, cwd: Path, images: list[Path] | None = None, cancel=None, meter=None, on_model=None) -> Iterator[str]:
-    """c["_chat"]: 논문 읽기와 웹 검색을 허락한다. c["_mcp"]: 문제집 도구(study.mcp_server.launch_spec)를 잇는다."""
+    """c["_chat"]: 논문 읽기와 웹 검색을 허락한다. c["_mcp"]: 문제집 도구(study.mcp_server.kit)를 잇는다."""
     deadline = time.monotonic() + int(c.get("timeout") or 1200)
     yield from _stream(engine, c, prompt, cwd, images, cancel, meter, on_model, deadline, not c.get("model"))
 
@@ -514,6 +517,10 @@ def _stream(engine, c, prompt, cwd, images, cancel, meter, on_model, deadline, l
                 row = next((x for x in choices(option(s.options, "model")) if x.get("value") == model), {})
                 on_model(row.get("name") or model)  # dsh 의 번호는 ["deepseek-official","…"] 같은 모양이라 이름을 보여 준다
             yield from s.ask(prompt, images or [], deadline, meter)
+            go_on = (c.get("_mcp") or {}).get("go_on")
+            while go_on and (more := go_on()):  # 일을 다 하지 않고 멈췄으면 같은 대화에서 이어 시킨다
+                yield "\n\n"
+                yield from s.ask(more, [], deadline, meter)
             return
     # OpenCode 는 드물게 목록을 덜 준 채로 켜진다. 새로 켜서 한 번 더 찾는다
     log.info("%s 목록에 %s 이 없어 다시 켬", engine, c.get("model"))

@@ -73,6 +73,12 @@ def _refresh(cfg: dict) -> dict:
     return out
 
 
+def metered(cfg: dict) -> bool:
+    """쓴 만큼 요금이 나오는 연결인가. 구독으로 쓰는 CLI 와 이 PC 의 모델은 아니다."""
+    o = cfg.get("openai") or {}
+    return cfg.get("engine") == "openai" and needs_key({"preset": o.get("preset"), "base_url": o.get("base_url", "")})
+
+
 def needs_key(o: dict) -> bool:
     from .presets import PRESETS
     p = next((x for x in PRESETS if x["id"] == o.get("preset")), None)

@@ -300,11 +300,43 @@ def find(source: dict, model: str) -> dict:
     """저장된 목록에서만 찾는다. 네트워크를 쓰지 않는다."""
     engine = source.get("engine")
     got = _stored().get(_key(source)) if engine == "openai" or engine in acp.ENGINES else _builtin(engine)
+    if not model and got and engine in acp.ENGINES:  # 비워 두면 에이전트가 정한 기본 모델이다
+        model = got.get("default") or ""
     row = next((m for m in _seen(source, got)["models"] if m["id"] == model), None) if got else None
     if row is None and engine == "openai":
         row = {"id": model, **known(source.get("preset") or "", model)}
         row["vision"] = (_stored().get("seen") or {}).get(f"{_key(source)}|{model}", row.get("vision"))
     return row or {}
+
+
+def context(cfg: dict) -> int:
+    """지금 고른 모델이 한 번에 읽을 수 있는 길이（token）. 모르면 0."""
+    engine = cfg.get("engine")
+    card = {**(cfg.get(engine) or {}), "engine": engine}
+    return int(find(source_of(card), card.get("model") or "").get("context") or 0)
+
+
+def no_lesson(card: dict, cfg: dict | None = None) -> str:
+    """이 모델로 해설을 만들거나 고칠 수 없는 까닭. 할 수 있으면 "". 엔진 이름이 아니라 도구와 사진 능력으로 정한다.
+    에이전트의 목록을 아직 못 읽었으면: cfg 를 주면 지금 읽어서 정하고（만들기 바로 전）, 안 주면 막지 않는다（화면）."""
+    engine = card.get("engine")
+    if engine in ("claude", "codex"):
+        return ""
+    if engine != "openai" and engine not in acp.ENGINES:
+        return tr("这个工具还不能用来做讲解")
+    source = source_of(card)
+    if engine != "openai" and not _stored().get(_key(source)):
+        if cfg is None:
+            return ""
+        listing(source, cfg)
+    row = find(source, card.get("model") or "")
+    if row.get("tools") is False:
+        return tr("这个模型不会使用工具，做不了讲解")
+    if row.get("vision") is False:  # 그린 모습을 눈으로 보며 고치는 일이라 사진을 못 보면 할 수 없다
+        return tr("这个模型看不了图片，做不了讲解")
+    if row.get("vision") is None:
+        return tr("还不知道这个模型能不能看图片。在设置的模型卡片里点“确认能用”就能知道")
+    return ""
 
 
 # ---------- 연결 확인 ----------

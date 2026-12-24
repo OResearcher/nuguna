@@ -54,6 +54,33 @@ class StudyChatTest(unittest.TestCase):
         whys.move(self.ws)
         self.assertEqual(chat_store.threads(self.ws), [])
 
+    def test_a_seeing_api_model_gets_the_lesson_tools_in_chat(self):
+        """화면이 받는 흐름까지: 모델 카드 → 능력 확인 → 도구 한 벌."""
+        from easyread.engines import catalog
+        cfg = {"engine": "openai", "openai": {"base_url": "http://127.0.0.1:9", "model": "m", "api_key": "k", "vision": False}}
+        card = {"id": "m1", "engine": "openai", "model": "m", "base_url": "http://127.0.0.1:9"}
+        kits = []
+        before = getattr(server.Handler, "app", None)
+        server.Handler.app = self.app
+        self.addCleanup(setattr, server.Handler, "app", before)
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        for sees in (True, False):
+            req = urllib.request.Request(f"http://127.0.0.1:{httpd.server_address[1]}/api/p/{PID}/chat",
+                                         data=json.dumps({"text": "고쳐 줘", "study": {"problem": "p012-01"}}).encode(), headers={"X-Token": self.app.token})
+            with patch("easyread.server.chat_handler.chat_models.engine_cfg", side_effect=lambda *a: (json.loads(json.dumps(cfg)), card)), \
+                    patch.object(catalog, "find", return_value={"vision": sees}), patch.object(self.app.board_room, "open", return_value=True), \
+                    patch("easyread.server.server.chat.stream", side_effect=lambda ecfg, *a, mcp=None, **k: kits.append((ecfg, mcp)) or iter(["답"])):
+                with urllib.request.urlopen(req, timeout=20) as res:
+                    res.read()
+        (seeing, kit), (_, none) = kits
+        self.assertTrue(seeing["openai"]["vision"])
+        self.assertEqual(kit["call"]("problem", {})["error"], False)
+        self.assertIsNone(kit["go_on"])
+        self.assertIsNone(none)
+
     def test_chat_request_carries_the_problem(self):
         server_before = getattr(server.Handler, "app", None)
         server.Handler.app = self.app
