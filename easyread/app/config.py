@@ -26,14 +26,13 @@ SERVER_INFO = HOME / ".server.json"
 DEFAULTS = {
     "library_dir": str(HOME / "library"),
     "port": 8765,
-    "engine": "claude",          # claude | codex | codebuddy | grok | agy | cursor（本机 CLI 无头）| openai（任意 OpenAI 兼容接口）| none
+    "engine": "claude",          # 本机工具见 engines.CLI_ENGINES | openai（用 Key 调用的接口）| none
     "auto_translate": True,      # 导入后自动开始翻译
     "target": os.environ.get("EASYREAD_TARGET") or "auto",  # 译文语言，见 langs.py；auto 跟着界面语言。环境变量只改默认值，设置里选的仍然优先
     "translation_instructions": "",
     "translation_prompt": None,
     "translate_figure_text": True,
     "figure_images": {"enabled": False, "provider": "codex", "base_url": "", "api_key": "", "model": "", "timeout": 600},
-    "opencode": {"command": "", "model": "", "extra_args": [], "timeout": 1200},
     "check_updates": True,       # 打开文献库时问 GitHub 有没有新版本（一天一次），见 updates.py
     "batch_pages": 2,            # 每次交给模型的页数
     "paper_concurrency": 1,      # 默认逐篇处理；手动设1-4，重启生效，会与每篇的分段并发相乘
@@ -45,12 +44,14 @@ DEFAULTS = {
     "codebuddy": {"command": "codebuddy", "model": "", "extra_args": [], "timeout": 1200},
     "zcode": {"command": "zcode", "model": "", "extra_args": [], "timeout": 1200},
     "qoder": {"command": "", "model": "", "extra_args": [], "timeout": 1200},
-    # 另外三个本机 CLI（见 agent_cli.py）；command 空着按默认名找，model 空着用 CLI 自己的默认
+    # 用 ACP 连接的三个（见 acp.py）和另外两个本机 CLI（见 agent_cli.py）；command 空着按默认名找，model 空着用工具自己的默认
+    "opencode": {"command": "", "model": "", "reasoning_effort": "", "extra_args": [], "timeout": 1200},
     "grok": {"command": "", "model": "", "reasoning_effort": "", "extra_args": [], "timeout": 1200},
     "agy": {"command": "", "model": "", "reasoning_effort": "", "extra_args": [], "timeout": 1200},
+    "dsh": {"command": "", "model": "", "reasoning_effort": "", "extra_args": [], "timeout": 1200},
     "cursor": {"command": "", "model": "", "reasoning_effort": "", "extra_args": [], "timeout": 1200},
-    # api：chat（/chat/completions）| responses（/responses），见 openai_api.py
-    "openai": {"preset": "", "base_url": "", "api": "chat", "api_key": "", "model": "", "vision": False, "timeout": 600},
+    # api：chat | responses | anthropic | google | azure，见 openai_api.py 和 wires.py。connection：自己添加的连接的编号
+    "openai": {"preset": "", "connection": "", "base_url": "", "api": "chat", "api_key": "", "model": "", "vision": False, "timeout": 600},
     # 阅读页右侧“问 AI”的模型名单和默认模型，见 chat_models.py
     "chat": copy.deepcopy(DEFAULT_CHAT),
     "answer_prompts": {"templates": [], "defaults": {}},
@@ -149,7 +150,7 @@ def with_key(o: dict, section: str = "openai") -> dict:
     preset = o.get("preset", cur.get("preset")) or ""
     from .api_keys import key_id, saved_keys
     keys = saved_keys(cur)
-    slot = key_id(preset, o.get("base_url", cur.get("base_url", "")))
+    slot = key_id(preset, o.get("base_url", cur.get("base_url", "")), o.get("connection", cur.get("connection", "")))
     if key and not key.startswith("••••"):
         keys[slot] = key.strip()
     o["keys"] = keys
@@ -157,9 +158,21 @@ def with_key(o: dict, section: str = "openai") -> dict:
     return o
 
 
+def forget_connection(connection: str) -> dict:
+    """删掉自己添加的一个连接，连同它的 Key。保存配置时是合并，删不掉东西，所以单独做。"""
+    from .api_keys import key_id
+    with write_lock:
+        raw = _saved()
+        o = raw.get("openai") or {}
+        o["custom_apis"] = [c for c in o.get("custom_apis") or [] if c.get("id") != connection]
+        (o.get("keys") or {}).pop(key_id("", "", connection), None)
+        write_json_atomic(CONFIG_PATH, raw)
+        return load()
+
+
 def public(cfg: dict) -> dict:
-    """给页面看的配置：密钥只露后四位。"""
-    from .api_keys import saved_keys
+    """给页面看的配置：密钥只露后四位；写成 $环境变量 的只是个名字，照原样给。"""
+    from .api_keys import is_env, saved_keys
     from ..translate import prompt_style
     out = copy.deepcopy(cfg)
     out["translation_prompt_default"] = prompt_style.default(cfg.get("target"))
@@ -169,7 +182,8 @@ def public(cfg: dict) -> dict:
             continue
         out[section]["keys"] = saved_keys(cfg[section])
         key = out[section].get("api_key") or ""
-        out[section]["api_key"] = ("••••" + key[-4:]) if key else ""
+        out[section]["api_key"] = key if is_env(key) else ("••••" + key[-4:]) if key else ""
+        out[section]["env_keys"] = {k: v for k, v in out[section]["keys"].items() if is_env(v)}
         out[section]["has_key"] = bool(key)
         out[section]["saved_keys"] = [k for k, v in (out[section].pop("keys", None) or {}).items() if v]
     return out

@@ -22,7 +22,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from . import answer_styles
-from ..engines import engines, netcheck, openai_api, usage
+from ..engines import acp, engines, netcheck, openai_api, usage
 from ..engines import chat_tools
 from ..app.i18n import tr
 from ..app.log import log
@@ -314,6 +314,9 @@ def stream(ecfg: dict, text: str, cwd: Path, cancel: threading.Event, on_model=N
             yield from _stream_claude(ecfg["claude"], text, cwd, cancel, on_model, meter, mcp)
         elif e == "openai":
             yield from openai_api.stream(ecfg["openai"], text, cancel, meter, images=images)
+        elif e in acp.ENGINES:
+            options = chat_tools.for_chat(ecfg)[e]
+            yield from acp.stream(e, {**options, "_mcp": mcp} if mcp else options, text, cwd, images, cancel, meter, on_model)
         else:  # codex 没有逐字输出，整段给；不拉起用户的 MCP 和用不到的功能（见 codex_lean）
             options = chat_tools.for_chat(ecfg)
             if e == "codex" and mcp:

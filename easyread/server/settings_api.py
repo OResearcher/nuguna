@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 from ..chat import answer_styles, chat_models
 from ..app import config, prefs
 from ..app.api_keys import resolve, saved_keys
-from ..engines import engines, openai_api
+from ..engines import catalog, engines, wires
 from ..translate import langs, instructions, prompt_style
 from ..app.i18n import tr
 
@@ -124,15 +124,47 @@ def test_engine(body: dict) -> dict:
     return engines.test(cfg)
 
 
-def list_models(body: dict) -> dict:
-    """设置页“获取模型列表”：{base_url, preset, api_key}；Key 留空或打码时用这家已存的。"""
-    key = str(body.get("api_key") or "").strip()
-    if not key or key.startswith("••••"):
-        key = resolve(config.load()["openai"], str(body.get("preset") or ""), str(body.get("base_url") or ""))
-    try:
-        return {"ok": True, "models": openai_api.models({"base_url": body.get("base_url"), "api_key": key})}
-    except engines.EngineError as e:
-        return {"ok": False, "message": str(e)[:300]}
+def _source(body: dict, cfg: dict) -> dict:
+    """页面选的来源：{engine} 或 {engine: "openai", preset, connection, base_url, api, api_key}；Key 留空或打码时用已存的。"""
+    engine = str(body.get("engine") or "")
+    if engine not in (*engines.CLI_ENGINES, "openai"):
+        raise ValueError("Unknown model source")
+    if engine != "openai":
+        return {"engine": engine}
+    out = {"engine": engine, **{k: str(body.get(k) or "").strip() for k in ("preset", "connection", "base_url", "api", "api_key")}}
+    if out["base_url"] and urlsplit(out["base_url"]).scheme not in ("http", "https"):
+        raise ValueError(tr("填有效的 HTTP 或 HTTPS 接口地址"))
+    out["api"] = out["api"] or wires.guess(out["base_url"])
+    if not out["api_key"] or out["api_key"].startswith("••••"):
+        out["api_key"] = resolve(cfg["openai"], out["preset"], out["base_url"], out["connection"])
+    return out
+
+
+def model_catalog(body: dict) -> dict:
+    """添加模型时的名单：这个来源能选哪些模型，各能做什么。"""
+    cfg = config.load()
+    source = _source(body, cfg)
+    return {**catalog.listing(source, cfg, bool(body.get("fresh"))), "api": source.get("api", "")}
+
+
+def check_model(body: dict) -> dict:
+    """“确认连接”：真的问一句，顺便看它能不能看图。"""
+    cfg = config.load()
+    source, model = _source(body, cfg), str(body.get("model") or "").strip()
+    engine = cfg["engine"] = source["engine"]
+    call = {k: str(body.get("call_" + k) or "").strip() or v for k, v in source.items() if k in ("base_url", "api")}
+    cfg[engine] = {**cfg[engine], **source, **call, "model": model, "reasoning_effort": str(body.get("reasoning_effort") or ""),
+                   "service_tier": str(body.get("service_tier") or "")}
+    return catalog.check(cfg, source, model)
+
+
+def forget_connection(body: dict) -> dict:
+    connection = str(body.get("connection") or "")
+    if not connection:
+        raise ValueError("connection is required")
+    if any(m.get("connection") == connection for m in chat_models.models(config.load())):
+        raise ValueError(tr("还有模型在用这个连接，先删除那些模型。"))
+    return {"config": config.public(config.forget_connection(connection))}
 
 
 def reset_settings(body: dict) -> dict:
@@ -149,4 +181,4 @@ def reset_settings(body: dict) -> dict:
 
 POST = {"/api/config": save_config, "/api/chat/models": save_chat_models,
         "/api/chat/templates": save_answer_template, "/api/settings/reset": reset_settings,
-        "/api/config/test": test_engine, "/api/models/list": list_models}
+        "/api/config/test": test_engine, "/api/models/catalog": model_catalog, "/api/models/check": check_model, "/api/models/forget": forget_connection}

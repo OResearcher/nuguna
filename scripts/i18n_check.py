@@ -123,9 +123,9 @@ def collect():
         parser = _Html()
         parser.feed(path.read_text(encoding="utf-8"))
         keys.update(parser.found)
-    for path in sorted((ROOT / "easyread").glob("*.py")):
-        if path.name not in PY_SKIP:
-            scan_py(path, keys, raw)
+    for path in sorted((ROOT / "easyread").rglob("*.py")):
+        if path.name not in PY_SKIP and not path.name.startswith("prompts") and "third_party" not in path.parts:
+            scan_py(path, keys, raw if path.parent.name == "easyread" else [])  # 子目录里没套的中文多是写给模型和日志的，只查词条
     return keys, raw
 
 

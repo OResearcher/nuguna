@@ -54,6 +54,7 @@ async function reader(threads = [], options = {}) {
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../../easyread/web/vendor/markdown-it.js"), "utf8"), ctx);
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../../easyread/web/js/common/markup.js"), "utf8"), ctx);
   }
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../../easyread/web/js/common/settings-models.js"), "utf8"), { window: { PR } });
   vm.runInNewContext(source("chat-effort"), { window: { PR } });
   vm.runInNewContext(source("surfaces"), { window: { PR } });
   PR.surfaces.add({ id: "paper", cite: a => !!PR.blockById[a] || a === "head", go: a => PR.jumpTo("b-" + a) });
