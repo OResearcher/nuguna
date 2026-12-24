@@ -114,7 +114,7 @@ def _probe(exe: str, version: str) -> None:
 
 def listing(codex_options=None, fresh=False) -> dict:
     catalog = {"claude": claude(), "codex": codex(codex_options, fresh)}
-    for engine in engines.agent_cli.ENGINES:
+    for engine in (*engines.acp.ENGINES, *engines.agent_cli.ENGINES):
         last = chat_models.actual_of("last-default:" + engine)
         if last:
             catalog[engine] = {"last_used": last}
@@ -127,6 +127,9 @@ def default_model(engine: str) -> str:
     if engine == "codex":
         catalog = codex()
         return next((m["name"] for m in catalog["models"] if m["id"] == catalog["default"]), catalog["default"])
+    if engine in engines.acp.ENGINES:  # 名单里写着它默认用哪个；还没读过名单就不知道
+        from ..engines import catalog as lists
+        return lists.default_name(engine)
     return ""
 
 

@@ -214,7 +214,7 @@ class Handler(BaseHTTPRequestHandler):
             fresh = query.get("fresh") == ["1"]
             found = detect.detect(cfg, fresh=fresh)
             options = cfg["codex"] if fresh or query.get("catalog") == ["1"] else None
-            return self._json(200, {"found": found, "sources": detect.cli_sources(found), "ready": detect.ready(cfg, found), "engine": cfg.get("engine"), "models": cli_models.listing(options, fresh)})
+            return self._json(200, {"found": found, "sources": detect.cli_sources(found), "locals": detect.local_servers(found), "ready": detect.ready(cfg, found), "engine": cfg.get("engine"), "models": cli_models.listing(options, fresh)})
         if path == "/api/fonts":
             from ..app import fonts
             return self._json(200, {"fonts": fonts.list_families(fresh=parse_qs(url.query).get("fresh") == ["1"])})

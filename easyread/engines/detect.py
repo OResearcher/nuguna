@@ -1,12 +1,10 @@
-"""看看这台机器上有哪些现成能用的翻译引擎：Claude Code、Codex CLI、Grok / Antigravity / Cursor CLI、本机 Ollama。给设置页和首次引导用。"""
+"""看看这台机器上有哪些现成能用的 AI：Claude Code、Codex、OpenCode 这些已登录的工具，和 Ollama 这类本机模型。给设置页和首次引导用。"""
 from __future__ import annotations
 
-import json
 import threading
 import time
-import urllib.request
 
-from . import engines
+from . import engines, local_llm
 
 _cache: dict = {}
 _lock = threading.Lock()
@@ -14,6 +12,7 @@ _lock = threading.Lock()
 _INSTALL_GUIDES = {
     "qoder": "https://docs.qoder.cn/cli/installation",
     "opencode": "https://opencode.ai/docs/",
+    "dsh": "https://github.com/deepseek-ai/deepseek-harness",
     "zcode": "https://github.com/zai-org/ZCode/tree/main/apps/zcode-cli/docs/usage",
     "grok": "https://x.ai/cli",
     "agy": "https://antigravity.google/docs/cli",
@@ -29,14 +28,11 @@ def cli_sources(found: dict) -> list[dict]:
              "install_url": _INSTALL_GUIDES.get(name, "")} for name in engines.CLI_ENGINES]
 
 
-
-def _ollama() -> dict:
-    try:
-        with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=1.5) as r:
-            models = [m.get("name") for m in json.loads(r.read()).get("models", []) if m.get("name")]
-        return {"running": True, "models": models}
-    except Exception:  # noqa: BLE001
-        return {"running": False, "models": []}
+def local_servers(found: dict) -> list[dict]:
+    """设置页的“本机模型”：没在运行的也列出来，附安装说明。"""
+    from .presets import PRESETS
+    guides = {p["id"]: p["key_url"] for p in PRESETS}
+    return [{**row, "install_url": guides.get(row["id"], "")} for row in found.get("local", [])]
 
 
 def detect(cfg: dict, fresh: bool = False) -> dict:
@@ -64,7 +60,7 @@ def _refresh(cfg: dict) -> dict:
         out[name] = {"found": bool(exe), "version": engines._version(exe) if exe else ""}
 
     threads = [threading.Thread(target=cli, args=(e,)) for e in engines.CLI_ENGINES]
-    threads.append(threading.Thread(target=lambda: out.__setitem__("ollama", _ollama())))
+    threads.append(threading.Thread(target=lambda: out.__setitem__("local", local_llm.scan())))
     for t in threads:
         t.start()
     for t in threads:
@@ -82,7 +78,18 @@ def needs_key(o: dict) -> bool:
     p = next((x for x in PRESETS if x["id"] == o.get("preset")), None)
     if p:
         return p["key"]
-    return not any(h in (o.get("base_url") or "") for h in ("127.0.0.1", "localhost"))
+    return not _private(o.get("base_url") or "")
+
+
+def _private(base_url: str) -> bool:
+    """本机或局域网里的地址：多半是自己开的服务，不要求 Key。"""
+    import ipaddress
+    from urllib.parse import urlsplit
+    host = urlsplit(base_url).hostname or ""
+    try:
+        return ipaddress.ip_address(host).is_private
+    except ValueError:
+        return host == "localhost" or host.endswith((".local", ".lan", ".home", ".internal"))
 
 
 def ready(cfg: dict, found: dict) -> bool:
@@ -91,6 +98,7 @@ def ready(cfg: dict, found: dict) -> bool:
     if e in engines.CLI_ENGINES:
         return bool(found.get(e, {}).get("found"))
     if e == "openai":
+        from ..app.api_keys import expand
         o = cfg["openai"]
-        return bool(o.get("base_url") and o.get("model") and (o.get("api_key") or not needs_key(o)))
+        return bool(o.get("base_url") and o.get("model") and (expand(o.get("api_key") or "") or not needs_key(o)))
     return True

@@ -1,4 +1,4 @@
-"""Grok Build / Antigravity / Cursor CLI：参数怎么拼、提示词怎么送进去、输出怎么读（#50）。
+"""Grok Build / Cursor CLI：参数怎么拼、提示词怎么送进去、输出怎么读（#50）。
 python -m unittest tests.engines.test_agent_cli"""
 import json
 import shutil
@@ -68,31 +68,6 @@ class AgentCliTest(unittest.TestCase):
     def test_grok_pretty_printed_json(self):
         self.assertEqual(self.run_cli("grok", json.dumps({"text": "多行也能读"}, indent=2, ensure_ascii=False)), "多行也能读")
 
-    # ---------- Antigravity CLI ----------
-    def test_agy_sends_one_user_event_on_stdin(self):
-        out = "\n".join(json.dumps(e) for e in [
-            {"event": "init", "conversation_id": "c"},
-            {"event": "step_update", "text_delta": "半"},
-            {"event": "result", "result": {"status": "SUCCESS", "response": "全文\n",
-                                           "usage": {"input_tokens": 300, "output_tokens": 5, "thinking_tokens": 2, "cache_read_tokens": 200}}}])
-        meter = usage.Meter("agy")
-        self.assertEqual(self.run_cli("agy", out, {"reasoning_effort": "high"}, meter), "全文")
-        call = self.calls[0]
-        self.assertEqual(json.loads(call["stdin"]), {"event": "user", "message": {"content": "翻译这一页" + agent_cli.ONLY_READ}})
-        self.assertNotIn("-p", call["args"])  # stream-json 输入时 -p 的提示词会被丢掉
-        self.assertEqual(call["args"][call["args"].index("--effort") + 1], "high")
-        self.assertEqual((meter.data["input"], meter.data["cached"], meter.data["output"]), (300, 200, 7))
-
-    def test_agy_unsupported_effort_not_passed(self):
-        self.run_cli("agy", json.dumps({"event": "result", "result": {"status": "SUCCESS", "response": "x"}}), {"reasoning_effort": "ultra"})
-        self.assertNotIn("--effort", self.calls[0]["args"])
-
-    def test_agy_error_status(self):
-        out = json.dumps({"event": "result", "result": {"status": "ERROR", "error": "authentication required"}})
-        with self.assertRaises(engines.EngineError) as e:
-            self.run_cli("agy", out)
-        self.assertIn("authentication required", str(e.exception))
-
     # ---------- Cursor CLI ----------
     def test_cursor_prompt_on_stdin_read_only(self):
         out = json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "译文"})
@@ -134,12 +109,12 @@ class AgentCliTest(unittest.TestCase):
             self.assertEqual(agent_cli.path("cursor", {"command": ""}), "C:/cursor/cursor-agent.cmd")
 
     def test_engines_dispatch_and_image_mode(self):
-        cfg = config.DEFAULTS | {"engine": "agy"}
+        cfg = config.DEFAULTS | {"engine": "grok"}
         self.assertEqual(engines.image_mode(cfg), "claude")  # 自己读原页图
-        self.assertEqual(engines.engine_name("agy"), "Antigravity CLI")
+        self.assertEqual(engines.engine_name("grok"), "Grok Build")
         with mock.patch.object(agent_cli, "run", return_value="ok") as run, mock.patch.object(engines.netcheck, "problem", return_value=None):
             self.assertEqual(engines.run(cfg, "p", self.dir), "ok")
-        self.assertEqual(run.call_args.args[0], "agy")
+        self.assertEqual(run.call_args.args[0], "grok")
 
     def test_chat_model_card_kept_and_mapped(self):
         items = chat_models.sanitize([{"id": "g", "name": "Grok", "engine": "grok", "model": "grok-build-0.1"}])
@@ -150,7 +125,7 @@ class AgentCliTest(unittest.TestCase):
         self.assertEqual(chat_models.translation_id(ecfg), "g")
 
     def test_chat_effort_limits(self):
-        ecfg = config.DEFAULTS | {"engine": "agy", "agy": dict(config.DEFAULTS["agy"])}
+        ecfg = config.DEFAULTS | {"engine": "grok", "grok": dict(config.DEFAULTS["grok"])}
         chat_options.apply(ecfg, {"reasoning_effort": "low"})
         with self.assertRaises(ValueError):
             chat_options.apply(ecfg, {"reasoning_effort": "ultra"})

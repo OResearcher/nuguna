@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 
 from . import answer_styles
-from ..engines import engines
+from ..engines import acp, catalog, engines, wires
 from ..engines.presets import PRESETS
 from ..app.i18n import tr
 
@@ -99,9 +99,9 @@ def find(cfg: dict, mid: str | None) -> dict:
     return next((m for m in ms if m.get("id") == want), ms[0] if ms else DEFAULT_MODELS[0])
 
 
-def _key(cfg: dict, preset: str, base_url: str = "") -> str:
-    from ..app.api_keys import resolve
-    return resolve(cfg["openai"], preset, base_url)
+def _key(cfg: dict, preset: str, base_url: str = "", connection: str = "") -> str:
+    from ..app.api_keys import expand, resolve
+    return expand(resolve(cfg["openai"], preset, base_url, connection))
 
 
 def engine_cfg(cfg: dict, mid: str | None) -> tuple[dict, dict]:
@@ -117,7 +117,8 @@ def engine_cfg(cfg: dict, mid: str | None) -> tuple[dict, dict]:
         p = next((x for x in PRESETS if x["id"] == m.get("preset")), None)
         out["openai"] = {**out["openai"], "preset": m.get("preset") or "", "vision": False,
                          "base_url": m.get("base_url") or (p["base_url"] if p else out["openai"].get("base_url", "")),
-                         "model": m.get("model") or (p["model"] if p else ""), "api_key": _key(cfg, m.get("preset") or "", m.get("base_url") or ""),
+                         "model": m.get("model") or (p["model"] if p else ""), "connection": m.get("connection") or "",
+                         "api_key": _key(cfg, m.get("preset") or "", m.get("base_url") or "", m.get("connection") or ""),
                          "api": m.get("api") or (p or {}).get("api") or "chat",
                          "reasoning_effort": m.get("reasoning_effort") or "", "service_tier": m.get("service_tier") or ""}
     else:
@@ -137,7 +138,7 @@ def translation_id(cfg: dict) -> str:
             return m["id"]
         if e == "openai":
             o = cfg.get("openai", {})
-            if (m.get("preset") or "") == (o.get("preset") or "") and (m.get("model") or "") == (o.get("model") or ""):
+            if (m.get("preset") or "") == (o.get("preset") or "") and (m.get("model") or "") == (o.get("model") or "") and (m.get("connection") or "") == (o.get("connection") or ""):
                 return m["id"]
     return ""
 
@@ -162,6 +163,15 @@ def label(m: dict) -> str:
     return m.get("name") or m.get("model") or tr("模型")
 
 
+def _abilities(cfg: dict, m: dict) -> dict:
+    """卡片上的模型能不能看图、有哪些推理强度。不知道的项不给，页面自己决定怎么办。"""
+    source = catalog.source_of(m)
+    if m["engine"] in acp.ENGINES:
+        catalog.ensure(source, cfg)
+    row = catalog.find(source, m.get("model") or "")
+    return {k: row[k] for k in ("vision", "levels") if row.get(k) is not None}
+
+
 def listing(cfg: dict) -> dict:
     """给页面：名单 + 每项能不能用、来源说明。"""
     from ..engines.detect import detect, needs_key
@@ -175,13 +185,13 @@ def listing(cfg: dict) -> dict:
             hint = "" if ready else tr("本机没找到 {source}", source=source)
         else:
             p = next((x for x in PRESETS if x["id"] == m.get("preset")), None)
-            ready = bool(_key(cfg, m.get("preset") or "", m.get("base_url") or "")) or not needs_key({"preset": m.get("preset"), "base_url": m.get("base_url", "")})
+            ready = bool(_key(cfg, m.get("preset") or "", m.get("base_url") or "", m.get("connection") or "")) or not needs_key({"preset": m.get("preset"), "base_url": m.get("base_url", "")})
             from ..app.api_keys import key_id
             profile = next((c for c in cfg["openai"].get("custom_apis", [])
-                            if key_id("", c.get("base_url", "")) == key_id("", m.get("base_url", ""))), {})
+                            if key_id("", c.get("base_url", ""), c.get("id", "")) == key_id("", m.get("base_url", ""), m.get("connection", ""))), {})
             source = p["name"] if p else profile.get("name") or tr("自定义地址")
             hint = "" if ready else tr("还没填 {source} 的 Key（设置 → 模型 → 点这张卡片 → 修改）", source=source)
-        out.append({**m, "label": label(m), "source": source, "ready": ready, "hint": hint,
+        out.append({**m, **_abilities(cfg, m), "label": label(m), "source": source, "ready": ready, "hint": hint,
                     "detail": (actual_of(m.get("model", "")) or m.get("model") or _claude_default()) if e == "claude"
                     else m.get("model") or (tr("{model}（跟随 Codex 默认）", model=codex_default_model()) if e == "codex" and codex_default_model() else "")})
     default = (cfg.get("chat") or {}).get("default") or (out[0]["id"] if out else "")
@@ -202,8 +212,8 @@ def sanitize(items: list[dict]) -> list[dict]:
         seen.add(mid)
         out.append({"id": mid, "name": str(m.get("name") or m.get("model") or tr("模型"))[:40], "engine": e,
                     "model": str(m.get("model") or "")[:120], "preset": str(m.get("preset") or ""), "base_url": str(m.get("base_url") or "")[:300],
-                    "api": m.get("api") if m.get("api") in ("chat", "responses") else "",
-                    "reasoning_effort": m.get("reasoning_effort") if m.get("reasoning_effort") in ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra") else "",
+                    "connection": re.sub(r"[^\w\-]", "", str(m.get("connection") or ""))[:40], "api": m.get("api") if m.get("api") in wires.KINDS else "",
+                    "reasoning_effort": m.get("reasoning_effort") if m.get("reasoning_effort") in ("none", "off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra") else "",
                     "service_tier": m.get("service_tier") if m.get("service_tier") in ("fast", "default") else ""})
     return out or copy.deepcopy(DEFAULT_MODELS)
 

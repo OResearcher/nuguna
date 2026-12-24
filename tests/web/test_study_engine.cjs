@@ -16,7 +16,7 @@ function load() {
   const context = { PR, document: { getElementById: () => null }, console };
   context.window = context;
   vm.createContext(context);
-  for (const f of ["reader/chat-effort.js", "study/engine.js"]) vm.runInContext(fs.readFileSync(path.join(web, f), "utf8"), context, { filename: f });
+  for (const f of ["common/settings-models.js", "reader/chat-effort.js", "study/engine.js"]) vm.runInContext(fs.readFileSync(path.join(web, f), "utf8"), context, { filename: f });
   return { PR, E: PR.studyEngine, sets };
 }
 const sonnet = { id: "sonnet", engine: "claude", model: "sonnet", label: "Claude Sonnet 5.5", ready: true };

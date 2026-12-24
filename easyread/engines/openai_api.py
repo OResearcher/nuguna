@@ -1,9 +1,9 @@
-"""OpenAI 兼容接口：两种格式都支持。
+"""用 Key 调用的接口。OpenAI 的两种格式写在这里，其余格式（Anthropic、Google、Azure）的差别见 wires.py。
 
 - chat：POST {base}/chat/completions，几乎所有服务商都支持（DeepSeek、智谱、Ollama……）。
 - responses：POST {base}/responses，OpenAI 新接口；DeepSeek 等也已支持。中转站只开了这个时选它。
 
-另外 models() 读 {base}/models，给设置页“获取模型列表”用。
+另外 rows() 读 {base}/models，原样给 catalog.py 整理；models() 只要名字。
 """
 from __future__ import annotations
 
@@ -24,13 +24,16 @@ from typing import Iterator
 
 from .. import __version__
 from ..server import http
-from . import api_diagnostics, usage
+from . import api_diagnostics, usage, wires
 from .engines import Cancelled, EngineError, OutputLimitReached
 from .stream_recovery import StreamInterrupted, non_stream_body, unsupported_stream
+from ..app.api_keys import expand
 from ..app.i18n import tr
 
+
 def api_kinds() -> list[tuple[str, str]]:
-    return [("chat", tr("Chat Completions（通用）")), ("responses", tr("Responses（OpenAI 新接口）"))]
+    return [("chat", tr("OpenAI Chat（最常见）")), ("responses", "OpenAI Responses"), ("anthropic", "Anthropic"),
+            ("google", "Google"), ("azure", "Azure OpenAI")]
 
 
 def _hint(code: int) -> str:
@@ -42,7 +45,7 @@ _SESSION = f"easyread-{uuid.uuid4()}"  # 每次启动一个，整个进程内不
 
 
 def kind(o: dict) -> str:
-    return "responses" if o.get("api") == "responses" else "chat"
+    return o["api"] if o.get("api") in wires.KINDS else "chat"
 
 
 def _base(o: dict) -> str:
@@ -58,12 +61,17 @@ def _headers(o: dict, stream: bool = False) -> dict:
     h = {"Content-Type": "application/json", "User-Agent": f"Nuguna/{__version__}", "x-opencode-session": _SESSION}
     if stream:
         h["Accept"] = "text/event-stream"
-    if o.get("api_key"):
-        h["Authorization"] = "Bearer " + o["api_key"]
+    key = expand(o.get("api_key") or "")
+    if key:
+        wire = wires.WIRES.get(kind(o))
+        h.update(wire.auth(key) if wire else {"api-key": key} if kind(o) == "azure" else {"Authorization": "Bearer " + key})
     return h
 
 
 def _body(o: dict, prompt: str, images: list[Path], stream: bool, temperature: float | None) -> dict:
+    wire = wires.WIRES.get(kind(o))
+    if wire:
+        return wire.body(o, prompt, images if o.get("vision") else [])
     urls = ["data:" + (mimetypes.guess_type(str(p))[0] or "image/png") + ";base64," + base64.b64encode(p.read_bytes()).decode() for p in images] if o.get("vision") else []
     if kind(o) == "responses":
         content = [{"type": "input_text", "text": prompt}] + [{"type": "input_image", "image_url": u} for u in urls]
@@ -82,14 +90,15 @@ def _body(o: dict, prompt: str, images: list[Path], stream: bool, temperature: f
         body["temperature"] = temperature
     if stream:
         body["stream"] = True
-        if kind(o) == "chat":
+        if kind(o) != "responses":
             body["stream_options"] = {"include_usage": True}  # 最后一块带上 token 用量；不认这个参数的接口会去掉再发
     return body
 
 
 def _open(o: dict, body: dict, stream: bool):
     """发请求。有的模型（推理模型、Kimi K2 系列）不让改 temperature、有的接口不认 stream_options，报 400 时去掉再发。"""
-    path = "/responses" if kind(o) == "responses" else "/chat/completions"
+    wire = wires.WIRES.get(kind(o))
+    path = wire.path(o) if wire else "/responses" if kind(o) == "responses" else "/chat/completions"
     for _ in range(3):
         req = urllib.request.Request(_base(o) + path, data=json.dumps(body).encode(), headers=_headers(o, stream))
         try:
@@ -101,6 +110,9 @@ def _open(o: dict, body: dict, stream: bool):
             drop = next((k for k in ("temperature", "stream_options") if k in detail and k in body), None)
             if e.code == 400 and drop:
                 body = {k: v for k, v in body.items() if k != drop}
+                continue
+            if e.code == 400 and "max_tokens" in detail and body.get("max_tokens", 0) > wires.SMALL_MAX_TOKENS:
+                body = {**body, "max_tokens": wires.SMALL_MAX_TOKENS}
                 continue
             e.detail = detail
             raise
@@ -174,7 +186,7 @@ def _fetch(o: dict, body: dict, cancel) -> tuple[str, dict]:
 
 def _read(o: dict, body: dict, cancel) -> tuple[str, dict]:
     try:
-        response = _open(o, body, bool(body.get("stream")))
+        response = _open(o, body, "stream" in body or kind(o) in wires.WIRES)
     except urllib.error.HTTPError as e:
         if not body.get("stream") or not unsupported_stream(e):
             raise
@@ -186,12 +198,14 @@ def _read(o: dict, body: dict, cancel) -> tuple[str, dict]:
         body.update(plain)
         response = _open(o, body, False)
     with response as r:
+        if kind(o) in wires.WIRES:
+            last = _LastUsage()
+            return "".join(_pieces(o, r, cancel, last)), last.used
         if not body.get("stream") or "json" in r.headers.get("Content-Type", ""):  # 接口不认 stream，照旧一次性返回了整段
             res = json.loads(r.read())
             return (_responses_text(res) if kind(o) == "responses" else _chat_text(res)), usage.from_openai(res)
         last = _LastUsage()
-        pieces = _responses_pieces(r, cancel, last) if kind(o) == "responses" else _chat_pieces(r, cancel, last)
-        return "".join(pieces), last.used
+        return "".join(_pieces(o, r, cancel, last)), last.used
 
 
 class _LastUsage:
@@ -281,8 +295,14 @@ def stream(o: dict, text: str, cancel, meter=None, images: list[Path] | None = N
     with r:
         if cancel.is_set():
             raise Cancelled()
-        pieces = _responses_pieces(r, cancel, meter) if kind(o) == "responses" else _chat_pieces(r, cancel, meter)
-        yield from _strip_think(pieces)
+        yield from _strip_think(_pieces(o, r, cancel, meter))
+
+
+def _pieces(o: dict, r, cancel, meter=None) -> Iterator[str]:
+    wire = wires.WIRES.get(kind(o))
+    if wire:
+        return wire.pieces(_events(r, cancel), meter)
+    return _responses_pieces(r, cancel, meter) if kind(o) == "responses" else _chat_pieces(r, cancel, meter)
 
 
 _DONE, _EMPTY, _PARTIAL = object(), object(), object()
@@ -404,14 +424,15 @@ def _strip_think(pieces: Iterator[str]) -> Iterator[str]:
 
 
 # ---------- 模型列表 ----------
-def models(o: dict) -> list[str]:
-    """GET {base}/models，返回模型名（排好序）。"""
+def rows(o: dict, timeout: int = 20) -> list[dict]:
+    """GET {base}/models，每个模型一项，内容按各家原样（至少有 id）。"""
     base = (o.get("base_url") or "").strip().rstrip("/")
     if not base:
         raise EngineError(tr("先填接口地址"))
-    req = urllib.request.Request(base + "/models", headers=_headers(o))
+    page = {"google": "?pageSize=1000", "anthropic": "?limit=1000"}.get(kind(o), "")
+    req = urllib.request.Request(base + "/models" + page, headers=_headers(o))
     try:
-        with http.urlopen(req, timeout=20) as r:
+        with http.urlopen(req, timeout=timeout) as r:
             res = json.loads(r.read())
     except urllib.error.HTTPError as e:
         e.detail = e.read(300).decode("utf-8", "replace")
@@ -424,5 +445,14 @@ def models(o: dict) -> list[str]:
     items = res.get("data") if isinstance(res, dict) else res
     if not isinstance(items, list):  # Gemini 的旧格式是 {"models": [...]}
         items = (res or {}).get("models") or []
-    ids = [str(m.get("id") or m.get("name") or "").removeprefix("models/") if isinstance(m, dict) else str(m) for m in items]
-    return sorted({i for i in ids if i})
+    out = []
+    for m in items:
+        m = dict(m) if isinstance(m, dict) else {"id": str(m)}
+        m["id"] = str(m.get("id") or m.get("name") or "").removeprefix("models/")
+        if m["id"]:
+            out.append(m)
+    return out
+
+
+def models(o: dict) -> list[str]:
+    return sorted({m["id"] for m in rows(o)})

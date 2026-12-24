@@ -140,9 +140,9 @@ def main():
 
         def _post(self):
             path = urlsplit(self.path).path
-            if path in {"/api/config/test", "/api/models/list"}:
+            if path in {"/api/config/test", "/api/models/catalog", "/api/models/check"}:
                 self._body()
-                return self._json(200, {"ok": True, "models": [MODEL], "message": "本地模拟响应"})
+                return self._json(200, {"ok": True, "models": [{"id": MODEL}] if path.endswith("catalog") else [], "vision": False, "seconds": 0, "message": "本地模拟响应"})
             if path in {"/api/config", "/api/chat/models", "/api/chat/templates", "/api/prefs", "/api/settings/reset"} or re.fullmatch(
                 rf"/api/p/{PAPER}/(?:ops|item|discussion_del|chat(?:/(?:pin|rename|delete))?|chat-export)", path
             ):

@@ -40,7 +40,7 @@ def _build(tr) -> list[dict]:
         {"id": "openai", "region": "intl", "name": "OpenAI", "base_url": "https://api.openai.com/v1", "model": "gpt-6-luna", "key": True, "free": False, "api": "responses",
          "models": [_m("gpt-6-luna", "GPT-6 Luna", tr("最便宜"), True), _m("gpt-6.1-sol", "GPT-6.1 Sol", tr("均衡"), True), _m("gpt-6-astra", "GPT-6 Astra", tr("最强"), True)],
          "key_url": "https://platform.openai.com/api-keys", "note": tr("用 Responses 接口。")},
-        {"id": "anthropic", "region": "intl", "name": "Anthropic", "base_url": "https://api.anthropic.com/v1", "model": "claude-sonnet-5-5", "key": True, "free": False,
+        {"id": "anthropic", "region": "intl", "name": "Anthropic", "base_url": "https://api.anthropic.com/v1", "api": "anthropic", "model": "claude-sonnet-5-5", "key": True, "free": False,
          "models": [_m("claude-sonnet-5-5", "Claude Sonnet 5.5", tr("均衡"), True), _m("claude-opus-5-5", "Claude Opus 5.5", tr("更强"), True),
                     _m("claude-haiku-4-5", "Claude Haiku 4.5", tr("最快最省"), True), _m("claude-fable-5-1", "Claude Fable 5.1", tr("最强、最贵"), True)],
          "key_url": "https://platform.claude.com/settings/keys", "note": tr("Claude 的 API（按量付费，和 Claude 订阅是两回事；有订阅就用上面的 Claude Code）。")},
@@ -59,6 +59,13 @@ def _build(tr) -> list[dict]:
         {"id": "cerebras", "region": "intl", "name": "Cerebras", "base_url": "https://api.cerebras.ai/v1", "model": "gpt-oss-120b", "key": True, "free": True,
          "models": [_m("gpt-oss-120b", "GPT-OSS 120B", tr("免费额度")), _m("qwen-3.8-27b", "Qwen3.8 27B", tr("免费额度"))],
          "key_url": "https://cloud.cerebras.ai", "note": tr("开源模型、速度很快。")},
+        # list_url：模型列表的地址和调用的地址不一样时写这里。每个模型自己带调用格式和地址，见 catalog._route
+        {"id": "opencode-go", "region": "intl", "name": "OpenCode Go", "base_url": "https://opencode.ai/inference/go/openai/v1", "list_url": "https://opencode.ai/inference/go/v1",
+         "model": "", "key": True, "free": False, "models": [],
+         "key_url": "https://opencode.ai/auth", "note": tr("一个订阅用多家开源模型。填 Key 后会自动读出全部模型。")},
+        {"id": "opencode", "region": "intl", "name": "OpenCode Zen", "base_url": "https://opencode.ai/inference/openai/v1", "list_url": "https://opencode.ai/inference/v1",
+         "model": "", "key": True, "free": False, "models": [],
+         "key_url": "https://opencode.ai/auth", "note": tr("按量付费，一个 Key 用各家模型。")},
         # ---- 本机 ----
         {"id": "ollama", "region": "local", "name": "Ollama", "base_url": "http://127.0.0.1:11434/v1", "model": "qwen3.5:9b", "key": False, "free": True,
          "models": [_m("qwen3.5:9b", "Qwen3.5 9B", tr("下载 6.6 GB，推荐")), _m("qwen3.5:4b", "Qwen3.5 4B", tr("下载 3.4 GB，显卡小用")),
@@ -67,6 +74,10 @@ def _build(tr) -> list[dict]:
         {"id": "lmstudio", "region": "local", "name": "LM Studio", "base_url": "http://127.0.0.1:1234/v1", "model": "", "key": False, "free": True,
          "models": [],
          "key_url": "https://lmstudio.ai", "note": tr("在 LM Studio 里下载模型，打开 Developer → Start Server，再点“获取模型列表”选一个。")},
+        {"id": "llamacpp", "region": "local", "name": "llama.cpp", "base_url": "http://127.0.0.1:8080/v1", "model": "", "key": False, "free": True,
+         "models": [], "key_url": "https://github.com/ggml-org/llama.cpp", "note": tr("用 llama-server 启动模型后会自动出现。")},
+        {"id": "vllm", "region": "local", "name": "vLLM", "base_url": "http://127.0.0.1:8000/v1", "model": "", "key": False, "free": True,
+         "models": [], "key_url": "https://docs.vllm.ai", "note": tr("用 vllm serve 启动模型后会自动出现。")},
     ]
 
 

@@ -2,7 +2,8 @@
 
 - claude：本机的 Claude Code 无头模式（claude -p），用你已有的登录，不需要 Key；能自己读原页图核对公式和表格。
 - codex：本机的 Codex CLI（codex exec），同样用已有登录，原页图作为附件发过去。
-- grok / agy / cursor：Grok Build、Antigravity CLI、Cursor CLI，同样用已有登录，自己读原页图（见 agent_cli.py）。
+- opencode / agy / dsh：OpenCode、Antigravity、DeepSeek Harness，用 ACP 连接，原页图作为附件发过去（见 acp.py）。
+- grok / cursor：Grok Build、Cursor CLI，同样用已有登录，自己读原页图（见 agent_cli.py）。
 - openai：任何 OpenAI 兼容接口（Ollama、智谱、硅基流动、DeepSeek、Gemini……），在设置里填地址、模型和 Key；
   Chat Completions 和 Responses 两种格式都行（见 openai_api.py）。
 """
@@ -19,7 +20,7 @@ from pathlib import Path
 
 from ..app.i18n import tr
 from .timing import stage
-from . import agent_cli, codebuddy_cli, codex_lean, netcheck, usage, opencode_cli, zcode_cli, qoder_cli
+from . import acp, agent_cli, codebuddy_cli, codex_lean, netcheck, usage, zcode_cli, qoder_cli
 from ..app.log import log
 
 
@@ -37,10 +38,11 @@ class Cancelled(RuntimeError):
     pass
 
 
-ENGINE_NAMES = {"claude": "Claude Code", "codex": "Codex CLI", "codebuddy": "CodeBuddy CLI", "opencode": "OpenCode CLI", "zcode": "ZCode CLI", **{k: v["name"] for k, v in agent_cli.SPECS.items()},
+ENGINE_NAMES = {"claude": "Claude Code", "codex": "Codex CLI", "codebuddy": "CodeBuddy CLI", "zcode": "ZCode CLI", **{k: v.name for k, v in acp.AGENTS.items()},
+                **{k: v["name"] for k, v in agent_cli.SPECS.items()},
                 "openai": "API", "none": "不翻译"}  # i18n-ok 显示时用 engine_name()
 ENGINE_NAMES["qoder"] = "Qoder CN CLI"
-CLI_ENGINES = ("claude", "codex", "codebuddy", "opencode", "zcode", "qoder", *agent_cli.ENGINES)  # 本机 CLI：起子进程、用已登录的订阅
+CLI_ENGINES = ("claude", "codex", *acp.ENGINES, *agent_cli.ENGINES, "codebuddy", "zcode", "qoder")  # 本机 CLI：起子进程、用已登录的订阅
 
 
 def engine_name(engine: str | None) -> str:
@@ -66,8 +68,8 @@ def _run(cfg: dict, prompt: str, cwd: Path, images: list[Path] | None, cancel: t
     engine = cfg.get("engine")
     if engine == "qoder":
         return qoder_cli.run(cfg["qoder"], prompt, cwd, images or [], cancel, meter)
-    if engine == "opencode":
-        return opencode_cli.run(cfg["opencode"], prompt, cwd, images or [], cancel, meter)
+    if engine in acp.ENGINES:
+        return acp.run(engine, cfg[engine], prompt, cwd, images, cancel, meter)
     if engine == "claude":
         return run_claude(cfg["claude"], prompt, cwd, cancel, meter)
     if engine == "codex":
@@ -84,11 +86,11 @@ def _run(cfg: dict, prompt: str, cwd: Path, images: list[Path] | None, cancel: t
 
 
 def image_mode(cfg: dict) -> str:
-    """提示词里怎么说原页图：claude（和 grok / agy / cursor）自己用读文件的工具读；codex 和能看图的接口作为附件；其余没有图。"""
+    """提示词里怎么说原页图：claude（和 grok / cursor）自己用读文件的工具读；codex 和能看图的接口作为附件；其余没有图。"""
     engine = cfg.get("engine")
     if engine == "claude" or engine in agent_cli.ENGINES:
         return "claude"
-    if engine in ("codex", "codebuddy", "opencode", "zcode", "qoder") or (engine == "openai" and cfg["openai"].get("vision")):
+    if engine in ("codex", "codebuddy", "zcode", "qoder", *acp.ENGINES) or (engine == "openai" and cfg["openai"].get("vision")):
         return "attached"
     return "text"
 
@@ -123,8 +125,8 @@ def cli_path(engine: str, c: dict) -> str | None:
         return codex_path(c)
     if engine == "codebuddy":
         return codebuddy_cli.path(c)
-    if engine == "opencode":
-        return opencode_cli.path(c)
+    if engine in acp.ENGINES:
+        return acp.path(engine, c)
     if engine == "zcode":
         return zcode_cli.path(c)
     if engine == "qoder":
@@ -302,7 +304,7 @@ def parse_json(text: str):
 
 def _version(exe: str) -> str:
     try:
-        return subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=30,
+        return subprocess.run([exe, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
                               creationflags=_NO_WINDOW).stdout.strip().splitlines()[0]
     except Exception:  # noqa: BLE001
         return ""

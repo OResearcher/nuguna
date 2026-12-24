@@ -17,25 +17,26 @@
     const [d, chat] = await Promise.all([PR.api("/api/config"), PR.api("/api/chat/models").catch(() => null)]);
     if (!PR.token) PR.token = (await PR.api("/api/library")).token;
     Object.assign(st, { tab: typeof tab === "string" && tab !== "engine" ? tab : "chat", cfg: d.config, presets: d.presets, groups: d.groups || [], chat,
-      fetchMsg: null, apiTyping: false, advOpen: false, ui: { features: Object.assign({}, PR.features), keys_on: PR.keysOn, keys: Object.assign({}, PR.keymap) },
+      pick: null, advOpen: false, ui: { features: Object.assign({}, PR.features), keys_on: PR.keysOn, keys: Object.assign({}, PR.keymap) },
       theme: PR.ls.get("easyread-prefs", {}).theme || "auto", recording: null, editing: null, form: null, chatKeys: null, type: null, transChecked: false });
     if (chat && PR.studySettings) chat.study = PR.studySettings.normalize(chat.study, chat.models);
     render();
     dlg().classList.add("open");
     // 每次打开都问一次（后端有缓存，很快）：刚装好或更新了 Claude Code / Codex，版本号和模型名单马上跟上
     const r = await PR.api("/api/engines?catalog=1").catch(() => null);
-    if (r && (JSON.stringify([r.found, r.models]) !== JSON.stringify([st.found, st.models]))) {
-      st.found = r.found; st.sources = r.sources; st.models = r.models;
-      if (dlg().classList.contains("open") && st.tab !== "reading") { sync(); render(); }
-    }
+    if (r) found(r);
   };
+  /* 本机工具和本机模型的检测结果。正在填模型表单时只记下来，不重画，免得打断输入 */
+  function found(r) {
+    const next = { found: r.found, sources: r.sources, models: r.models, locals: r.locals };
+    if (JSON.stringify(Object.values(next)) === JSON.stringify(Object.keys(next).map((k) => st[k]))) return;
+    if (st.tab === "reading" || st.form || !dlg().classList.contains("open")) { Object.assign(st, next); return; }
+    sync(); Object.assign(st, next); render();
+  }
   window.addEventListener("focus", async () => {
     if (!dlg().classList.contains("open")) return;
     const r = await PR.api("/api/engines?catalog=1").catch(() => null);
-    if (r && JSON.stringify([r.models, r.found]) !== JSON.stringify([st.models, st.found])) {
-      sync(); st.models = r.models; st.found = r.found; st.sources = r.sources;
-      if (st.tab !== "reading") render();
-    }
+    if (r) found(r);
   });
   const btn = PR.$("#settingsBtn");
   if (btn) btn.onclick = () => PR.openSettings();
@@ -65,7 +66,7 @@
     if (st.tab === "chat" && st.editing) {
       const adding = st.editing === "new";
       return '<div class="actions set-foot"><button class="btn" data-cm="cancel">' + (adding ? PR.t("取消") : PR.t("完成")) +
-        '</button>' + (adding ? '<button class="btn accent" data-cm="ok">' + PR.t("添加模型") + '</button>' : "") + '</div>';
+        '</button>' + (adding && st.form ? '<button class="btn accent" data-cm="ok">' + PR.t("添加模型") + '</button>' : "") + '</div>';
     }
     return '<div class="actions set-foot"><button class="linkish" id="showLog">' + PR.t("运行日志") + '</button>' +
       (location.protocol === "file:" ? "" : '<button class="linkish" id="setResetAll">' + PR.t("恢复所有设置") + "</button>") + '<span class="grow"></span><button class="btn" id="setCancel">' + (st.tab === "chat" ? PR.t("关闭") : PR.t("取消")) + '</button>' + (st.tab === "chat" ? "" : '<button class="btn primary" id="setSave">' + PR.t("保存") + "</button>") + "</div>";
@@ -177,6 +178,10 @@
     const t = PR.settingsTabs[st.tab];
     if (t && t.click && (await t.click(e, st, dlg()))) render();
   });
+  dlg().addEventListener("input", (e) => {
+    const t = PR.settingsTabs[st.tab];
+    if (t && t.input) t.input(e, st);
+  });
   dlg().addEventListener("change", (e) => {
     const t = PR.settingsTabs[st.tab];
     if (t && t.change && t.change(e, st, dlg())) render();
@@ -202,8 +207,8 @@
         paper_concurrency: Number.isInteger(c.paper_concurrency) ? Math.max(1, Math.min(4, c.paper_concurrency)) : 1,
         claude: { model: c.claude.model, command: c.claude.command, reasoning_effort: c.claude.reasoning_effort || "" },
         codex: { model: c.codex.model, command: c.codex.command, reasoning_effort: c.codex.reasoning_effort || "", service_tier: c.codex.service_tier || "" },
-        ...Object.fromEntries(Object.keys(PR.agentClis).filter((k) => c[k]).map((k) => [k, { model: c[k].model || "", command: c[k].command || "", reasoning_effort: c[k].reasoning_effort || "" }])),
-        openai: { custom_apis: o.custom_apis || [], preset: o.preset, base_url: o.base_url, api: o.api, model: o.model, api_key: o.api_key, vision: o.vision,
+        ...Object.fromEntries((state.sources || []).map((x) => x.id).filter((k) => c[k] && k !== "claude" && k !== "codex").map((k) => [k, { model: c[k].model || "", command: c[k].command || "", reasoning_effort: c[k].reasoning_effort || "" }])),
+        openai: { custom_apis: o.custom_apis || [], preset: o.preset, connection: o.connection || "", base_url: o.base_url, api: o.api, model: o.model, api_key: o.api_key, vision: o.vision,
           reasoning_effort: o.reasoning_effort || "", service_tier: o.service_tier || "" } };
     },
   };

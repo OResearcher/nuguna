@@ -3,15 +3,16 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from easyread.engines import agent_cli, chat_tools, codebuddy_cli, engines, opencode_cli, zcode_cli
+from easyread.engines import acp, agent_cli, chat_tools, codebuddy_cli, engines, zcode_cli
 
 
 class ChatToolsTest(unittest.TestCase):
     def test_opencode_research_permissions_preserve_default_deny(self):
-        with mock.patch.object(opencode_cli.netcheck, "proxy_env", return_value={}):
-            normal = opencode_cli.environment()
-            research = opencode_cli.environment(chat=True)
-        self.assertEqual(json.loads(normal["OPENCODE_PERMISSION"]), {"*": "deny"})
+        normal = acp._opencode_lock("opencode", Path("."), False).env
+        research = acp._opencode_lock("opencode", Path("."), True).env
+        self.assertEqual(json.loads(normal["OPENCODE_PERMISSION"]), {"*": "deny", "nuguna_*": "allow"})
+        self.assertEqual(json.loads(normal["OPENCODE_PERMISSION"]), json.loads(normal["OPENCODE_CONFIG_CONTENT"])["permission"])
+        self.assertNotIn("OPENCODE_ENABLE_EXA", normal)
         rules = json.loads(research["OPENCODE_PERMISSION"])
         self.assertEqual(rules, json.loads(research["OPENCODE_CONFIG_CONTENT"])["permission"])
         for tool in ("read", "grep", "websearch", "webfetch"):
