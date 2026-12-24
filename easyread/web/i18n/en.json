@@ -2667,8 +2667,17 @@
   "程序意外退出": "The program exited unexpectedly",
   "等待超时，已停止": "Timed out and stopped",
   "讲解要在桌面应用里制作：没有找到用来预览的窗口": "Lessons are made in the desktop app: no preview window was found",
-  "讲解要用 Claude Code 或 Codex 制作，请在“讲解用的 AI”里换一个模型": "Lessons are made with Claude Code or Codex. Change the model used for lessons",
   "还有模型在用这个连接，先删除那些模型。": "Some models still use this connection. Delete those models first.",
   "这个模型现在一次只能读约 {n} 个 token，长论文会被截断。请在 Ollama 设置里调大 Context length。": "This model currently reads only about {n} tokens at once, so long papers get cut off. Raise Context length in Ollama's settings.",
-  "这次制作已经结束": "This run has already ended"
+  "这次制作已经结束": "This run has already ended",
+  "{why}。请在“讲解用的 AI”里换一个模型": "{why}. Pick another model under “AI for lessons”",
+  "做不了讲解": "can't make lessons",
+  "模型用了太多步还没做完，已停止": "The model took too many steps without finishing, so it was stopped",
+  "现在这个模型做不了讲解：{why}": "The current model can't make lessons: {why}",
+  "还不知道这个模型能不能看图片。在设置的模型卡片里点“确认能用”就能知道": "Not known yet whether this model can see pictures. Press “Test it” on its card in Settings to find out",
+  "这个 API 按用量收费。做一个讲解要调用模型几十次，比问一个问题贵得多。": "This API charges by use. One lesson calls the model dozens of times and costs far more than one question.",
+  "这个工具还不能用来做讲解": "This tool can't make lessons yet",
+  "这个模型不会使用工具，做不了讲解": "This model can't use tools, so it can't make lessons",
+  "这个模型看不了图片，做不了讲解": "This model can't see pictures, so it can't make lessons",
+  "模型一直重复同一个错误，已停止：{detail}": "The model kept repeating the same error, so it was stopped: {detail}"
 }

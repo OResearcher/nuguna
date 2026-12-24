@@ -131,6 +131,37 @@ class PermissionTest(FakeAgent):
             self.assertEqual(acp.run("fake", {}, "hi", self.dir), "first second")
         self.assertEqual(len(self.sent("session/prompt")), 2)
 
+    def test_goes_on_in_the_same_talk_until_the_work_is_done(self):
+        left = ["더 하세요", ""]
+        mcp = {"name": "nuguna", "command": "x", "args": [], "env": {}, "go_on": lambda: left.pop(0)}
+        with self.agent():
+            self.assertEqual(acp.run("fake", {"_mcp": mcp}, "hi", self.dir), "first second\n\nfirst second")
+        self.assertEqual([m["params"]["prompt"][0]["text"] for m in self.sent("session/prompt")], ["hi", "더 하세요"])
+        self.assertEqual(len(self.sent("session/new")), 1)
+
+    def test_an_agent_blind_to_tool_pictures_gets_them_as_files(self):
+        mcp = {"name": "nuguna", "command": "x", "args": [], "env": {}}
+        with self.agent(tool_images="file"):
+            acp.run("fake", {"_mcp": mcp}, "hi", self.dir)
+        sent = self.sent("session/new")[0]
+        self.assertEqual(sent["params"]["mcpServers"][0]["env"], [{"name": "NUGUNA_PICTURES", "value": sent["params"]["cwd"]}])
+
+    def test_a_list_not_read_yet_is_read_before_deciding(self):
+        from easyread.engines import catalog
+        kept = {}
+
+        def read(source, cfg, fresh=False):
+            kept["opencode"] = {"models": [{"id": "x/see", "vision": True}, {"id": "x/blind", "vision": False}], "default": "x/blind"}
+        with mock.patch.object(catalog, "_stored", lambda: kept), mock.patch.object(catalog, "_key", lambda s: s["engine"]), \
+                mock.patch.object(catalog, "listing", side_effect=read) as listing:
+            card = {"engine": "opencode", "model": "x/see"}
+            self.assertEqual(catalog.no_lesson(card), "")  # 화면은 기다리지 않고 막지도 않는다
+            listing.assert_not_called()
+            self.assertTrue(catalog.no_lesson({**card, "model": "x/blind"}, {}))
+            self.assertEqual(catalog.no_lesson(card, {}), "")
+            self.assertTrue(catalog.no_lesson({**card, "model": ""}, {}))  # 비워 두면 에이전트의 기본 모델로 본다
+            self.assertEqual(listing.call_count, 1)
+
     def test_a_tool_of_another_server_is_not_ours(self):
         s = acp.Session.__new__(acp.Session)
         s.mcp, s.chat, s.work = {"name": "nuguna"}, True, self.dir

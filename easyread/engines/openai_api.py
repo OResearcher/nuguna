@@ -107,7 +107,7 @@ def _open(o: dict, body: dict, stream: bool):
             detail = e.read(300).decode("utf-8", "replace")
             api_diagnostics.http_error(e, o, detail)
             e.close()
-            drop = next((k for k in ("temperature", "stream_options") if k in detail and k in body), None)
+            drop = next((k for k in ("temperature", "stream_options", "include") if k in detail and k in body), None)
             if e.code == 400 and drop:
                 body = {k: v for k, v in body.items() if k != drop}
                 continue

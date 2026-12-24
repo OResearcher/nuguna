@@ -111,3 +111,12 @@ test("E.groups: 출처별로 처음 나온 차례를 지켜 묶는다", () => {
   assert.deepEqual([...g[0].items.map((m) => m.id)], ["a", "b", "c", "d"]);
   assert.deepEqual([...E.groups([{ id: "n" }]).map((x) => x.source)], [""]);
 });
+
+test("E.block: 사진을 못 보는 모델은 해설에만 못 고르고 까닭을 준다", () => {
+  const { E } = load();
+  const blind = { id: "x", engine: "openai", label: "Pro", ready: true, no_lesson: "사진 못 봄" };
+  assert.equal(E.block("lesson", blind), "사진 못 봄");
+  assert.equal(E.block("scan", blind), "");
+  assert.equal(E.block("lesson", sonnet), "");
+  assert.equal(E.block("scan", grok), "Grok Build 없음");
+});

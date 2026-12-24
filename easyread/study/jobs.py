@@ -8,7 +8,7 @@ from ..app import config
 from ..app.i18n import tr
 from ..app.log import log
 from ..chat import chat_models, chat_options
-from ..engines import engines, usage
+from ..engines import detect, engines, usage
 from ..library.store import now_iso
 from . import files
 
@@ -82,9 +82,11 @@ class StudyJobs:
         for key in keys:
             self._check(ws, kind, key)
         ecfg, by = self._engine(KINDS[kind], str(model or ""), str(effort or ""))
+        if kind == "lesson" and ahead and detect.metered(ecfg):
+            return []  # 쓴 만큼 내는 API 로는 시키지 않은 해설을 미리 만들지 않는다
         if kind == "lesson" and self.app is not None:
             from .board import agent
-            agent.ready(self.app.board_room, ecfg["engine"])
+            agent.ready(self.app.board_room, ecfg)
         label = by["model"] + (" · " + by["effort"] if by["effort"] else "")
         prio = PRIO_AHEAD if ahead and kind == "lesson" else PRIO[kind]
         out = []

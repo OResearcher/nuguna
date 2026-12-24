@@ -6,13 +6,14 @@ import time
 
 from ...app.i18n import tr
 from ...app.log import log
-from ...engines import engines
+from ...engines import catalog, engines
 from .. import files, mcp_server, pictures
 from . import prompt, store
 from .room import RoomError
 from .session import Session
 
 LIMIT = 50 * 60  # 해설 하나에 쓸 수 있는 가장 긴 시간（초）
+NUDGES = 4       # 다 만들지 않고 멈춘 AI 를 이어 시키는 횟수
 
 
 def problem_picture(ws, pid: str):
@@ -41,24 +42,26 @@ class _Stop(threading.Event):
         return super().is_set() or self.cancel.is_set() or time.monotonic() > self.end
 
 
-def ready(room, engine: str) -> None:
+def ready(room, ecfg: dict) -> None:
     """지금 만들 수 있나. 못 하면 까닭을 담아 ValueError."""
-    if not mcp_server.supported(engine):
-        raise ValueError(tr("讲解要用 Claude Code 或 Codex 制作，请在“讲解用的 AI”里换一个模型"))
+    why = catalog.no_lesson({**(ecfg.get(ecfg["engine"]) or {}), "engine": ecfg["engine"]}, ecfg)
+    if why:
+        raise ValueError(tr("{why}。请在“讲解用的 AI”里换一个模型", why=why))
     if not room.open():
         raise ValueError(tr("讲解要在桌面应用里制作：没有找到用来预览的窗口"))
 
 
 def make(app, ws, pid: str, ecfg: dict, by: dict, cancel, meter=None, tell=None, request: str = "") -> dict:
     from ...chat import chat
-    ready(app.board_room, ecfg["engine"])
+    ready(app.board_room, ecfg)
     started, stop = time.monotonic(), _Stop(cancel, LIMIT)
     with Session(app.board_room, ws, pid, "make", by, stop, tell=tell, picture=problem_picture(ws, pid)) as s:
         text = prompt.make(files.target(ws), request, again=bool(s.old))
-        spec = mcp_server.launch_spec(app.base, app.token, ws.id, s.id)
+        nudges = iter(range(NUDGES))
+        kit = mcp_server.kit(app.base, app.token, ws.id, s, lambda: "" if s.finished or next(nudges, None) is None else prompt.go_on(s))
         said: list[str] = []
         try:
-            for piece in chat.agent(ecfg, text, ws.root, stop, meter, spec, LIMIT):  # finish 뒤의 맺음말도 끝까지 읽어야 사용량을 안다
+            for piece in chat.agent(ecfg, text, ws.root, stop, meter, kit, LIMIT):  # finish 뒤의 맺음말도 끝까지 읽어야 사용량을 안다
                 said.append(piece)
         except engines.Cancelled:
             if cancel.is_set() or not s.finished:
@@ -76,7 +79,7 @@ def make(app, ws, pid: str, ecfg: dict, by: dict, cancel, meter=None, tell=None,
                 store.drop_draft(ws, pid)
                 raise engines.EngineError(tr("AI 没有把讲解做完：{detail}", detail=" ".join("".join(said).split())[-300:]))
         seconds = round(time.monotonic() - started)
-        board = store.save(ws, pid, s.source, s.title, s.steps, by, "make", seconds=seconds, **({"usage": meter.snapshot()} if meter is not None else {}))
+        board = store.save(ws, pid, s.source, s.title, s.steps, by, "make", seconds=seconds, **({"usage": meter.snapshot()} if meter is not None and meter.data["calls"] else {}))
         store.drop_draft(ws, pid)
     has = (files.problem(ws, pid) or {}).get("answer") or {}
     if s.answer and not has.get("from"):  # 책에 답이 없던 문제

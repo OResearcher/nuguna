@@ -22,7 +22,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from . import answer_styles
-from ..engines import acp, engines, netcheck, openai_api, usage
+from ..engines import acp, catalog, engines, netcheck, openai_api, tool_loop, usage
 from ..engines import chat_tools
 from ..app.i18n import tr
 from ..app.log import log
@@ -291,7 +291,7 @@ def image_paths(ws: Workspace, messages: list[dict]) -> list[Path]:
 
 def stream(ecfg: dict, text: str, cwd: Path, cancel: threading.Event, on_model=None, meter=None, images: list[Path] | None = None, *, library_scope=False, mcp: dict | None = None) -> Iterator[str]:
     """on_model(实际模型名)：Claude Code 开头会报它实际用的模型。meter：传了就记下这次回答的 token 用量。
-    mcp：题库模式的 MCP 服务（study.mcp_server.launch_spec）。只有 Claude Code 和 Codex 的问答会用，其余引擎忽略。"""
+    mcp：题库模式的工具（study.mcp_server.kit）。能不能用由 catalog.no_lesson 决定。"""
     e = ecfg.get("engine")
     bad = netcheck.problem(ecfg)
     if bad:
@@ -312,6 +312,8 @@ def stream(ecfg: dict, text: str, cwd: Path, cancel: threading.Event, on_model=N
             text += chat_tools.CODEX_RESEARCH_PROMPT if e == "codex" else chat_tools.RESEARCH_PROMPT
         if e == "claude":
             yield from _stream_claude(ecfg["claude"], text, cwd, cancel, on_model, meter, mcp)
+        elif e == "openai" and mcp:
+            yield from tool_loop.run(ecfg["openai"], text, mcp, cancel, meter, images, catalog.context(ecfg))
         elif e == "openai":
             yield from openai_api.stream(ecfg["openai"], text, cancel, meter, images=images)
         elif e in acp.ENGINES:
@@ -337,6 +339,8 @@ def agent(ecfg: dict, text: str, cwd: Path, cancel: threading.Event, meter, mcp:
     try:
         if e == "claude":
             yield from _stream_claude(ecfg["claude"], text, cwd, cancel, None, meter, mcp)
+        elif e == "openai":
+            yield from tool_loop.run(ecfg["openai"], text, mcp, cancel, meter, [], catalog.context(ecfg))
         else:
             options = chat_tools.for_chat(ecfg)
             options[e].update(_mcp=mcp, timeout=limit)

@@ -11,6 +11,8 @@
 
   /* 저장된 모델이 목록에 없거나 쓸 수 없으면 기본 모델 */
   const usable = (m) => m && m.ready !== false;
+  /* 이 역할로 고를 수 없는 까닭. 고를 수 있으면 "" */
+  E.block = (role, m) => (m.ready === false ? m.hint || PR.t("不可用") : role === "lesson" ? m.no_lesson || "" : "");
   E.resolve = (list, def, saved) =>
     list.find((m) => m.id === saved && usable(m)) || list.find((m) => m.id === def && usable(m)) || list.find(usable) || list[0] || null;
   E.levels = (m, cat) => (m ? PR.chatEffort.levels(m, cat) : []);
@@ -61,11 +63,11 @@
 
   /* 모델 한 줄: 이름만 보이고 출처는 묶음 머리글이 말한다 */
   function modelRow(role, x, on) {
-    const off = x.ready === false, isDef = x.id === dflt;
+    const why = E.block(role, x), off = !!why, isDef = x.id === dflt;
     const label = x.label + " · " + (x.source || "") + (isDef ? ", " + PR.t("默认") : "");
     return row("se-opt", role, ' data-model="' + esc(x.id) + '" aria-checked="' + on + '"' + (off ? ' aria-disabled="true"' : "") + ' aria-label="' + esc(label) + '"',
       '<span class="se-name">' + esc(E.short(x.label)) + "</span>" + (isDef ? '<span class="se-badge">' + esc(PR.t("默认")) + "</span>" : "") +
-      (off ? '<span class="se-sub">' + esc(x.hint || "") + "</span>" : "") + (on ? PR.icon("check", "sm") : ""));
+      (off ? '<span class="se-sub">' + esc(why) + "</span>" : "") + (on ? PR.icon("check", "sm") : ""));
   }
 
   function panelHtml(role) {
@@ -85,7 +87,11 @@
         '<div class="se-seg" role="radiogroup" aria-labelledby="seEffortH" style="--n:' + (levels.length + 1) + '">' + seg("", PR.t("默认")) + levels.map((v) => seg(v, PR.chatEffort.label(v))).join("") + "</div>" +
         (effort === "" && fb ? '<p class="se-seg-note">' + esc(PR.t("默认是{level}", { level: PR.chatEffort.label(fb) })) + "</p>" : "") + "</section>"
       : "";
-    return (role === "lesson" ? '<p class="se-hint">' + esc(PR.t("讲解和“为什么”的回答都用它")) + "</p>" : "") +
+    /* 지금 값으로는 해설을 못 만들면 고르기 전에 알린다. 쓴 만큼 내는 API 는 해설 하나가 질문보다 훨씬 비싸다 */
+    const cannot = m && role === "lesson" ? E.block(role, m) : "";
+    const note = cannot ? '<p class="se-hint se-warn">' + esc(PR.t("现在这个模型做不了讲解：{why}", { why: cannot })) + "</p>"
+      : m && role === "lesson" && m.metered ? '<p class="se-hint">' + esc(PR.t("这个 API 按用量收费。做一个讲解要调用模型几十次，比问一个问题贵得多。")) + "</p>" : "";
+    return (role === "lesson" ? '<p class="se-hint">' + esc(PR.t("讲解和“为什么”的回答都用它")) + "</p>" : "") + note +
       '<section class="se-sec se-models" aria-labelledby="seModelH"><h3 class="se-h" id="seModelH">' + esc(PR.t("模型")) + '</h3><div class="se-list" role="radiogroup" aria-labelledby="seModelH">' + follows + groups + "</div></section>" +
       eff;
   }

@@ -105,7 +105,7 @@ def fake_models(seconds: float) -> None:
         q = json.loads((sample.FIXTURES / "page-012.json").read_text(encoding="utf-8"))["problems"][0]
         q.update(page=ask["page"], boxes=ask["boxes"], more=ask["more"], choices=["$4 \\times 10^{3}$", "$4 \\times 10^{-3}$", "$0.25$", "$2.5$"])
         reread.hold(ws, key, ask["kind"], [q], by, ask["hint"])
-    agent.make, agent.ready, generate.scan_page, generate.read_problem = make, lambda room, engine: None, scan_page, read_problem
+    agent.make, agent.ready, generate.scan_page, generate.read_problem = make, lambda room, ecfg: None, scan_page, read_problem
 
 
 def serve_study(home: Path, port: int, lang: str, demo: bool = False, seconds: float = 25, copies: int = 0, given: tuple = ()):
