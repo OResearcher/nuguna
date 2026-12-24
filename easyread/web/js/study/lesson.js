@@ -61,6 +61,7 @@
     const making = cur.state === "making";
     return '<div class="st-making" role="status"><span class="st-making-dot" aria-hidden="true"></span><span class="st-making-t">' + esc(making ? t("正在制作这个讲解") : cur.peek ? t("这是正在制作的新讲解") : t("正在制作新的讲解")) +
       '</span><span class="st-clock" data-clock="' + esc(job.id) + '" data-bare>' + esc(S().jobStatus(job, null, true)) + "</span>" +
+      '<button type="button" class="st-quiet" data-st-record="' + esc(cur.id) + '">' + esc(t("制作记录")) + "</button>" +
       (making ? "" : '<button type="button" class="st-quiet" data-st-peek>' + esc(cur.peek ? t("看现在的讲解") : t("看制作过程")) + "</button>") +
       '<button type="button" class="st-quiet" data-st-cancel="' + esc(job.id) + '">' + esc(t("取消")) + "</button></div>";
   }
@@ -124,6 +125,11 @@
   /* ---------- 아래 막대: 왼쪽 문제 이동, 오른쪽 단계 이동 ---------- */
   /* 검은 단추 글: 접힌 묶음이 있으면 이어서, 마지막 단계에서는 다음 문제로, 남은 문제가 없으면 꺼내기로 */
   const mainText = (last, hasNext, more) => (more ? t("继续") : last ? (hasNext ? t("下一题") : t("去回想")) : t("下一步"));
+  /* 지금 보는 해설을 만든 AI. 누르면 제작 기록（record.js） */
+  function byHtml() {
+    const by = cur.state === "ready" && !cur.peek && cur.lesson ? PR.studyRecord.who(cur.lesson.by) : "";
+    return by ? '<button type="button" class="st-by" data-st-record="' + esc(cur.id) + '" title="' + esc(by + " · " + t("制作记录")) + '">' + PR.icon("log", "sm") + "<span>" + esc(by) + "</span></button>" : "";
+  }
   function footHtml() {
     const last = cur.idx >= cur.steps.length - 1, more = cur.board ? cur.board.more() > 0 : false, prevP = neighbor(-1), nextP = neighbor(1), draft = cur.state !== "ready" || cur.peek;
     const list = order(), at = list.findIndex((p) => p.id === cur.id), p = S().problem(cur.id);
@@ -132,7 +138,7 @@
     const go = !cur.steps.length ? "" : '<div class="st-go"><button type="button" class="st-round st-glass" data-st-step="-1" aria-label="' + esc(t("上一步")) + '" title="' + esc(t("上一步")) + '"' +
       (cur.idx === 0 ? " disabled" : "") + ">" + svg(ICON.back) + '</button><button type="button" class="st-btn" data-st-step="1"' + (draft && last && !more ? " disabled" : "") + ">" + esc(mainText(last && !draft, !!nextP, more)) + svg(ICON.next) + "</button></div>";
     return '<div class="st-foot"><div class="st-pn" role="group" aria-label="' + esc(t("题目切换")) + '">' + prob(-1, prevP, t("上一题"), ICON.back) +
-      '<span class="st-pn-at">' + esc(where) + "</span>" + prob(1, nextP, t("下一题"), ICON.next) + "</div>" + go + "</div>";
+      '<span class="st-pn-at">' + esc(where) + "</span>" + prob(1, nextP, t("下一题"), ICON.next) + "</div>" + byHtml() + go + "</div>";
   }
   function paintFoot() {
     const a = document.activeElement, on = a && a.dataset && a.closest && a.closest("#stLesson .st-say") ? a.dataset : null;
@@ -150,6 +156,7 @@
       const usual = S().typical(S().data.jobs, "lesson");
       h += '<p class="st-wait"><span class="st-clock" data-clock="' + esc(now.id) + '" data-bare>' + esc(S().jobStatus(now, null, true)) + "</span></p>" +
         '<p class="st-wait-note">' + esc(t("写好的步骤会马上出现在这里。可以先看别的题。")) + (usual ? "" : " " + esc(t("通常要几分钟。"))) + "</p>" +
+        '<button type="button" class="st-quiet" data-st-record="' + esc(cur.id) + '">' + esc(t("制作记录")) + "</button>" +
         '<button type="button" class="st-quiet" data-st-cancel="' + esc(now.id) + '">' + esc(t("取消")) + "</button>";
     } else {
       if (job && job.state === "error") h += '<p class="st-err" role="alert">' + esc(t("生成失败：{e}", { e: job.error || "" })) + "</p>";
@@ -157,6 +164,7 @@
       else h += "<p>" + esc(t("AI 会从最基本的原理开始，用能动手的图来讲这道题。")) + "</p>";
       if (msg) h += '<p class="st-err" role="alert">' + esc(msg) + "</p>";
       h += '<button type="button" class="st-btn" data-st-make>' + esc(job && job.state === "error" ? t("重试") : t("生成讲解")) + "</button>";
+      if (job && job.state === "error") h += '<button type="button" class="st-quiet" data-st-record="' + esc(cur.id) + '">' + esc(t("制作记录")) + "</button>";
     }
     const scene = $(".st-scene");
     scene.innerHTML = h + "</div>"; scene.removeAttribute("data-st-anchor");

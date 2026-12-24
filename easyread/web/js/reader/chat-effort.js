@@ -5,17 +5,8 @@
   PR.chatEffort = {
     levels(m, catalog) { return PR.modelLevels(m, catalog); },
     value(st, m) { return st.chatOptions.reasoning_effort || m.reasoning_effort || ""; },
-    /* 不传 --effort 时模型实际用的档位：Codex 看 config.toml / 模型自带默认；Claude Code 看 effortLevel，
-       没设就按官方文档（Opus / Sonnet 5.5 是中，Opus 4.7 是很高，其余是高）。API 模型由服务方决定，不知道就空 */
-    fallback(st, m) {
-      const cat = (st.catalog || {})[m.engine] || {};
-      if (cat.configured_reasoning) return cat.configured_reasoning;
-      if (m.engine === "codex") { const hit = (cat.models || []).find((x) => x.id === (m.model || cat.default)); return (hit && hit.default_reasoning) || ""; }
-      if (m.engine !== "claude") return "";
-      const hit = (cat.models || []).find((x) => x.id === m.model);
-      const actual = (hit && hit.actual) || (m.model ? "" : cat.default) || m.label || "";
-      return /(opus|sonnet) 5\.5/i.test(actual) ? "medium" : /opus 4\.7/i.test(actual) ? "xhigh" : "high";
-    },
+    /* 不传 --effort 时模型实际用的档位，由服务器查好（app/cli_models.py 的 effort_of）；不知道就空，不猜 */
+    fallback(st, m) { return PR.usualEffort(m, st.catalog); },
     effective(st, m) { return this.value(st, m) || this.fallback(st, m); },
     /* 模型按钮上的后缀：显示实际生效的档位 */
     suffix(st, m) {

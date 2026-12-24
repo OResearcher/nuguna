@@ -1,10 +1,10 @@
-/* 设置的另外两页：阅读（功能开关、主题）、快捷键（总开关、改键）。 */
+/* 设置里的三页：阅读（排版、画面布置、工具开关）、通用（主题、语言、日志）、快捷键（总开关、改键）。 */
 (function (PR) {
   "use strict";
   const T = PR.settingsTabs;
 
   /* ---------- 阅读 ---------- */
-  /* 排版：和阅读页 Aa 面板是同一份设置，这里多一个“恢复默认” */
+  /* 排版：和阅读页 Aa 面板是同一份设置，改了马上生效 */
   function typeHtml(s) {
     if (!s.type) {
       const saved = PR.ls.get("easyread-prefs", {}) || {};
@@ -15,39 +15,30 @@
       }
     }
     const t = Object.assign({ view: s.type.mode === "bi" ? "both" : s.type.lead === "original" ? "original" : "translation" }, s.type);
-    const sel = (key, label, list) => '<label class="field"><span>' + label + '</span><select class="input" data-type="' + key + '">' + PR.opt(list, t[key]) + "</select></label>";
-    return '<h4 class="set-h">' + PR.t("排版") + '</h4><div class="settings-sec grid3">' +
+    const sel = (key, label, list, hint, o) => PR.setRow(label, hint, PR.setSelect('data-type="' + key + '"', list, t[key], o));
+    return PR.setSection(PR.t("排版"),
       sel("fs", PR.t("字号"), PR.typeValues("fs").map(v => [v, PR.t("{n} px", { n: v })])) +
+      PR.setRow(PR.t("字体"), "", PR.readingFontField(t), { plain: true }) +
+      sel("lh", PR.t("行距"), PR.typeValues("lh").map(v => [v, v])) +
       sel("measureFit", PR.t("正文宽度"), [[false, PR.t("固定宽度")], [true, PR.t("适合窗口")]]) +
-      sel("measure", PR.t("版心（每行字数）"), PR.typeValues("measure").map(v => [v, PR.t("{n} 字", { n: v })])) +
-      sel("lh", PR.t("行距"), PR.typeValues("lh").map(v => [v, v])) + '<label class="field"><span>' + PR.t("字体") + "</span>" + PR.readingFontField(t) + "</label>" +
-      sel("view", PR.t("默认阅读模式"), [["translation", PR.t("译文")], ["original", PR.t("原文")], ["both", PR.t("双语")]]) + sel("margin", PR.t("边注"), [["true", PR.t("显示")], ["false", PR.t("收起")]]) +
-      sel("dockSide", PR.t("侧栏位置"), [["left", PR.t("左侧")], ["right", PR.t("右侧")]]) +
-      '</div><div class="keys-foot" style="margin-top:4px"><button class="btn sm" data-type-reset>' + PR.t("恢复默认排版") + "</button></div>";
+      sel("measure", PR.t("每行字数"), PR.typeValues("measure").map(v => [v, PR.t("{n} 字", { n: v })]), PR.t("只在固定宽度时有用"), { disabled: String(t.measureFit) === "true" })) +
+    PR.setSection(PR.t("画面布置"),
+      sel("view", PR.t("打开论文时先显示"), [["translation", PR.t("译文")], ["original", PR.t("原文")], ["both", PR.t("双语")]]) +
+      sel("margin", PR.t("边注"), [["true", PR.t("显示")], ["false", PR.t("收起")]], PR.t("正文旁边显示你的笔记")) +
+      sel("dockSide", PR.t("笔记和对话面板的位置"), [["left", PR.t("左侧")], ["right", PR.t("右侧")]]));
   }
   T.reading = {
     render(s) {
-      return typeHtml(s) + '<h4 class="set-h">' + PR.t("阅读工具") + '</h4><div class="switch-list">' +
-        PR.FEATURES.map(([id, name, , desc]) => '<label class="switch-row"><span><b>' + name + "</b><small>" + desc + '</small></span><input type="checkbox" class="switch" data-feat="' + id + '"' + (s.ui.features[id] !== false ? " checked" : "") + "></label>").join("") +
-        "</div>" + '<div class="settings-sec grid2"><label class="field"><span>' + PR.t("界面主题") + '</span><select class="input" id="themeSel">' +
-        PR.opt([["auto", PR.t("跟随系统")], ["light", PR.t("浅色")], ["dark", PR.t("深色")]], s.theme) + "</select></label>" +
-        (location.protocol === "file:" ? "" : '<label class="field"><span>' + PR.t("界面语言") + '</span><select class="input" id="langSel">' +
-          PR.opt([["auto", PR.t("跟随系统")], ["zh", PR.t("简体中文")], ["zh-Hant", PR.t("繁体中文")], ["en", PR.t("英文")], ["ko", PR.t("韩文")]], s.lang || PR.langChoice) + "</select></label>") +
-        (location.protocol === "file:" ? "" : '<label class="field"><span>' + PR.t("默认译文语言") + '</span><select class="input" id="targetSel">' +
-          PR.opt([["auto", PR.t("跟随界面语言（{lang}）", { lang: PR.targetName(PR.lang) })]].concat(PR.TARGETS), s.target || PR.targetChoice) + "</select></label>") + "</div>" +
-        '<div class="keys-foot set-reset"><button class="btn sm" data-tab-reset>' + PR.t("恢复本页默认") + "</button></div>";
+      return typeHtml(s) + PR.setSection(PR.t("阅读工具"),
+        PR.FEATURES.map(([id, name, , desc]) => PR.setSwitch(name, desc, 'data-feat="' + id + '"', s.ui.features[id] !== false)).join("")) +
+        PR.setReset("data-tab-reset", PR.t("恢复本页默认"));
     },
-    click(e, s) {
-      if (e.target.closest("[data-tab-reset]")) {  // 整页回默认，界面语言不动、译文语言改回跟着界面语言；和别的改动一样，点“保存”才生效
-        s.type = Object.assign({}, PR.TYPE_DEFAULTS, { mode: "zh", lead: "translation", biOrder: "translation", dockSide: "right" });
-        s.ui.features = Object.fromEntries(PR.FEATURES.map(([id, , on]) => [id, on]));
-        s.theme = "auto"; PR.applyTheme(s.theme);
-        s.target = "auto";
-        PR.toast(PR.t("已恢复默认，点“保存”后生效"));
-        return true;
-      }
-      if (!e.target.closest("[data-type-reset]")) return false;
-      s.type = Object.assign({}, s.type, PR.TYPE_DEFAULTS);  // 只重置排版，显示方式保留
+    async click(e, s) {
+      if (!e.target.closest("[data-tab-reset]")) return false;
+      if (!(await PR.confirm({ title: PR.t("恢复阅读页默认设置？"), body: PR.t("排版、画面布置和阅读工具都会恢复默认。论文和笔记不受影响。"), ok: PR.t("恢复默认") }))) return false;
+      s.type = Object.assign({}, PR.TYPE_DEFAULTS, { mode: "zh", lead: "translation", biOrder: "translation", dockSide: "right" });
+      s.ui.features = Object.fromEntries(PR.FEATURES.map(([id, , on]) => [id, on]));
+      PR.saveTypeSettings(); PR.saveUiSettings();
       return true;
     },
     change(e, s) {
@@ -60,10 +51,31 @@
         const fitSelect = t === "measure" ? e.target.closest?.(".dialog")?.querySelector('[data-type="measureFit"]') : null;
         if (fitSelect) fitSelect.value = "false";
       }
-      if (e.target.dataset.feat) s.ui.features[e.target.dataset.feat] = e.target.checked;
-      if (e.target.id === "themeSel") { s.theme = e.target.value; PR.applyTheme(s.theme); }
-      if (e.target.id === "langSel") s.lang = e.target.value;
-      if (e.target.id === "targetSel") s.target = e.target.value;
+      if (t || (e.detail && e.target.matches(".reading-font"))) PR.saveTypeSettings();
+      if (e.target.dataset.feat) { s.ui.features[e.target.dataset.feat] = e.target.checked; PR.saveUiSettings(); }
+      return t === "measureFit";
+    },
+  };
+
+  /* ---------- 通用：主题、语言、日志 ---------- */
+  T.general = {
+    render(s) {
+      const web = location.protocol !== "file:";
+      return PR.setSection(PR.t("外观和语言"),
+        PR.setRow(PR.t("界面主题"), "", PR.setSelect('id="themeSel"', [["auto", PR.t("跟随系统")], ["light", PR.t("浅色")], ["dark", PR.t("深色")]], s.theme)) +
+        (web ? PR.setRow(PR.t("界面语言"), PR.t("更换后页面会刷新一次"), PR.setSelect('id="langSel"',
+          [["auto", PR.t("跟随系统")], ["zh", PR.t("简体中文")], ["zh-Hant", PR.t("繁体中文")], ["en", PR.t("英文")], ["ko", PR.t("韩文")]], s.lang || PR.langChoice)) +
+        PR.setRow(PR.t("译成哪种语言"), PR.t("论文翻译成这种语言。更换后页面会刷新一次"), PR.setSelect('id="targetSel"',
+          [["auto", PR.t("跟随界面语言（{lang}）", { lang: PR.targetName(PR.lang) })]].concat(PR.TARGETS), s.target || PR.targetChoice)) : "")) +
+        PR.setSection(PR.t("出问题时"),
+          PR.setRow(PR.t("运行日志"), PR.t("看看最近发生了什么，报告问题时也用得到"), '<button type="button" class="btn sm line" id="showLog">' + PR.t("查看") + "</button>", { plain: true, cls: "inline" }) +
+          (web ? PR.setRow(PR.t("恢复所有设置"), PR.t("已添加的模型、API Key、论文和笔记都会保留"), '<button type="button" class="btn sm line danger" id="setResetAll">' + PR.t("恢复默认") + "</button>", { plain: true, cls: "inline" }) : ""));
+    },
+    change(e, s) {
+      const v = e.target.value;
+      if (e.target.id === "themeSel") { s.theme = v; PR.saveTheme(); }
+      if (e.target.id === "langSel" && v !== PR.langChoice) PR.saveLanguage("/api/prefs", { ui: { lang: v } });
+      if (e.target.id === "targetSel" && v !== PR.targetChoice) PR.saveLanguage("/api/config", { target: v });
       return false;
     },
   };
@@ -71,26 +83,31 @@
   /* ---------- 快捷键 ---------- */
   T.keys = {
     render(s) {
-      let h = '<label class="switch-row big"><span><b>' + PR.t("启用快捷键") + "</b><small>" + PR.t("关闭后仍可使用 Esc。") + '</small></span><input type="checkbox" class="switch" id="keysOn"' + (s.ui.keys_on ? " checked" : "") + "></label>";
-      h += '<div class="keys-list' + (s.ui.keys_on ? "" : " dim") + '">';
-      let grp = "";
+      const groups = new Map();
       for (const [id, label, , group, need] of PR.KEY_ACTIONS) {
-        if (group !== grp) { h += '<div class="grp">' + group + "</div>"; grp = group; }
-        const off = need && s.ui.features[need] === false;
-        const k = s.ui.keys[id];
-        h += "<span>" + label + (off ? ' <small class="hint">' + PR.t("（功能已关）") + "</small>" : "") + '</span><button class="kcap' + (s.recording === id ? " rec" : k ? "" : " off") + '" data-krec="' + id + '">' +
-          (s.recording === id ? PR.t("请按键") : k ? PR.esc(PR.keyName(k)) : PR.t("未设置")) + '</button><button class="kx" data-koff="' + id + '" title="' + PR.t("不用这个快捷键") + '">' + PR.t("清除") + "</button>";
+        const k = s.ui.keys[id], rec = s.recording === id, off = need && s.ui.features[need] === false;
+        const row = PR.setRow(label, off ? PR.t("这个功能已在“阅读”里关闭") : "",
+          '<button type="button" class="kcap' + (rec ? " rec" : k ? "" : " off") + '" data-krec="' + id + '" aria-label="' + PR.esc(label + " · " + (k ? PR.keyName(k) : PR.t("未设置"))) + '">' +
+          (rec ? PR.t("请按键") : k ? PR.esc(PR.keyName(k)) : PR.t("未设置")) + "</button>" +
+          '<button type="button" class="btn icon kx" data-koff="' + id + '" title="' + PR.t("不用这个快捷键") + '" aria-label="' + PR.esc(PR.t("不用这个快捷键") + " · " + label) + '"' + (k ? "" : " hidden") + ">" + PR.icon("x", "sm") + "</button>",
+          { plain: true, cls: "inline" });
+        groups.set(group, (groups.get(group) || "") + row);
       }
-      return h + '</div><div class="keys-foot"><span class="hint">' + PR.t("选中文字后 1–4 四色划线、N 笔记、Q 提问，跟着总开关。") + '</span><button class="btn sm" data-kreset>' + PR.t("恢复本页默认") + "</button></div>";
+      return PR.setSection("", PR.setSwitch(PR.t("启用快捷键"), PR.t("关闭后仍可使用 Esc。"), 'id="keysOn"', s.ui.keys_on)) +
+        '<div class="keys-groups"' + (s.ui.keys_on ? "" : " inert") + ">" + [...groups].map(([g, rows]) => PR.setSection(g, rows)).join("") + "</div>" +
+        '<p class="set-note">' + PR.t("选中文字后 1–4 四色划线、N 笔记、Q 提问，跟着总开关。") + "</p>" + PR.setReset("data-kreset", PR.t("恢复本页默认"));
     },
-    click(e, s) {
+    async click(e, s) {
       const r = e.target.closest("[data-krec]"), off = e.target.closest("[data-koff]");
       if (r) { s.recording = s.recording === r.dataset.krec ? null : r.dataset.krec; return true; }
-      if (off) { s.ui.keys[off.dataset.koff] = ""; s.recording = null; return true; }
-      if (e.target.closest("[data-kreset]")) { s.ui.keys = PR.defaultKeys(); s.ui.keys_on = true; s.recording = null; PR.toast(PR.t("已恢复默认，点“保存”后生效")); return true; }
-      return false;
+      if (off) { s.ui.keys[off.dataset.koff] = ""; s.recording = null; PR.saveUiSettings(); return true; }
+      if (!e.target.closest("[data-kreset]")) return false;
+      if (!(await PR.confirm({ title: PR.t("恢复默认快捷键？"), body: PR.t("你改过的键位会全部换回默认。"), ok: PR.t("恢复默认") }))) return false;
+      s.ui.keys = PR.defaultKeys(); s.ui.keys_on = true; s.recording = null;
+      PR.saveUiSettings();
+      return true;
     },
-    change(e, s) { if (e.target.id === "keysOn") { s.ui.keys_on = e.target.checked; return true; } return false; },
+    change(e, s) { if (e.target.id !== "keysOn") return false; s.ui.keys_on = e.target.checked; PR.saveUiSettings(); return true; },
     key(e, s) {
       if (e.key === "Escape") { s.recording = null; return true; }
       if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) return false;
@@ -100,6 +117,7 @@
       if (taken) { s.ui.keys[taken] = ""; PR.toast(PR.t("「{name}」原来的键让给了这个操作", { name: PR.KEY_ACTIONS.find((a) => a[0] === taken)[1] })); }
       s.ui.keys[s.recording] = k;
       s.recording = null;
+      PR.saveUiSettings();
       return true;
     },
   };

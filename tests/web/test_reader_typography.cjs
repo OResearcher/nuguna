@@ -47,6 +47,8 @@ test("Aa, settings, shortcuts and mobile export follow the same typography limit
   PR.setPref = (key, value) => { PR.prefs[key] = value; };
   PR.bumpFont(10);
   assert.equal(PR.prefs.fs, 22);
+  Object.assign(PR, { esc: String, readingFontField: () => "" });
+  load("js/common/settings-rows.js");
   load("js/common/settings-tabs.js");
   const settings = PR.settingsTabs.reading.render({ ui: { features: {} } });
   assert.match(settings, /data-type="fs">18,19,20,21,22<\/select>/);

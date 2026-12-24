@@ -18,6 +18,7 @@ from ...app.log import log
 from .. import files
 from . import calc, prompt, store
 from .room import RoomError
+from .trace import Trace
 
 LOOK_MAX = 4  # 한 번에 보는 사진 수
 _SYMBOLS = re.compile(r"^symbols[ \t]*\n(?:[ \t]+.*\n|[ \t]*\n)*", re.M)  # 머리의 symbols 칸
@@ -30,9 +31,9 @@ class ToolError(Exception):
 
 
 class Session:
-    def __init__(self, room, ws, pid: str, mode: str, by: dict, cancel=None, view: dict | None = None, tell=None, saved=None, picture=None):
+    def __init__(self, room, ws, pid: str, mode: str, by: dict, cancel=None, view: dict | None = None, tell=None, saved=None, picture=None, trace=None):
         """view: 채팅에서 배우는 사람이 지금 보는 자리. tell(stage, done, total): 만드는 중의 진행. saved(board, show): 새 판을 쓴 뒤.
-        picture(): 문제 그림 파일（못 만들면 None）."""
+        picture(): 문제 그림 파일（못 만들면 None）. trace: 한 일을 적는 곳（trace.py）."""
         self.id = secrets.token_hex(8)
         self.room, self.ws, self.pid, self.mode, self.by = room, ws, pid, mode, by
         self.cancel, self.view = cancel, view or {}
@@ -46,6 +47,7 @@ class Session:
         self.seen: dict[str, str] = {}  # 단계 id → 사진으로 본 원고 조각
         self.finished, self.answer = False, None
         self.asked: set[str] = set()  # 맺기 전에 한 번만 되묻는 것（once）
+        self.trace, self._row = trace or Trace(), {}  # 지금 하는 일의 줄
         self._busy = threading.Lock()  # 도구 하나씩: 원고를 두 손이 고치지 않는다
 
     # ---------- 열고 닫기 ----------
@@ -64,16 +66,20 @@ class Session:
         if not fn or (name == "finish" and self.mode != "make"):
             return _bad(f"unknown tool: {name}")
         with self._busy:
+            self._row = self.trace.open(name)
             try:
                 out = fn(args if isinstance(args, dict) else {})
                 return {"images": [], "error": False, **(out if isinstance(out, dict) else {"text": out})}
-            except (ToolError, RoomError) as e:
-                return _bad(str(e))
-            except ValueError as e:
+            except (ToolError, RoomError, ValueError) as e:
+                if not self._row.get("found"):
+                    self.trace.found(self._row, "error", [str(e)])
                 return _bad(str(e))
             except Exception as e:  # noqa: BLE001
                 log.exception("보드 도구 오류 %s", name)
+                self.trace.found(self._row, "error", [str(e)])
                 return _bad(f"internal error: {e}")
+            finally:
+                self.trace.close(self._row)
 
     # ---------- 보기 ----------
     def tool_problem(self, args: dict) -> dict:
@@ -97,6 +103,7 @@ class Session:
 
     def tool_help(self, args: dict) -> str:
         name, cards = str(args.get("card") or "").strip(), prompt.cards()
+        self.trace.note(self._row, card=name)
         if name in cards:
             return cards[name]
         return ("No such card. " if name else "") + "Cards:\n- board: 보드 원고 쓰는 법\n" + prompt.card_list()
@@ -123,6 +130,7 @@ class Session:
                 raise ToolError(f"step {step} has no slider {', '.join(sorted(set(values) - names))}; it has {', '.join(sorted(names)) or 'none'}")
             work.append({"step": step, "values": values, "parts": int(shot.get("parts") or 0) or None, "theme": "dark" if shot.get("dark") else "light", "width": 420 if shot.get("phone") else 860})
         self._stage("look")
+        self.trace.note(self._row, steps=list(dict.fromkeys(w["step"] for w in work)), n=len(work))
         res = self.room.run(self._work("look", shots=work), self.cancel)
         images, rows = [], []
         for shot, got in zip(work, res.get("shots") or []):
@@ -133,6 +141,7 @@ class Session:
                 row += f"; lines {', '.join(map(str, got['empty']))} show nothing at these values"
             if len(got.get("images") or []) > 1:
                 row += f"; tall, so cut into {len(got['images'])} pictures from top to bottom"
+            self.trace.found(self._row, "crowded", got.get("crowded"))
             rows.append(row + _listed(got.get("crowded"), "; text in the picture that may be hard to read:"))
         left = self._unseen()
         if self.mode == "make" and left:
@@ -158,6 +167,9 @@ class Session:
             self.source, self.steps, self.title, self.problems, self.unclear, self.crowded = kept
             raise
         changed = [s["id"] for s in self.steps if before.get(s["id"]) != self._piece(s)]
+        self.trace.note(self._row, steps=changed, whole=bool(args.get("source")))
+        self.trace.found(self._row, "problem", self.problems)
+        self.trace.found(self._row, "crowded", self.crowded)
         if self.problems:
             listed = "\n".join(f"{p['line']}: {p['message']}" + self._quote(p["line"]) for p in self.problems)
             if self.mode == "chat":  # 배우는 사람의 해설을 깨진 채로 두지 않는다
@@ -169,7 +181,7 @@ class Session:
             store.save_draft(self.ws, self.pid, self.source, self.title, self.steps)
             self._stage("write")
             return f"Written without problems. Changed steps: {', '.join(changed) or 'none'}. Look at them.\n{self._outline()}" + _listed(self.crowded, CROWDED)
-        board = store.save(self.ws, self.pid, self.source, self.title, self.steps, self.by, "chat")
+        board = store.save(self.ws, self.pid, self.source, self.title, self.steps, self.by, "chat", seconds=round(self.trace.seconds()), log=self.trace.rows())
         show = str(args.get("show") or "")
         show = show if any(s["id"] == show for s in self.steps) else (changed[0] if changed else "")
         self._saved(board, changed, show)
@@ -202,8 +214,10 @@ class Session:
         if not isinstance(lines, list) or not lines:
             raise ToolError("give lines, e.g. [\"F = 3/((s+1)*(s+4))\", \"apart(F, s)\"]")
         self._stage("calc")
-        rows = []
-        for r in calc.run([str(x) for x in lines]):
+        rows, done = [], calc.run([str(x) for x in lines])
+        self.trace.note(self._row, n=len(done))
+        self.trace.found(self._row, "error", [f"{r['line']}: {r['error']}" for r in done if r.get("error")])
+        for r in done:
             rows.append(f"{r['line']}\n  " + (f"ERROR {r['error']}" if r.get("error") else r["value"] + (f"  ≈ {r['number']}" if r.get("number") else "") + (f"  TeX: {r['tex']}" if r.get("tex") else "")))
         return "\n".join(rows)
 
@@ -211,17 +225,21 @@ class Session:
         if not self.source:
             raise ToolError("the board is empty")
         if self.problems:
+            self._back("problem", self.problems)
             raise ToolError("fix these first:\n" + "\n".join(f"{p['line']}: {p['message']}" for p in self.problems))
         left = self._unseen()
         if left:
+            self._back("unseen", [", ".join(left)])
             raise ToolError("look at these steps first (they changed since you last saw them): " + ", ".join(left))
         ask = [p for p in self.unclear if p.get("once") and p["message"] not in self.asked]
         if ask:  # 앱이 옳고 그름을 가릴 수 없는 것: 한 번 더 생각하게 하고, 그래도 이대로면 받는다
             self.asked |= {p["message"] for p in ask}
+            self._back("doubt", ask)
             raise ToolError("think again about this, once:\n" + "\n".join(f"{p['line']}: {p['message']}" + self._quote(p["line"]) for p in ask) + "\nIf this problem truly has no such place, do not invent one; call finish again as it is.")
         tight = [p for p in self.crowded if f"{p['line']}: {p['message']}" not in self.asked]
         if tight:  # 일부러 겹친 그림일 수도 있으니 한 번만 묻는다
             self.asked |= {f"{p['line']}: {p['message']}" for p in tight}
+            self._back("crowded", tight)
             raise ToolError("some text in the pictures may be hard to read:" + _listed(tight, "") + "\nMove it if it is a mistake. If you drew it that way on purpose, call finish again as it is.")
         answer = args.get("answer")
         if isinstance(answer, dict):
@@ -232,6 +250,10 @@ class Session:
         return "Accepted. You are done; stop here."
 
     # ---------- 안쪽 ----------
+    def _back(self, kind: str, rows: list) -> None:
+        self.trace.note(self._row, back=True)
+        self.trace.found(self._row, kind, rows)
+
     def _work(self, kind: str, **more) -> dict:
         return {"kind": kind, "source": self.source, "photo": photo(self.ws, self.pid), "lang": files.target(self.ws), **more}
 

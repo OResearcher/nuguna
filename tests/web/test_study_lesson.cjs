@@ -38,6 +38,7 @@ function boot(opts = {}) {
     on: (n, fn) => (subs[n] = subs[n] || []).push(fn), emit: (n, d) => (subs[n] || []).forEach((fn) => fn(d)),
     studyAnchor: { encode: (x) => "study/p/" + x.problem + "/" + x.scene },
     studySchedule: { order: (list) => list },
+    studyRecord: { who: (by) => (by && by.model) || "" }, icon: () => "",
   };
   const data = { problems, state, jobs: opts.jobs || [] };
   const S = PR.study = {
@@ -158,4 +159,11 @@ test("늦게 온 답은 버린다: 그사이 다른 문제로 갔으면", async 
   b.S.go({ problem: "p012-01" }); b.S.go({ problem: "p012-02" }); await tick();
   late(); await tick();
   assert.deepEqual([b.L.state().id, b.S.now.scene], ["p012-02", "feel"]);
+});
+
+test("아래 막대에 만든 AI 가 보이고 누르면 제작 기록. 누가 만들었는지 모르면 없다", async () => {
+  const b = await open({ lessons: { "p012-01": { version: 1, source: SOURCE, by: { model: "Claude Sonnet 5.6" } }, "p012-02": { version: 1, source: SOURCE } } });
+  assert.match(b.foot(), /data-st-record="p012-01"[^]*Claude Sonnet 5\.6/);
+  b.S.go({ problem: "p012-02" }); await tick();
+  assert.doesNotMatch(b.foot(), /data-st-record/);
 });

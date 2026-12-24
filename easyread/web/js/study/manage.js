@@ -61,12 +61,13 @@
   const off = () => (working ? " disabled" : "");
   function rowHtml(r) {
     const id = "sm-c-" + r.problem, on = picked.has(r.problem);
-    const meta = [r.making ? "" : ago(r.at), t("{n} 步", { n: r.steps }), r.model].filter(Boolean).join(" · ");
+    const meta = [r.making ? "" : ago(r.at), t("{n} 步", { n: r.steps }), PR.studyRecord.who(r), r.seconds ? S.dur(r.seconds * 1000) : ""].filter(Boolean).join(" · ");
     return '<li class="sm-row' + (on ? " is-on" : "") + '" data-problem="' + esc(r.problem) + '">' +
       '<label class="sm-check" for="' + id + '"><input type="checkbox" id="' + id + '" data-sm="pick" data-problem="' + esc(r.problem) + '"' + (on ? " checked" : "") + ' aria-label="' + esc(t("第 {page} 页 {no} 题", { page: r.page, no: r.no })) + '"></label>' +
       '<button type="button" class="sm-main" data-sm="open" data-problem="' + esc(r.problem) + '"><span class="sm-name"><b class="sm-no">' + esc(t("第 {n} 题", { n: r.no })) + '</b><span class="sm-text">' + S.rich(r.title || r.text) + "</span></span>" +
       '<span class="sm-meta">' + (r.making ? "<em>" + esc(t("正在制作新的讲解")) + "</em> · " : "") + esc(meta) + "</span></button>" +
-      '<div class="sm-acts"><button type="button" class="btn icon sm" data-sm="redo" data-problem="' + esc(r.problem) + '" title="' + esc(t("重新生成")) + '" aria-label="' + esc(t("重新生成")) + '"' + (r.making || working ? " disabled" : "") + ">" + PR.icon("refresh", "sm") + "</button>" +
+      '<div class="sm-acts"><button type="button" class="btn icon sm" data-st-record="' + esc(r.problem) + '" title="' + esc(t("制作记录")) + '" aria-label="' + esc(t("制作记录")) + '">' + PR.icon("log", "sm") + "</button>" +
+      '<button type="button" class="btn icon sm" data-sm="redo" data-problem="' + esc(r.problem) + '" title="' + esc(t("重新生成")) + '" aria-label="' + esc(t("重新生成")) + '"' + (r.making || working ? " disabled" : "") + ">" + PR.icon("refresh", "sm") + "</button>" +
       '<button type="button" class="btn icon sm" data-sm="drop" data-problem="' + esc(r.problem) + '" title="' + esc(t("删除")) + '" aria-label="' + esc(t("删除")) + '"' + off() + ">" + PR.icon("trash", "sm") + "</button></div></li>";
   }
   function listHtml(rows) {

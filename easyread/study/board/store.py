@@ -44,8 +44,21 @@ def history(ws, pid: str) -> list[dict]:
     out = []
     for n, path in reversed(_versions(folder(ws, pid))):
         b = store.read_json(path) or {}
-        out.append({"version": n, "at": b.get("at", ""), "title": b.get("title", ""), "from": b.get("from", ""), "model": (b.get("by") or {}).get("model", "")})
+        out.append({"version": n, "at": b.get("at", ""), "title": b.get("title", ""), "from": b.get("from", ""), **made_by(b)})
     return out
+
+
+def made_by(board: dict) -> dict:
+    """누가 얼마나 걸려 만들었나. effort 를 적지 않던 때의 판은 ""."""
+    by = board.get("by") or {}
+    return {"model": by.get("model", ""), "effort": by.get("effort", ""), "seconds": board.get("seconds") or 0}
+
+
+def records(ws, pid: str) -> list[dict]:
+    """지금 판과 이전 판을 만든 기록, 새것부터. 원고는 빼고 준다."""
+    boards = [load(ws, pid), *(store.read_json(p) for _, p in reversed(_versions(folder(ws, pid))))]
+    return [{"version": b.get("version") or 0, "at": b.get("at", ""), "title": b.get("title", ""), "from": b.get("from", ""), **made_by(b),
+             "steps": b.get("steps") or [], "request": b.get("request", ""), "usage": b.get("usage") or {}, "log": b.get("log")} for b in boards if isinstance(b, dict)]
 
 
 def save(ws, pid: str, source: str, title: str, steps: list[dict], by: dict, origin: str, **more) -> dict:
@@ -74,7 +87,7 @@ def back(ws, pid: str, version: int = 0) -> dict | None:
     board = store.read_json(found) if found else None
     if not board:
         return None
-    more = {k: board[k] for k in ("usage", "seconds") if k in board}
+    more = {k: board[k] for k in ("usage", "seconds", "log", "request") if k in board}
     return save(ws, pid, board["source"], board.get("title", ""), board.get("steps") or [], board.get("by") or {}, "back", **more)
 
 

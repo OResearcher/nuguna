@@ -1,16 +1,28 @@
-/* 设置对话框（文献库页和阅读页共用）：外壳、分页、保存。
-   页：模型（翻译和问 AI 合在一起，settings-chat.js）、阅读 / 侧边栏 / 快捷键（settings-tabs.js 等）。
+/* 设置对话框（文献库页和阅读页共用）：外壳、左边的目录、保存。
+   页：AI 模型（settings-chat.js）、翻译（settings-translation.js）、阅读 / 快捷键 / 通用（settings-tabs.js）、侧边栏和文献库位置（library/，只在文献库页面有）。
+   每一项改了就存，没有“保存”按钮；右上角显示存好了没有。
    本文件里的 engine 不再单独成页，只留它的 collect：存的时候从 cfg 取翻译设置。
-   PR.openSettings("keys") 直接打开某一页；不指定就从“模型”页开始（不记上次停在哪页）。 */
+   PR.openSettings("keys") 直接打开某一页；不指定就从“AI 模型”页开始（不记上次停在哪页）。 */
 (function (PR) {
   "use strict";
   const dlg = () => PR.$("#settingsDlg");
-  const ALL_TABS = [["chat", PR.t("模型")], ["reading", PR.t("阅读")], ["library", PR.t("侧边栏")], ["cloud", PR.t("云文献库")], ["keys", PR.t("快捷键")]];
+  const ALL_TABS = [["chat", PR.t("AI 模型"), "sparkle"], ["translate", PR.t("翻译"), "page"], ["reading", PR.t("阅读"), "book"], ["library", PR.t("侧边栏"), "panel"],
+    ["cloud", PR.t("文献库位置"), "folder"], ["keys", PR.t("快捷键"), "keyboard"], ["general", PR.t("通用"), "gear"]];
   const tabs = () => ALL_TABS.filter(([k]) => PR.settingsTabs[k]);  // “侧边栏”页只在文献库页面有
   PR.settingsTabs = PR.settingsTabs || {};
   const st = (PR.settingsState = { tab: "chat", cfg: null, presets: [], groups: [], found: null, chat: null, ui: null });
 
   PR.opt = (list, val) => list.map(([v, l]) => '<option value="' + PR.esc(v) + '"' + (String(v) === String(val) ? " selected" : "") + ">" + PR.esc(l) + "</option>").join("");
+
+  let opener = null;
+  /* 正在打字的那格先失焦，它的 change 会把值存下来 */
+  function close() {
+    st.recording = null;
+    if (dlg().contains(document.activeElement)) document.activeElement.blur();
+    dlg().classList.remove("open");
+    if (opener && opener.isConnected) opener.focus({ preventScroll: true });
+    opener = null;
+  }
 
   PR.openSettings = async function (tab) {
     await modelSaveQueue;
@@ -20,8 +32,10 @@
       pick: null, advOpen: false, ui: { features: Object.assign({}, PR.features), keys_on: PR.keysOn, keys: Object.assign({}, PR.keymap) },
       theme: PR.ls.get("easyread-prefs", {}).theme || "auto", recording: null, editing: null, form: null, chatKeys: null, type: null, transChecked: false });
     if (chat && PR.studySettings) chat.study = PR.studySettings.normalize(chat.study, chat.models);
+    if (!dlg().classList.contains("open")) opener = document.activeElement;
     render();
     dlg().classList.add("open");
+    dlg().querySelector(".dialog").focus({ preventScroll: true });
     // 每次打开都问一次（后端有缓存，很快）：刚装好或更新了 Claude Code / Codex，版本号和模型名单马上跟上
     const r = await PR.api("/api/engines?catalog=1").catch(() => null);
     if (r) found(r);
@@ -40,36 +54,50 @@
   });
   const btn = PR.$("#settingsBtn");
   if (btn) btn.onclick = () => PR.openSettings();
-  if (new URLSearchParams(location.search).get("settings") === "chat") {
+  const wanted = new URLSearchParams(location.search).get("settings");  // 换界面语言刷新后回到原来那一页
+  if (ALL_TABS.some(([k]) => k === wanted)) {
     window.addEventListener("load", () => {
       const url = new URL(location.href);
       url.searchParams.delete("settings");
       history.replaceState(null, "", url.pathname + url.search + url.hash);
-      PR.openSettings("chat");
+      PR.openSettings(wanted);
     }, { once: true });
   }
 
   function sync() { const t = PR.settingsTabs[st.tab]; if (t && t.sync) t.sync(st, dlg()); }
   PR.settingsRender = render;
-  function render() {
-    const oldBody = dlg().querySelector(".set-body");
-    const scroll = oldBody ? oldBody.scrollTop : 0;
-    const t = PR.settingsTabs[st.tab];
-    dlg().querySelector(".dialog").innerHTML =
-      '<div class="set-head"><h2>' + PR.t("设置") + '</h2><div class="set-tabs">' + tabs().map(([k, l]) => '<button data-set-tab="' + k + '" class="' + (st.tab === k ? "on" : "") + '">' + l + "</button>").join("") + "</div>" + (st.tab === "chat" ? saveStatusHtml() : "") + "</div>" +
-      '<div class="set-body">' + (t ? t.render(st) : "") + "</div>" +
-      footerHtml();
-    dlg().querySelector(".set-body").scrollTop = scroll;
+  /* 重画会换掉整块内容，焦点按 id 或 data-* 找回来，键盘操作不会断 */
+  function focusKey() {
+    const el = document.activeElement;
+    if (!el || !dlg().contains(el) || el.classList.contains("dialog")) return "";
+    if (el.id) return "#" + CSS.escape(el.id);
+    const data = [...el.attributes].filter((a) => a.name.startsWith("data-")).map((a) => "[" + a.name + '="' + CSS.escape(a.value) + '"]').join("");
+    return data ? el.tagName.toLowerCase() + data : "";
   }
+  function render() {
+    const oldBody = dlg().querySelector(".set-body"), key = focusKey();
+    const scroll = oldBody && oldBody.dataset.tab === st.tab ? oldBody.scrollTop : 0;
+    const t = PR.settingsTabs[st.tab], list = tabs(), title = (list.find(([k]) => k === st.tab) || list[0])[1];
+    dlg().querySelector(".dialog").innerHTML =
+      '<nav class="set-nav" aria-label="' + PR.t("设置") + '"><h2>' + PR.t("设置") + "</h2>" + list.map(([k, l, icon]) => '<button type="button" data-set-tab="' + k + '"' + (st.tab === k ? ' aria-current="page"' : "") + ">" +
+        PR.icon(icon, "sm") + "<span>" + l + "</span></button>").join("") + "</nav>" +
+      '<div class="set-main"><header class="set-head"><h3>' + title + '</h3><select class="input set-nav-select" id="setNavSelect" aria-label="' + PR.t("设置") + '">' + PR.opt(list, st.tab) + "</select>" +
+      saveStatusHtml() + '<button type="button" class="btn icon" id="setClose" aria-label="' + PR.t("关闭") + '" title="' + PR.t("关闭") + '">' + PR.icon("x", "sm") + "</button></header>" +
+      '<div class="set-body" data-tab="' + st.tab + '">' + (t ? t.render(st) : "") + "</div>" + footerHtml() + "</div>";
+    dlg().querySelector(".set-body").scrollTop = scroll;
+    const back = key && dlg().querySelector(key);
+    if (back) back.focus({ preventScroll: true });
+    else if (key) dlg().querySelector(".dialog").focus({ preventScroll: true });
+  }
+  function go(tab) { sync(); st.tab = tab; st.recording = null; st.editing = null; st.form = null; render(); }
+  PR.settingsGo = go;
 
+  /* 只有添加、修改模型时才有底栏 */
   function footerHtml() {
-    if (st.tab === "chat" && st.editing) {
-      const adding = st.editing === "new";
-      return '<div class="actions set-foot"><button class="btn" data-cm="cancel">' + (adding ? PR.t("取消") : PR.t("完成")) +
-        '</button>' + (adding && st.form ? '<button class="btn accent" data-cm="ok">' + PR.t("添加模型") + '</button>' : "") + '</div>';
-    }
-    return '<div class="actions set-foot"><button class="linkish" id="showLog">' + PR.t("运行日志") + '</button>' +
-      (location.protocol === "file:" ? "" : '<button class="linkish" id="setResetAll">' + PR.t("恢复所有设置") + "</button>") + '<span class="grow"></span><button class="btn" id="setCancel">' + (st.tab === "chat" ? PR.t("关闭") : PR.t("取消")) + '</button>' + (st.tab === "chat" ? "" : '<button class="btn primary" id="setSave">' + PR.t("保存") + "</button>") + "</div>";
+    if (st.tab !== "chat" || !st.editing) return "";
+    const adding = st.editing === "new";
+    return '<div class="actions set-foot"><button class="btn line" data-cm="cancel">' + (adding ? PR.t("取消") : PR.t("完成")) +
+      "</button>" + (adding && st.form ? '<button class="btn accent" data-cm="ok">' + PR.t("添加模型") + "</button>" : "") + "</div>";
   }
 
   function saveStatusHtml() {
@@ -103,34 +131,40 @@
     return modelSaveQueue;
   };
 
-  async function save() {
-    await modelSaveQueue;
-    sync();
-    const r = await PR.api("/api/config", { method: "POST", body: PR.settingsTabs.engine.collect(st) });
-    st.cfg = r.config;
-    if (st.chat) st.chat = await PR.api("/api/chat/models", { method: "POST", body: { models: st.chat.models, default: st.chat.default, keys: st.chatKeys || {} } });
+  /* 界面偏好（功能开关、快捷键、主题、排版）：改一项就生效并存下 */
+  PR.saveUiSettings = function () {
     PR.applyUi(st.ui, true);
-    PR.ls.set("easyread-auto-translate", !!st.cfg.auto_translate);
+    setSaveStatus("saved", PR.t("已保存"));
+  };
+  PR.saveTheme = function () {
     const prefs = PR.ls.get("easyread-prefs", {});
-    if (prefs.theme !== st.theme) { prefs.theme = st.theme; PR.ls.set("easyread-prefs", prefs); PR.savePrefs("reader", { theme: st.theme }); if (PR.prefs) PR.prefs.theme = st.theme; }
+    prefs.theme = st.theme; PR.ls.set("easyread-prefs", prefs);
+    PR.savePrefs("reader", { theme: st.theme });
+    if (PR.prefs) PR.prefs.theme = st.theme;
     PR.applyTheme(st.theme);
-    if (st.type) {  // 排版：阅读页里立刻生效；文献库页只存起来
-      PR.ls.set("easyread-prefs", Object.assign(PR.ls.get("easyread-prefs", {}), st.type));
-      if (PR.resetAllType) PR.resetAllType(st.type); else PR.savePrefs("reader", st.type);
+    setSaveStatus("saved", PR.t("已保存"));
+  };
+  PR.saveTypeSettings = function () {  // 阅读页里立刻生效；文献库页只存起来
+    PR.ls.set("easyread-prefs", Object.assign(PR.ls.get("easyread-prefs", {}), st.type));
+    if (PR.resetAllType) PR.resetAllType(st.type); else PR.savePrefs("reader", st.type);
+    setSaveStatus("saved", PR.t("已保存"));
+  };
+  /* 界面语言和译文语言写在页面里，由后端生成，所以存好后刷新，再回到这一页 */
+  PR.saveLanguage = async function (path, body) {
+    setSaveStatus("saving", PR.t("正在保存…"));
+    try {
+      await modelSaveQueue;
+      if (PR.flushPrefs) await PR.flushPrefs();
+      await PR.api(path, { method: "POST", body });
+    } catch (err) {
+      setSaveStatus("error", PR.t("保存失败"), err.message);
+      PR.toast(PR.t("保存失败：{msg}", { msg: PR.esc(err.message) }));
+      return;
     }
-    if (st.target && st.target !== PR.targetChoice) {  // 译文语言存在 config.json，按钮文字跟着变，所以也刷新一下
-      await PR.api("/api/config", { method: "POST", body: { target: st.target } });
-      if (!st.lang || st.lang === PR.langChoice) return location.reload();
-    }
-    if (st.lang && st.lang !== PR.langChoice) {  // 换界面语言：存好后刷新，页面由后端按新语言重新生成
-      await PR.api("/api/prefs", { method: "POST", body: { ui: { lang: st.lang } } });
-      return location.reload();
-    }
-    dlg().classList.remove("open");
-    PR.toast(PR.t("设置已保存"));
-    PR.onSettingsSaved && PR.onSettingsSaved();
-    PR.emit("settings-saved", st);
-  }
+    const url = new URL(location.href);
+    url.searchParams.set("settings", st.tab);
+    location.replace(url);
+  };
 
   /* 恢复默认：后端还原（范围见 settings_api.reset_settings；模型、API Key、文献库位置和界面语言都不动）。
      先等自动保存发完，免得旧值随后又写回去 */
@@ -169,11 +203,10 @@
   dlg().addEventListener("click", async (e) => {
     const closeBackdrop = backdropPress && e.target === dlg();
     backdropPress = false;
-    if (closeBackdrop || e.target.closest("#setCancel")) { st.recording = null; return dlg().classList.remove("open"); }
+    if (closeBackdrop || e.target.closest("#setClose")) return close();
     const tb = e.target.closest("[data-set-tab]");
-    if (tb) { sync(); st.tab = tb.dataset.setTab; st.recording = null; st.editing = null; render(); return; }
+    if (tb) return go(tb.dataset.setTab);
     if (e.target.closest("#showLog")) { const r = await PR.api("/api/log"); PR.showText(PR.t("运行日志"), r.text + "\n\n" + PR.t("（完整日志：{path}）", { path: r.path })); return; }
-    if (e.target.closest("#setSave")) { try { await save(); } catch (err) { PR.toast(PR.t("保存失败：{msg}", { msg: PR.esc(err.message) })); } return; }
     if (e.target.closest("#setResetAll")) { try { await resetAll(); } catch (err) { PR.toast(PR.t("恢复失败：{msg}", { msg: PR.esc(err.message) })); } return; }
     const t = PR.settingsTabs[st.tab];
     if (t && t.click && (await t.click(e, st, dlg()))) render();
@@ -183,6 +216,7 @@
     if (t && t.input) t.input(e, st);
   });
   dlg().addEventListener("change", (e) => {
+    if (e.target.id === "setNavSelect") return go(e.target.value);
     const t = PR.settingsTabs[st.tab];
     if (t && t.change && t.change(e, st, dlg())) render();
   });
@@ -191,7 +225,14 @@
     if (!dlg().classList.contains("open")) return;
     const t = PR.settingsTabs[st.tab];
     if (st.recording && t && t.key) { e.preventDefault(); e.stopImmediatePropagation(); if (t.key(e, st)) render(); return; }
-    if (e.key === "Escape") dlg().classList.remove("open");
+    if (document.querySelector("#ctxmenu.open")) return;
+    if (td && td.classList.contains("open")) { if (e.key === "Escape") td.classList.remove("open"); return; }
+    if (e.key === "Escape") close();
+    if (e.key === "Tab") {  // 焦点留在设置里
+      const all = PR.$$("button, select, input, textarea, a[href], summary", dlg()).filter((el) => !el.disabled && el.offsetParent);
+      const first = all[0], last = all[all.length - 1], at = document.activeElement;
+      if (e.shiftKey ? at === first || !dlg().contains(at) || at.classList.contains("dialog") : at === last || !dlg().contains(at)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+    }
   }, true);
 
   /* ---------- 翻译设置：存的时候从 cfg 取（页面在 settings-chat.js，改动随时写回 cfg） ---------- */

@@ -82,7 +82,7 @@ def _run(cfg: dict, prompt: str, cwd: Path, images: list[Path] | None, cancel: t
         return run_openai(cfg["openai"], prompt, images or [], cancel, meter)
     if engine in agent_cli.ENGINES:
         return agent_cli.run(engine, cfg[engine], prompt, cwd, cancel, meter)
-    raise EngineError(tr("没有配置翻译引擎（设置 → 模型）"))
+    raise EngineError(tr("没有配置翻译引擎（设置 → AI 模型）"))
 
 
 def image_mode(cfg: dict) -> str:

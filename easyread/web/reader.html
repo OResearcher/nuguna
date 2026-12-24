@@ -41,6 +41,7 @@
 <link rel="stylesheet" href="/web/css/study-pages.css">
 <link rel="stylesheet" href="/web/css/study-mode.css">
 <link rel="stylesheet" href="/web/css/study-manage.css">
+<link rel="stylesheet" href="/web/css/study-record.css">
 <script>try{var p=JSON.parse((localStorage.getItem("easyread-prefs")||localStorage.getItem("coread-prefs"))||"{}");var d=p.theme==="dark"||(p.theme!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.dataset.theme=d?"dark":"light"}catch(e){}</script>
 </head>
 <body class="ng-reader">
@@ -179,7 +180,7 @@
   </section>
   <footer><span class="hint" role="status"></span><button class="btn accent" type="button" data-apply>使用此范围</button></footer>
 </dialog>
-<div class="dialog-backdrop" id="settingsDlg"><div class="dialog" role="dialog" aria-label="设置"></div></div>
+<div class="dialog-backdrop" id="settingsDlg"><div class="dialog" role="dialog" aria-modal="true" tabindex="-1" aria-label="设置"></div></div>
 <div class="dialog-backdrop" id="textDlg"><div class="dialog wide" role="dialog"></div></div>
 
 <div id="settings" class="menu" role="dialog" aria-label="阅读设置"></div>
@@ -267,6 +268,7 @@
 <script src="/web/js/reader/citation-nav.js"></script>
 <script src="/web/js/reader/keys.js"></script>
 <script src="/web/js/reader/export.js"></script>
+<script src="/web/js/common/settings-rows.js"></script>
 <script src="/web/js/common/settings-models.js"></script>
 <script src="/web/js/common/settings-connections.js"></script>
 <script src="/web/js/common/settings-model-form.js"></script>
@@ -291,6 +293,7 @@
 <script src="/web/js/study/board-doc.js"></script>
 <script src="/web/js/study/board.js"></script>
 <script src="/web/js/study/lesson.js"></script>
+<script src="/web/js/study/record.js"></script>
 <script src="/web/js/study/lesson-menu.js"></script>
 <script src="/web/js/study/skim.js"></script>
 <script src="/web/js/study/recall.js"></script>

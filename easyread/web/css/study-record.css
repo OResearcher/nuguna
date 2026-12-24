@@ -1,0 +1,44 @@
+/* 문제집 모드: 제작 기록 창（record.js）과 그것을 여는 단추 */
+.st-record { width: min(620px, 94vw); height: min(720px, 86vh); padding: 0; border: 0; border-radius: var(--st-r-panel); color: var(--st-ink); overflow: hidden; }
+.st-record[open] { display: flex; flex-direction: column; animation: sm-in .18s var(--st-ease); }
+.st-record.st-glass { background: color-mix(in srgb, var(--st-glass), var(--st-paper) 92%); }
+.st-record::backdrop { background: color-mix(in srgb, var(--ng-text) 28%, transparent); }
+.st-record :where(h2, p, ul, ol) { margin: 0; padding: 0; }
+.st-record :where(button, summary):focus-visible { outline: 2px solid var(--st-focus); outline-offset: 2px; }
+.sr-head { display: flex; align-items: center; gap: 10px; padding: 16px 16px 10px 20px; border-bottom: 1px solid var(--st-hair); }
+.sr-head h2 { font-size: 18px; font-weight: 650; }
+.sr-at { flex: 1; color: var(--st-ink2); font-size: 13px; font-variant-numeric: tabular-nums; }
+.sr-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 20px 24px; font-size: 14px; line-height: 1.55; outline: none; }
+
+/* 판 하나: 누가 · 어떻게 · 언제 */
+.sr-one { border-bottom: 1px solid var(--st-hair); }
+.sr-one:last-child { border-bottom: 0; }
+.sr-one > summary { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: center; padding: 14px 4px; border-radius: 10px; list-style: none; cursor: pointer; }
+.st-record summary::-webkit-details-marker { display: none; }
+.sr-one > summary .i { grid-area: 1 / 2 / span 2; color: var(--st-ink2); transition: transform .15s; }
+.st-record details[open] > summary .i { transform: rotate(180deg); }
+.sr-who { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 15px; } .sr-who b { font-weight: 650; }
+.sr-meta, .sr-sum, .sr-note { color: var(--st-ink2); font-size: 13px; font-variant-numeric: tabular-nums; }
+.sr-tag { padding: 1px 8px; border-radius: 99px; background: var(--st-soft); color: var(--st-ink2); font-size: 12px; font-weight: 600; }
+.sr-tag[data-state="error"] { background: var(--st-warn-bg); color: var(--st-warn); }
+.sr-one > :not(summary) { margin: 0 4px 12px; }
+.sr-err { padding: 8px 12px; border-radius: var(--st-r-ctl); background: var(--st-warn-bg); color: var(--st-warn); font-size: 13px; }
+.sr-ask { padding: 8px 12px; border-radius: 10px; background: var(--st-inset); font-size: 13.5px; overflow-wrap: anywhere; } .sr-ask b { margin-inline-end: 8px; font-weight: 600; }
+
+/* 한 일: 왼쪽에 시작부터 잰 시각, 오른쪽에 한 일과 앱이 짚은 것 */
+.sr-log { list-style: none; }
+.sr-log > li { display: grid; grid-template-columns: 44px 1fr; gap: 0 12px; padding: 6px 0; }
+.sr-log time { color: var(--st-ink2); font-size: 12.5px; line-height: 1.7; text-align: end; font-variant-numeric: tabular-nums; }
+.sr-think { color: var(--st-ink2); font-size: 13px; }
+.sr-do { display: flex; flex-wrap: wrap; gap: 0 10px; } .sr-do b { font-weight: 600; } .sr-do span { color: var(--st-ink2); font-size: 13px; font-variant-numeric: tabular-nums; }
+.sr-say { display: block; margin-top: 2px; color: var(--st-ink2); font-size: 13.5px; quotes: none; overflow-wrap: anywhere; }
+.sr-found { font-size: 13px; }
+.sr-found > summary { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; border-radius: 6px; color: var(--st-warn); font-weight: 600; list-style: none; cursor: pointer; }
+.sr-found ul { padding: 8px 12px; border-radius: 10px; background: var(--st-inset); list-style: none; font-size: 12.5px; overflow-wrap: anywhere; } .sr-found li + li { margin-top: 4px; }
+
+/* 아래 막대: 만든 AI. 자리가 좁으면 감추고 ⋯ 메뉴에서 연다 */
+.st-main .st-by { display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; min-height: 32px; margin-inline: auto 12px; padding: 4px 10px; border-radius: 8px; overflow: hidden; color: var(--st-ink2); font-size: .8rem; }
+.st-by span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .st-by .i { flex: none; }
+.st-by:hover { background: var(--st-soft); color: var(--st-ink); }
+@container st-main (max-width: 559px) { .st-main .st-by { display: none; } }
+@media (prefers-reduced-motion: reduce) { .st-record[open] { animation: none; } .st-record summary .i { transition: none; } }

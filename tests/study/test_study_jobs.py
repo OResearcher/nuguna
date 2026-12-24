@@ -66,7 +66,8 @@ class JobsTest(unittest.TestCase):
                 ("easyread.study.jobs.chat_models.models", lambda cfg: [MODEL]),
                 ("easyread.study.jobs.chat_models.find", lambda cfg, mid: MODEL),
                 ("easyread.study.jobs.chat_models.engine_cfg", lambda cfg, mid: ({"engine": "claude", "claude": {"model": "sonnet"}}, MODEL)),
-                ("easyread.study.jobs.chat_models.label", lambda m: "Claude Sonnet")):
+                ("easyread.study.jobs.chat_models.label", lambda m: "Claude Sonnet"),
+                ("easyread.study.jobs.cli_models.effort_of", lambda engine, model="": "")):  # 이 PC 의 Claude Code 설정을 읽지 않게
             p = patch(target, fake)
             p.start()
             self.addCleanup(p.stop)
@@ -78,7 +79,8 @@ class JobsTest(unittest.TestCase):
         calls = []
         with patch.object(generate, "scan_page", lambda ws, n, ecfg, by, cancel, meter=None: calls.append((n, ecfg["engine"], by, cancel))):
             (job,) = self.submit(keys=("12",), effort="low")
-            self.assertEqual((job["kind"], job["key"], job["model"]), ("scan", "12", "Claude Sonnet · low"))
+            self.assertEqual((job["kind"], job["key"], job["model"]), ("scan", "12", "Claude Sonnet"))
+            self.assertEqual(job["effort"], "low")
             done = wait_for(self.jobs, self.ws.id, job["id"])
         self.assertEqual(done["state"], "done")
         self.assertTrue(done["done_at"])
@@ -100,9 +102,31 @@ class JobsTest(unittest.TestCase):
             (b,) = self.submit("lesson", ["p012-02"])
             wait_for(self.jobs, self.ws.id, a["id"])
             wait_for(self.jobs, self.ws.id, b["id"])
-        self.assertEqual((a["model"], b["model"]), ("Claude Sonnet · low", "Claude Sonnet · high"))
+        self.assertEqual((a["model"], a["effort"], b["effort"]), ("Claude Sonnet", "low", "high"))
         with self.assertRaises(ValueError):
             self.submit(model="nope")
+
+    def test_effort_nobody_chose_is_passed_on_and_recorded(self):
+        """화면이 보여 주는 강도, 진짜로 넘기는 강도, 기록에 남는 강도가 하나다."""
+        got = []
+        with patch("easyread.study.jobs.cli_models.effort_of", lambda engine, model="": "medium" if (engine, model) == ("claude", "sonnet") else "?"), \
+                patch.object(generate, "scan_page", lambda ws, n, ecfg, by, cancel, meter=None: got.append((ecfg["claude"]["reasoning_effort"], by["effort"]))):
+            (job,) = self.submit()
+            wait_for(self.jobs, self.ws.id, job["id"])
+        self.assertEqual((got, job["effort"]), ([("medium", "medium")], "medium"))
+
+    def test_record_of_a_failed_lesson_goes_with_its_row(self):
+        def boom(app, ws, pid, ecfg, by, cancel, meter, tell, request, trace):
+            trace.close(trace.open("edit"))
+            raise RuntimeError("출력이 없습니다")
+        with patch.object(agent, "make", boom):
+            (job,) = self.jobs.submit(self.ws, "lesson", ["p012-02"])
+            wait_for(self.jobs, self.ws.id, job["id"])
+        record = self.jobs.record(self.ws.id, "p012-02")
+        self.assertEqual((record["state"], record["error"], [r["do"] for r in record["log"]]), ("error", "출력이 없습니다", ["edit"]))
+        self.jobs.clear(self.ws.id, job["id"])
+        self.assertIsNone(self.jobs.record(self.ws.id, "p012-02"))
+        self.assertEqual(self.jobs.traces, {})
 
     def test_card_effort_is_kept_and_unsupported_settings_effort_is_dropped(self):
         got = []
@@ -139,18 +163,22 @@ class JobsTest(unittest.TestCase):
         """화면은 단계（읽기·쓰기·보기·계산）와 본 단계 수를 보여 주고, 부탁 한 줄이 만드는 쪽에 닿는다."""
         told, gate, got = threading.Event(), threading.Event(), []
 
-        def make(app, ws, pid, ecfg, by, cancel, meter, tell, request):
+        def make(app, ws, pid, ecfg, by, cancel, meter, tell, request, trace):
             got.append(request)
+            trace.close(trace.open("look"))
             tell("look", 2, 5)
             told.set()
             gate.wait(10)
         with patch.object(agent, "make", make):
             (job,) = self.jobs.submit(self.ws, "lesson", ["p012-02"], request="  3D 로 " + "x" * 600)
             self.assertTrue(told.wait(5))
-            running = self.jobs.list(self.ws.id)[-1]
+            running, record = self.jobs.list(self.ws.id)[-1], self.jobs.record(self.ws.id, "p012-02")
             gate.set()
             done = wait_for(self.jobs, self.ws.id, job["id"])
         self.assertEqual((running["stage"], running["done"], running["total"]), ("look", 2, 5))
+        self.assertEqual((record["state"], [r["do"] for r in record["log"]]), ("running", ["look"]))
+        self.assertNotIn("log", running)  # 1초마다 묻는 목록에는 싣지 않는다
+        self.assertIsNone(self.jobs.record(self.ws.id, "p012-02"))  # 다 만들었으면 기록은 그 판에 있다
         self.assertEqual((done["stage"], len(got[0])), ("", 500))
         self.assertTrue(got[0].startswith("3D 로 x"))
 

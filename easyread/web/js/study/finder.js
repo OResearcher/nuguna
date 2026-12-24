@@ -172,8 +172,8 @@
     const x = live(j) ? "" : '<button type="button" class="sf-x" data-clear="' + id + '" aria-label="' + drop + '" title="' + drop + '">' + PR.icon("x", "sm") + "</button>";
     return '<li class="sf-job" data-state="' + j.state + '" data-kind="' + j.kind + '"><span class="sf-jd" aria-hidden="true"></span>' +
       '<span class="sf-jb"><span class="sf-jt">' + esc(jobText(j)) + '</span><span class="sf-js"' + (live(j) ? ' data-clock="' + id + '"' : "") + ">" + esc(S.jobStatus(j, all)) + "</span>" +
-      (j.model ? '<span class="sf-jm">' + esc(j.model) + "</span>" : "") + (j.state === "error" && j.error ? '<span class="sf-je">' + esc(j.error) + "</span>" : "") + "</span>" +
-      act + x + "</li>";
+      (j.model ? '<span class="sf-jm">' + esc(PR.studyRecord.who(j)) + "</span>" : "") + (j.state === "error" && j.error ? '<span class="sf-je">' + esc(j.error) + "</span>" : "") + "</span>" +
+      (j.kind === "lesson" && j.state !== "queued" ? '<button type="button" class="sf-btn" data-st-record="' + esc(j.key) + '">' + esc(t("制作记录")) + "</button>" : "") + act + x + "</li>";
   }
   /* 다시 그려도 누르던 단추에 초점을 둔다（같은 data- 값의 단추）. 그 단추가 사라졌으면 가까운 곳으로 */
   function keep(box, draw) {
