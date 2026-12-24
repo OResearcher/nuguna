@@ -137,7 +137,7 @@ row 5 4
 ## svg — 비유와 장치 그림
 `svg 600 300` 아래에 태그를 씁니다. path line rect circle ellipse polyline polygon text tspan g 만 됩니다. 색은 위 색 이름과 ink(글자색) soft(옅은 글자색) paper(바탕) none. style 과 class 는 쓰지 않습니다. 좌표에 `{{식}}` 을 넣으면 슬라이더를 따라 움직입니다.
 이미 그려진 모양: `<arrow x1 y1 x2 y2/>`, `<coil … turns size/>`, `<spring …/>`, `<resistor …/>`, `<capacitor …/>`, `<battery …/>`(모두 두 점 사이에 놓임), `<tex x y>식</tex>`.
-글자는 17 크기입니다(한글 한 글자의 폭도 17쯤). 선과 겹치지 않게 자리를 잡습니다.
+글자는 17 크기입니다(한글 한 글자의 폭도 17쯤). 선과 겹치지 않게 자리를 잡습니다. 글자끼리 겹치거나 그림 밖으로 잘린 곳은 앱이 재서 줄 번호로 알려 줍니다. 일부러 그렇게 그렸으면 그대로 둡니다.
 
 ## code — 위의 것으로 안 될 때
 `code 320` 아래에 HTML 과 스크립트를 자유롭게 씁니다. 밖과 이어지지 않은 상자에서 돕니다(그림 파일·글꼴·라이브러리를 불러올 수 없음). `board.onValues(v => …)` 가 값이 바뀔 때마다 불리고, `board.set("a", 2)` 로 값을 바꾸며, `board.theme.blue` 같은 색과 CSS 의 `var(--blue)` `var(--ink)` 를 씁니다. 그래프·svg 로 되는 것은 그쪽으로 합니다.

@@ -30,6 +30,10 @@ def steps(source: str) -> list[dict]:
     return out
 
 
+def crowded(source: str) -> list[dict]:
+    return [{"line": i, "message": "the text overlaps"} for i, x in enumerate(source.split("\n"), 1) if "TIGHT" in x]
+
+
 class FakeRoom:
     def __init__(self, opened: bool = True):
         self.opened, self.works = opened, []
@@ -42,8 +46,9 @@ class FakeRoom:
             raise RoomError("no room")
         self.works.append(work)
         if work["kind"] == "look":
-            return {"shots": [{"height": 500, "values": s["values"], "images": [PICTURE]} for s in work["shots"]]}
+            return {"shots": [{"height": 500, "values": s["values"], "images": [PICTURE], "crowded": crowded(work["source"])} for s in work["shots"]]}
         lines = work["source"].split("\n")
         return {"title": lines[0].removeprefix("title "), "steps": steps(work["source"]),
+                "crowded": crowded(work["source"]),
                 "problems": [{"line": i, "message": "bad line"} for i, x in enumerate(lines, 1) if "BAD" in x],
                 "unclear": [{"line": 1, "message": "read it in pieces", "making": True}] * ("eq P" in lines) + [{"line": 1, "message": "only single letters", "making": True, "once": True}] * ("eq O" in lines) + [{"line": i, "message": "what Q means"} for i, x in enumerate(lines, 1) if x == "eq Q" and "  Q | " not in work["source"]]}

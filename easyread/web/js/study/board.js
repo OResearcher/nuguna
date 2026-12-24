@@ -138,7 +138,7 @@
         const exact = lives.map(([name]) => [name, exactText(given[name], env)]);
         let el;
         if (tag === "tex") {
-          el = document.createElementNS(NS, "foreignObject");
+          el = document.createElementNS(NS, "foreignObject"); el.dataset.line = n; el.dataset.text = c.textContent.trim();
           const size = num(given["font-size"], 18), box = node("div", "bd-svgtex");
           box.style.fontSize = size + "px"; box.style.color = given.fill || "var(--bd-ink)";
           const up = writeTex(box, c.textContent.trim(), false, env); if (up) updates.push(up);
@@ -153,7 +153,7 @@
           place({}); if (exact.length) updates.push(place);
           to.append(el); return;
         }
-        el = document.createElementNS(NS, part ? "path" : tag);
+        el = document.createElementNS(NS, part ? "path" : tag); el.dataset.line = n;
         const apply = (vals) => {
           const a = Object.assign({}, given); exact.forEach(([k, read]) => { a[k] = read(vals); });
           if (part) el.setAttribute("d", PART_PATH[tag](a));

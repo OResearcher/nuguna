@@ -100,6 +100,17 @@ class MakeTest(Base):
         self.ok(s, "finish")
         self.assertTrue(s.finished)
 
+    def test_crowded_text_is_told_but_never_blocks(self):
+        s = self.open()
+        told = self.ok(s, "edit", source=SOURCE + "text\n  TIGHT\n")["text"]
+        self.assertIn("Written without problems", told)
+        self.assertIn("the text overlaps", told)
+        self.assertIn("the text overlaps", self.ok(s, "look", shots=[{"step": "leak"}, {"step": "fast"}])["text"])
+        self.assertIn("on purpose", self.bad(s, "finish"))
+        self.assertFalse(s.finished)
+        self.ok(s, "finish")
+        self.assertTrue(s.finished)
+
     def test_edits_are_exact_and_all_or_nothing(self):
         s = self.open()
         self.ok(s, "edit", source=SOURCE)
