@@ -4,8 +4,8 @@
    오류 글은 AI 가 읽고 고치는 것이라 영어 한 줄이다. */
 (function (root, make) {
   if (typeof module === "object" && module.exports) module.exports = make;
-  else root.StudyBoardDoc = make(root.StudyPlot, root.StudyBoardSymbols, root.StudyBoardPieces);
-})(typeof self !== "undefined" ? self : this, function (Plot, Symbols, Pieces) {
+  else root.StudyBoardDoc = make(root.StudyPlot, root.StudyBoardSymbols, root.StudyBoardPieces, root.StudyBoardDependencies);
+})(typeof self !== "undefined" ? self : this, function (Plot, Symbols, Pieces, Dependencies) {
   "use strict";
   const CELLS = ["plot", "plot3d", "eq", "text", "note", "ask", "goal", "svg", "table", "result", "photo", "code", "row", "symbols"];
   const BLOCK_ONLY = ["plot", "plot3d", "svg", "table", "code", "row", "symbols"];
@@ -36,10 +36,14 @@
       if (st.attributes.color) colors[st.name] = st.attributes.color;
       if (st.type !== "parameter" || !st.range) continue;
       const min = number(st.range.min), max = number(st.range.max), value = number(st.value);
-      if (!(max > min) || !Number.isFinite(value)) { errors.push({ line: at(st.line), message: `The range of ${st.name} does not work` }); continue; }
+      if (!(max > min) || !Number.isFinite(max - min) || !Number.isFinite(value)) { errors.push({ line: at(st.line), message: `The range of ${st.name} does not work` }); continue; }
       if (value < min || value > max) errors.push({ line: at(st.line), message: `${st.name} = ${value} is outside its own range [${min}, ${max}]` });
       if (!colors[st.name]) colors[st.name] = AUTO[auto++ % AUTO.length];
       const given = st.step ? number(st.step) : NaN;
+      if (st.step && (!Number.isFinite(given) || given <= 0)) {
+        errors.push({ line: at(st.line), message: `The step of ${st.name} must be a positive finite number` });
+        continue;
+      }
       params.push({ name: st.name, min, max, value, step: given > 0 ? given : niceStep(min, max), label: (st.attributes.label || "").replace(new RegExp("^" + st.name + "\\s*[:=]\\s*"), ""), play: !!st.attributes.play, line: at(st.line) });
     }
     return { doc, errors, params, colors, defs, names: doc.statements.filter((s) => s.name).map((s) => ({ name: s.name, line: at(s.line) })) };
@@ -424,16 +428,12 @@
   function usedParams(step) {
     const finder = paramResolver(step);
     cellsOf(step).forEach((c) => {
-      if (c.kind === "plot" || c.kind === "plot3d") plotParams(step, c).forEach((name) => finder.used.add(name));
+      if (c.kind === "plot" || c.kind === "plot3d") paramsFor(step, c).forEach((name) => finder.used.add(name));
       else scanCellParams(c, finder.visit);
     });
     return step.env.params.filter((p) => finder.used.has(p.name)).map((p) => p.name);
   }
 
-  /* 그래프 칸의 식을 훑어 이 슬라이더들만 다시 그리면 된다고 알려 준다.
-     Plot.parsePlot 이 만든 식을 쓰므로 붙여 쓴 곱셈(ab)도 이름으로 풀려 있고, 함수·파생 값·지역 식을 모두 거슬러 간다.
-     그림자가 진 이름이나 잘못된 원고는 넘겨짚지 않고 슬라이더를 더 넣는 쪽으로 둔다. */
-  const plotParamCache = new WeakMap();
   function paramsFor(step, cell) {
     if (!step || !cell) return [];
     if (cell.kind === "row") {
@@ -441,99 +441,11 @@
       (cell.cells || []).forEach((c) => paramsFor(step, c).forEach((name) => used.add(name)));
       return step.env.params.filter((p) => used.has(p.name)).map((p) => p.name);
     }
-    if (cell.kind === "plot" || cell.kind === "plot3d") return plotParams(step, cell).slice();
+    if (cell.kind === "plot" || cell.kind === "plot3d") return Dependencies.plotParams(step, cell, plotDocs.get(cell)).slice();
     const finder = paramResolver(step);
     scanCellParams(cell, finder.visit);
     return step.env.params.filter((p) => finder.used.has(p.name)).map((p) => p.name);
   }
-  function plotParams(step, cell) {
-    const cached = plotParamCache.get(cell);
-    if (cached && cached.step === step) return cached.names;
-    const env = step.env, all = () => env.params.map((p) => p.name);
-    let names = all();
-    try {
-      const doc = plotDocs.get(cell) || (cell && cell.source != null ? Plot.parsePlot(cell.source) : null);
-      if (doc && !doc.errors.length) {
-        const definitions = new Map(), sliders = new Set(env.params.map((p) => p.name));
-        doc.statements.forEach((st) => {
-          if (st.type !== "parameter" && st.type !== "function") return;
-          if (!definitions.has(st.name)) definitions.set(st.name, []);
-          definitions.get(st.name).push(st);
-        });
-        const defSource = doc.statements.filter((st) => st.type === "parameter" || st.type === "function").map((st) => st.source).join("\n");
-        const defLines = defSource ? defSource.split("\n").length : 0;
-        const liveCache = new Map(), used = new Set(), seen = new Set(), state = { uncertain: false };
-        const ref = (name) => {
-          if (sliders.has(name)) used.add(name);
-          const defs = definitions.get(name);
-          if (defs) defs.forEach((st) => resolveDef(st));
-        };
-        const collectExpr = (node) => {
-          if (!node || typeof node !== "object") return;
-          if (node.kind === "number") return;
-          if (node.kind === "name") { ref(node.name); return; }
-          if (node.kind === "call") { (node.args || []).forEach(collectExpr); ref(node.name); return; }
-          if (node.kind === "unary" || node.kind === "abs") { collectExpr(node.arg); return; }
-          if (node.kind === "binary") { collectExpr(node.left); collectExpr(node.right); return; }
-          if (node.kind === "bind") { (node.args || []).forEach(collectExpr); collectExpr(node.body); return; }
-          state.uncertain = true;
-        };
-        const walk = (value) => {
-          if (!value || typeof value !== "object") return;
-          if (Array.isArray(value)) { value.forEach(walk); return; }
-          if (typeof value.kind === "string") { collectExpr(value); return; }
-          Object.values(value).forEach(walk);
-        };
-        const collectLive = (text) => {
-          if (!text || !text.includes("{{")) return;
-          for (const m of text.matchAll(/\{\{([^{}]+)\}\}/g)) {
-            const inner = /^(.*?)(?::\s*(\d))?\s*$/.exec(m[1]) || [m[1], m[1]];
-            const expr = inner[1];
-            let ast = liveCache.get(expr);
-            if (ast === undefined) {
-              ast = null;
-              try {
-                const parsed = Plot.parsePlot((defSource ? defSource + "\n" : "") + "y = (" + expr + ")");
-                const line = defLines + 1, st = parsed.statements.find((s) => s.line === line && s.type === "explicit");
-                if (st && st.body && !parsed.errors.some((e) => e.line === line)) ast = st.body;
-              } catch (e) { ast = null; }
-              liveCache.set(expr, ast);
-            }
-            if (!ast) { state.uncertain = true; return; }
-            collectExpr(ast);
-          }
-        };
-        const collectLiveFields = (st) => {
-          if (st.attributes && typeof st.attributes.label === "string") collectLive(st.attributes.label);
-          if (st.type === "label" && typeof st.text === "string") collectLive(st.text);
-          if (st.type === "view" && st.names) Object.values(st.names).forEach((text) => { if (typeof text === "string") collectLive(text); });
-        };
-        function resolveDef(st) {
-          if (seen.has(st)) return;
-          seen.add(st);
-          if (st.type === "parameter") walk(st.value);
-          else if (st.type === "function") { walk(st.body); walk(st.domains); }
-        }
-        const defines = Number.isFinite(cell.defines) ? cell.defines : 0;
-        doc.statements.forEach((st) => {
-          if (st.line <= defines || st.type === "parameter") return;
-          if (st.type === "function") {
-            if (doc.dimension === 2 && st.plotted && !(st.attributes && st.attributes.hidden)) {
-              resolveDef(st);
-              collectLiveFields(st);
-            }
-            return;
-          }
-          walk(st);
-          collectLiveFields(st);
-        });
-        if (!state.uncertain) names = env.params.filter((p) => used.has(p.name)).map((p) => p.name);
-      }
-    } catch (e) { names = all(); }
-    plotParamCache.set(cell, { step, names });
-    return names;
-  }
-
   // A partial answer is valid only under the assumptions used to author it.
   // Preserve unrelated user choices. Restore defaults if the goal no longer holds.
   function goalTarget(cell, values, defaults) {

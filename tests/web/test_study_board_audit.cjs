@@ -13,6 +13,7 @@ for (const f of [
   "easyread/web/vendor/study-plot.js",
   "easyread/web/js/study/board-symbols.js",
   "easyread/web/js/study/board-pieces.js",
+  "easyread/web/js/study/board-dependencies.js",
   "easyread/web/js/study/board-doc.js",
   "easyread/web/js/study/board-audit.js",
 ]) vm.runInContext(read(f), ctx);
@@ -25,6 +26,25 @@ const parseSource = (source) => {
 };
 const parse = (body) => parseSource(HEAD + body);
 const audit = (body) => parse(body).steps.flatMap(ctx.StudyBoardAudit.audit);
+
+test("projectile experiment keeps its bounds and lands at the predicted range", () => {
+  const source = read("easyread/study/board/cards/mechanics.md").split("```board")[1].split("```")[0].trim();
+  const step = parseSource(source).steps[0];
+  assert.deepEqual(Array.from(step.uses), ["a", "v", "g", "p"]);
+  assert.deepEqual(Array.from(ctx.StudyBoardAudit.audit(step)), []);
+  const height = ctx.StudyPlot.liveValue("h(d p)", step.env.doc);
+  const distance = ctx.StudyPlot.liveValue("u d p", step.env.doc);
+  for (const a of [15, 30, 45, 60, 75]) for (const v of [10, 20, 24]) for (const g of [8, 10, 12]) {
+    const params = { a, v, g };
+    const angle = a * Math.PI / 180;
+    const range = v * v * Math.sin(2 * angle) / g;
+    const peak = (v * Math.sin(angle)) ** 2 / (2 * g);
+    for (const p of [0, 0.5, 1]) {
+      assert.ok(Math.abs(distance({ ...params, p }) - p * range) < 1e-8);
+      assert.ok(Math.abs(height({ ...params, p }) - (p === 0.5 ? peak : 0)) < 1e-8);
+    }
+  }
+});
 
 test("2D point, points, segment and vector coordinates outside explicit view ranges warn", () => {
   const issues = audit(`plot

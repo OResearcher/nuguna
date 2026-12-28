@@ -134,7 +134,7 @@
     saved.setAttribute("data-bt-role", "saved");
 
     const save = makeButton("save", "bt-btn-text bt-save");
-    save.setAttribute("aria-label", words.save);
+    save.setAttribute("aria-label", words.saveTitle);
     save.title = words.saveTitle;
     save.appendChild(icon("save"));
     const saveText = el("span", "bt-label");
@@ -200,6 +200,8 @@
         return;
       }
       const rows = value.filter((item) => item && item.id != null && String(item.id) !== "");
+      if (state.presets && rows.length && !state.presets.some(row => row.id === rows[0].id))
+        state.selected = String(rows[0].id);
       state.presets = rows;
       saved.hidden = false;
       while (presets.firstChild) presets.removeChild(presets.firstChild);

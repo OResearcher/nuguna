@@ -50,7 +50,7 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 | GET | `/api/p/{id}/study/history/{题 id}` | `{"versions": [{"version", "at", "title", "from", "model"}]}`：以前的版本，新的在前 |
 | GET | `/api/p/{id}/study/manage` | 讲解管理：`lessons`（每份讲解的题、标题、步数、大小、版本数）、`making`、`trash`、`old`（旧方式留下的文件）、`folder` |
 | GET | `/api/p/{id}/study/jobs` | `{"jobs": […]}`：本篇最近 30 个任务，只在内存里，重启后清空 |
-| POST | `/api/p/{id}/study/state` | `{"ops": […], "client": "…"}`，返回 `{"rev", "state"}`。ops 幂等，`at`（ISO 时间）较新的赢，相同则后到的赢：`settings`、`at`、`mark`、`mark_del`、`seen`、`why`、`why_del`（旧版“为什么？”，只为兼容旧页面保留）、`fix`。未知操作或非法值返回 400，且整批都不保存 |
+| POST | `/api/p/{id}/study/state` | `{"ops": […], "client": "…"}`，返回 `{"rev", "state"}`。ops 幂等，`at`（ISO 时间）较新的赢，相同则后到的赢：`settings`、`at`、`mark`、`mark_del`、`seen`、`why`、`why_del`（旧版“为什么？”）、`fix`、`simulation`。后者按 `problem`、`version`、`scene` 替换 `rows`（最多 5 组 `{id, created, values, speed}`，时间为毫秒，最多 64 个有限数值，速度为 0.25、0.5、1 或 2）。未知操作或非法值返回 400，且整批都不保存 |
 | POST | `/api/p/{id}/study/scan` | `{"pages": [12, 13], "model": "", "effort": "", "again": false}`，一次最多 5 页，已找过的页只有 `again` 为真才重做，而且结果先放进 `reads`，等用户确认。返回 `{"jobs": […]}`，每页一个任务 |
 | POST | `/api/p/{id}/study/read` | 重新识别几道题：`{"problems": ["p012-01"], "hint"}`（一次最多 40 题）；或读框选的范围：`{"regions": [{"page", "box"}], "problem": "" 或题 id, "hint"}`（最多 3 个范围，跨分栏、跨页都可以）。另可带 `model`、`effort`。返回 `{"jobs"}`，结果出现在 `GET study` 的 `reads` 里：`[{key, kind, page, at, by, hint, rows: [{row, state, id, fields, now, next}]}]`，`state` 是 `same`、`changed`、`new`、`gone` |
 | POST | `/api/p/{id}/study/take` | `{"key", "at", "rows": [row, …]}`：采用重新识别结果里选中的几项，返回改动的题 `{"problems": [id]}`。`at` 和现在的结果不一致时拒绝 |

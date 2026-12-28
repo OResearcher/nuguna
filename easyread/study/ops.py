@@ -2,6 +2,9 @@
 store.apply_ops(reader.json)와 같은 방식: 멱등, at이 더 새로운 쪽이 이김(같으면 나중에 온 것), 적용된 것만 이름으로 돌려준다."""
 from __future__ import annotations
 
+import math
+import re
+
 from ..app.i18n import tr
 from ..library.store import now_iso
 
@@ -223,7 +226,44 @@ def _op_fix(state: dict, op: dict, at: str) -> list[str]:
     return [f"fix:{pid}"]
 
 
-_OPS = {"settings": _op_settings, "at": _op_at, "mark": _op_mark, "mark_del": _op_mark_del, "seen": _op_seen,
+def _op_simulation(state: dict, op: dict, at: str) -> list[str]:
+    """A step's saved settings are one ordered list. Keep empty lists as deletion timestamps."""
+    pid = _str(op, "problem", required=True)
+    scene = _str(op, "scene", required=True)
+    version = _int(op.get("version"), "version")
+    rows = op.get("rows")
+    if (not re.fullmatch(r"[a-z][a-z0-9-]{0,39}", scene) or "/" in pid or not 0 < version <= 2**53 - 1
+            or not isinstance(rows, list) or len(rows) > 5):
+        raise ValueError("Invalid simulation step or preset count")
+    ids = set()
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != {"id", "values", "created", "speed"}:
+            raise ValueError("Invalid simulation preset")
+        key = _str(row, "id", required=True)
+        values, speed = row["values"], row["speed"]
+        if (not re.fullmatch(r"[A-Za-z0-9_-]+", key) or key in ids or
+                _int(row["created"], "created") > 8640000000000000 or
+                isinstance(speed, bool) or speed not in (0.25, 0.5, 1, 2) or
+                not isinstance(values, dict) or not 1 <= len(values) <= 64):
+            raise ValueError("Invalid simulation settings")
+        ids.add(key)
+        for name, value in values.items():
+            if (not isinstance(name, str) or not re.fullmatch(r"[A-Za-z]\w{0,79}", name, re.ASCII)
+                    or type(value) not in (int, float) or (isinstance(value, float) and not math.isfinite(value))):
+                raise ValueError("Invalid slider value")
+    scope = f"{pid}/{version}/{scene}"
+    saved = state.setdefault("simulations", {})
+    record = {"at": at, "rows": rows}
+    old = saved.get(scope)
+    if old and (old == record or not _newer(at, old["at"])):
+        return []
+    saved[scope] = record
+    if len(saved) > 30:
+        del saved[min(saved, key=lambda k: (saved[k]["at"], k))]
+    return [f"simulation:{scope}"]
+
+
+_OPS = {"simulation": _op_simulation, "settings": _op_settings, "at": _op_at, "mark": _op_mark, "mark_del": _op_mark_del, "seen": _op_seen,
         "why": _op_why, "why_del": _op_why_del, "fix": _op_fix}
 
 

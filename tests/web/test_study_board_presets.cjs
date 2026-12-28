@@ -79,15 +79,9 @@ test("save keeps only active finite in-range values and an allowed speed", () =>
   assert.equal(edges.speed, 0.5);
 
   clock.now += 1000;
-  const rejected = presets.save({ a: 4.01, b: Infinity, extra: "x" }, 0);
-  assert.deepEqual(plain(rejected.values), {});
-  assert.equal(Object.prototype.toString.call(rejected.values), "[object Object]");
-  assert.equal(rejected.speed, 1);
-
-  clock.now += 1000;
-  const nan = presets.save({ a: NaN, b: "3" }, 4);
-  assert.deepEqual(plain(nan.values), {});
-  assert.equal(nan.speed, 1);
+  assert.throws(() => presets.save({ a: 4.01, b: Infinity, extra: "x" }, 0), /No valid/);
+  assert.throws(() => presets.save({ a: NaN, b: "3" }, 4), /No valid/);
+  assert.equal(state.commits.length, 2);
 });
 
 test("list returns newest first, caps at five, and accepts only the four allowed speeds", () => {
@@ -165,10 +159,9 @@ test("read validation drops corrupt rows, filters inactive/out-of-range values, 
     params: [{ name: "b", min: 0, max: 10, step: 1 }],
   });
   const listB = plain(onlyB.list());
-  assert.deepEqual(listB.map((row) => row.id), ["dup", "good-new", id80, "good-old", "clipped"]);
+  assert.deepEqual(listB.map((row) => row.id), ["good-new", id80, "good-old", "clipped", "oldest"]);
   assert.ok(listB.every((row) => Object.keys(row.values).every((key) => key === "b")));
-  assert.deepEqual(listB[0].values, {});
-  assert.deepEqual(listB[1].values, { b: 10 });
+  assert.deepEqual(listB[0].values, { b: 10 });
 });
 
 test("non-array read values are empty and save commits a clean record without extra fields", () => {

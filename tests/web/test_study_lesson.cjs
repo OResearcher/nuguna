@@ -48,13 +48,15 @@ function boot(opts = {}) {
     spots() {}, op: (o) => { ops.push(o); state.seen[o.problem] = o.n; }, run: async (kind, body) => { ran.push([kind, body]); return []; }, cancel: async (id) => { ran.push(["cancel", id]); },
     jobFor: (kind, key) => data.jobs.find((j) => j.kind === kind && j.key === key && /queued|running/.test(j.state)) || null, typical: () => 0, jobStatus: (j) => j.state,
     lesson: async (id) => ({ lesson: lessons[id] || null, draft: S.draft, photo: null }),
+    simulation: (problem, version, scene) => ({ problem, version, scene }),
   };
   ctx.StudyClip = { image() {} };
   ctx.StudyBoard = {
     plainTitle: (s) => s,
     parse(source) {
       const lines = source.split("\n"), cuts = lines.flatMap((l, i) => (l.startsWith("===") ? [i] : []));
-      return { source, steps: cuts.map((a, i) => { const end = cuts[i + 1] || lines.length, [, id, title] = /^=== (\S+) (.*)$/.exec(lines[a]); return { id, title, line: a + 1, end, env: { params: [] }, parts: lines.slice(a, end).join("\n").split("---").map(() => []) }; }) };
+      const params = opts.timed ? [{ name: "a", play: true }] : [];
+      return { source, steps: cuts.map((a, i) => { const end = cuts[i + 1] || lines.length, [, id, title] = /^=== (\S+) (.*)$/.exec(lines[a]); return { id, title, line: a + 1, end, env: { params }, uses: params.map(p => p.name), parts: lines.slice(a, end).join("\n").split("---").map(() => []) }; }) };
     },
     mount(host, step, o) {
       let open = Math.min(o.open || 1, step.parts.length), values = o.values;
@@ -67,6 +69,16 @@ function boot(opts = {}) {
   return { PR, S, L, data, state, lessons, mounted, ops, ran, timers, handlers, last: () => mounted[mounted.length - 1], route: () => part(".st-route"), scene: () => part(".st-scene"), foot: () => part(".st-say") };
 }
 async function open(opts, to = { problem: "p012-01" }) { const b = boot(opts); b.S.go(to); await tick(); return b; }
+
+test("saved experiment settings and live values are scoped to one lesson version", async () => {
+  const b = await open({ timed: true });
+  assert.deepEqual(b.last().o.simulation, { problem: "p012-01", version: 1, scene: "feel" });
+  b.last().set({ a: 3 });
+  b.lessons["p012-01"] = { version: 2, source: SOURCE };
+  await b.L.load("p012-01", true);
+  assert.equal(b.last().o.simulation.version, 2);
+  assert.deepEqual(plain(b.last().values()), {});
+});
 
 test("첫 단계부터 열고, [다음]은 접힌 묶음을 먼저 펼친 뒤 단계를, 끝에서는 다음 문제로", async () => {
   const b = await open();

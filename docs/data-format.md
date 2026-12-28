@@ -161,7 +161,7 @@ PDF 的 `paper.json` 在同一次写入中保存正文、`translation.done_pages
 
 | 文件 | 谁写 | 内容 |
 |---|---|---|
-| `state.json` | 页面（ops） | 设置、上次位置、O/△/X 记录、看过次数、“为什么？”提问、用户的修改。`rev` 每次有改动加一；各项带 `at`，较新的赢（示例：`state.json`） |
+| `state.json` | 页面（ops） | 设置、上次位置、O/△/X 记录、看过次数、“为什么？”提问、用户的修改和模拟实验设置。`rev` 每次有改动加一；各项带 `at`，较新的赢（示例：`state.json`） |
 | `pages/page-012.json` | 模型任务 | 这一页找出的题：`schema`、`page`、`at`、`by`、`problems`（示例：`page-012.json`） |
 | `reads/page-012.json`、`reads/p012-03.json`、`reads/new-012-<毫秒>.json` | 模型任务 | 重新识别的结果，等用户确认：`{schema, key, kind, page, at, by, hint, problems}`，`kind` 是 `page`（整页重找）、`problem`（一道题重读）、`add`（框选的范围）。确认采用或放弃后删除；重做时覆盖 |
 | `boards/p012-01/board.json` | 模型任务、聊天 | 一道题的讲解：`schema`（3）、`id`、`version`、`at`、`by`、`from`（`make` 新做、`chat` 聊天里改、`back` 换回旧版）、`title`、`steps`（`{id, title}`）、`source`（讲解稿的全文）、`usage`、`seconds`（示例：`rl.board`） |
@@ -170,6 +170,8 @@ PDF 的 `paper.json` 在同一次写入中保存正文、`translation.done_pages
 | `trash/<时间>/<题 id>/` | 页面 | 删除的讲解，30 天后清掉（最多 40 批） |
 | `answers.json` | 旧版模型任务、迁移 | 旧版“为什么？”的回答 `{schema, answers: {<提问 id>: {text, by, at}}, moved}`。打开题集时这些问答会搬进论文聊天（一道题一段对话），原记录不删，搬过的提问 id 记在 `moved`，不会重复搬（示例：`answers.json`） |
 | `work/*.jpg` | 服务 | 给模型看的页图，可重新生成 |
+
+可选的 `simulations` 按 `问题ID/讲解版本/步骤ID` 保存 `{at, rows}`。每步最多五组，最新的在前。清空后保留时间戳，防止旧操作恢复已删除的设置。每本书保留最近更新的 30 个步骤（含清空记录）。只记录数值和播放速度，不保存执行代码。
 
 讲解稿（`source`）是一份纯文本：`=== id 标题` 开始一步，下面是 `text`、`eq`、`plot`、`plot3d`、`svg`、`table`、`ask`、`goal`、`note`、`code`、`symbols`（公式里字母的意思：`字母 | 意思 | 单位`；`eq` 里的 `pieces` 把公式分成有意义的几块）等块，`a = 1 in [0, 4]` 这样的一行就是一个滑块。写法见 `easyread/study/board/cards/board.md`。
 

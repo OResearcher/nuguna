@@ -13,6 +13,7 @@ for (const file of [
   "easyread/web/vendor/study-plot.js",
   "easyread/web/js/study/board-symbols.js",
   "easyread/web/js/study/board-pieces.js",
+  "easyread/web/js/study/board-dependencies.js",
   "easyread/web/js/study/board-doc.js",
 ]) vm.runInContext(read(file), ctx);
 const Doc = ctx.StudyBoardDoc;
@@ -36,6 +37,14 @@ test("paramsFor lists direct plot sliders and ignores unused ones", () => {
     "=== one 하나\nplot\n  y = a x\n  view x [0, 1] y [0, 1]\n");
   assert.deepEqual(deps(step), ["a"]);
   assert.deepEqual(uses(step), ["a"]);
+});
+
+test("3D plots track derived coordinates without depending on the other plot", () => {
+  const step = firstStep("title 점의 위치\n" + sliders(["a", "b"]) +
+    "k = 2a\n=== one 하나\nplot3d\n  point (1, 2, k)\nplot\n  y = b x\n");
+  const cells = Doc.cellsOf(step);
+  assert.deepEqual(deps(step, cells[0]), ["a"]);
+  assert.deepEqual(deps(step, cells[1]), ["b"]);
 });
 
 test("paramsFor follows derived values and global functions transitively", () => {

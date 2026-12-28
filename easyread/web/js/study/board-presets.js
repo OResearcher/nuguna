@@ -64,10 +64,11 @@
   function cleanEntry(raw, active) {
     if (!isPlainObject(raw)) return null;
     if (typeof raw.id !== "string" || !ID_RE.test(raw.id)) return null;
-    if (!isFiniteNumber(raw.created) || raw.created < 0) return null;
+    if (!Number.isSafeInteger(raw.created) || raw.created < 0 || raw.created > 8640000000000000) return null;
     if (!isAllowedSpeed(raw.speed)) return null;
     if (!isPlainObject(raw.values)) return null;
-    return { id: raw.id, values: cleanValues(raw.values, active), speed: raw.speed, created: raw.created };
+    const values = cleanValues(raw.values, active);
+    return Object.keys(values).length ? { id: raw.id, values, speed: raw.speed, created: raw.created } : null;
   }
 
   function cleanBucket(raw, active) {
@@ -113,6 +114,7 @@
 
       function save(values, speed) {
         const clean = cleanValues(values, active);
+        if (!Object.keys(clean).length) throw new RangeError("No valid slider values");
         const rate = isAllowedSpeed(speed) ? speed : 1;
         const previous = readRows();
         const taken = new Set();

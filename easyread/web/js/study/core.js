@@ -176,6 +176,12 @@
       list.push({ mark: op.mark, at }); list.sort((x, y) => (x.at < y.at ? -1 : 1));
     } else if (op.op === "mark_del") {
       if (st.marks && st.marks[op.problem]) st.marks[op.problem] = st.marks[op.problem].filter((m) => m.at !== at);
+    } else if (op.op === "simulation") {
+      const saved = st.simulations || (st.simulations = {});
+      const key = simulationKey(op);
+      if (!saved[key] || saved[key].at <= at) saved[key] = { at, rows: op.rows };
+      const keys = Object.keys(saved).sort();
+      if (keys.length > 30) delete saved[keys.reduce((a, b) => saved[a].at <= saved[b].at ? a : b)];
     } else if (op.op === "seen") {
       st.seen = st.seen || {}; st.seen[op.problem] = Math.max(st.seen[op.problem] || 0, op.n);
     } else if (op.op === "fix") {
@@ -183,6 +189,18 @@
     }
   }
   function applyPending() { pending.forEach(local); }
+  function simulationKey({ problem, version, scene }) { return [problem, version, scene].join("/"); }
+  S.simulation = function (problem, version, scene) {
+    if (!Number.isSafeInteger(version) || version < 1) return null;
+    const scope = { problem, version, scene };
+    return {
+      read: () => S.data?.state?.simulations?.[simulationKey(scope)]?.rows || [],
+      commit(rows) {
+        S.op({ op: "simulation", ...scope, rows }, true);
+        S.flush().then(ok => PR.toast(ok ? PR.t("已保存") : PR.t("尚未保存成功，请保持标签打开，稍后重试")));
+      },
+    };
+  };
   S.op = function (op, quiet) {
     op = Object.assign({ at: PR.nowIso() }, op);
     pending.push(op); PR.ls.set(KEY, pending);

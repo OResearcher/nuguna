@@ -182,10 +182,14 @@
 .bt .bt-load:hover:not(:disabled), .bt .bt-remove:hover:not(:disabled) { color: var(--bt-ink); }
 .bt .bt-remove:hover:not(:disabled) { color: color-mix(in srgb, var(--bt-danger) 85%, var(--bt-ink)); }
 
-@media (max-width: 420px) {
-  .bt { gap: 6px 6px; padding: 7px; }
+@container board-controls (max-width: 520px) {
+  .bt { gap: 6px 4px; padding: 7px 5px; justify-content: space-between; }
   .bt .bt-saved { flex-basis: 100%; justify-content: flex-start; }
   .bt .bt-preset-select { max-width: none; }
+}
+@container board-controls (max-width: 310px) {
+  .bt .bt-speed-label, .bt .bt-save .bt-label { display: none; }
+  .bt .bt-save { padding: 0; width: 32px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .bt *, .bt *::before, .bt *::after { transition: none !important; animation: none !important; }
