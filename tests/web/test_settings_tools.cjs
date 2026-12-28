@@ -78,6 +78,14 @@ function toolRows(html) {
   return (html.match(/<li class="tool-row"/g) || []).length;
 }
 
+function rowHtml(html, id) {
+  const start = html.indexOf('data-tool-id="' + id + '"');
+  if (start < 0) return "";
+  const liStart = html.lastIndexOf("<li", start);
+  const liEnd = html.indexOf("</li>", start);
+  return liEnd < 0 ? "" : html.slice(liStart, liEnd + 5);
+}
+
 function searchTarget(value, selectionStart, selectionEnd) {
   return { target: { dataset: { toolSearch: "" }, value, selectionStart, selectionEnd } };
 }
@@ -303,7 +311,7 @@ test("saved tool search filters locally by name, language and id", async () => {
   assert.deepEqual(bridge.calls, [{ action: "get" }]);
   assert.match(html, /<input type="search" class="input tool-search" id="studyToolsSearch" data-tool-search value=""/);
   assert.match(html, /placeholder="搜索工具"/);
-  assert.match(html, /aria-label="按名称、语言或 ID 搜索工具"/);
+  assert.match(html, /aria-label="按名称、语言、修订或 ID 搜索工具"/);
   assert.match(html, /aria-controls="studyToolsList" aria-describedby="studyToolsStatus"/);
   assert.doesNotMatch(html, /oninput=|oncompositionend=/);
   assert.match(html, /role="status" aria-live="polite">显示 3 \/ 3 个工具/);
@@ -495,4 +503,167 @@ test("saved tools expose only metadata and escape the active query", async () =>
   assert.doesNotMatch(html, /"><img/);
   assert.match(html, /value="&quot;&gt;&lt;img src=x onerror=1&gt;"/);
   assert.match(html, /data-tool-empty="no-match"/);
+});
+
+test("optional tool metadata is normalized strictly and keeps legacy tools intact", () => {
+  const { PR } = setup();
+  const parent = "b".repeat(64);
+  const raw = toolsSnapshot([
+    {
+      id: "a".repeat(64), name: "Verified stats", language: "python",
+      checks: 3, revision: 2, baseId: parent,
+      source: "SECRET_SOURCE", tests: ["SECRET_TEST_INPUT"], input: "SECRET_INPUT",
+    },
+    { id: "legacy", name: "Legacy", language: "javascript" },
+    { id: "bounds-min", name: "Min", language: "python", checks: 1, revision: 1 },
+    { id: "bounds-max", name: "Max", language: "python", checks: 5, revision: 999, baseId: "  " + parent + "  " },
+  ]);
+  const normalized = JSON.parse(JSON.stringify(PR.studyToolSettings.normalize(raw)));
+  assert.deepEqual(normalized.tools, [
+    { id: "a".repeat(64), name: "Verified stats", language: "python", checks: 3, revision: 2, baseId: parent },
+    { id: "legacy", name: "Legacy", language: "javascript" },
+    { id: "bounds-min", name: "Min", language: "python", checks: 1, revision: 1 },
+    { id: "bounds-max", name: "Max", language: "python", checks: 5, revision: 999, baseId: parent },
+  ]);
+  assert.doesNotMatch(JSON.stringify(normalized), /SECRET_/);
+
+  const invalid = [
+    { checks: 0 }, { checks: 6 }, { checks: 2.5 }, { checks: "3" }, { checks: null },
+    { revision: 0 }, { revision: -1 }, { revision: 1.5 }, { revision: "2" },
+    { baseId: "" }, { baseId: "   " }, { baseId: 123 }, { baseId: null },
+  ].map((extra, i) => ({ id: "bad-" + i, name: "Bad " + i, language: "python", ...extra }));
+  const cleaned = JSON.parse(JSON.stringify(PR.studyToolSettings.normalize(toolsSnapshot(invalid)).tools));
+  assert.equal(cleaned.length, invalid.length);
+  for (let i = 0; i < cleaned.length; i += 1) {
+    assert.deepEqual(cleaned[i], { id: "bad-" + i, name: "Bad " + i, language: "python" });
+  }
+});
+
+test("tool rows show compact verification metadata, revisions and accessible full ids", async () => {
+  const parent = "0123456789abcdef".repeat(4);
+  const idA = "11111111aaaaaaaabbbbbbbbcccccccc".repeat(2);
+  const idB = "fedcba9876543210".repeat(4);
+  const bridge = makeBridge(toolsSnapshot([
+    {
+      id: idA, name: "Regression", language: "python", checks: 3, revision: 2, baseId: parent,
+      source: "SECRET_SOURCE", tests: "SECRET_TEST_INPUT",
+    },
+    { id: idB, name: "Regression", language: "python", checks: 5, revision: 3 },
+    { id: "legacy", name: "Legacy", language: "javascript" },
+    { id: "bad-meta", name: "Bad meta", language: "python", checks: 6, revision: 0, baseId: " " },
+  ]));
+  const { render } = setup(bridge.desktop);
+  render();
+  await flush();
+  const html = render();
+  assert.equal(toolRows(html), 4);
+  assert.doesNotMatch(html, /SECRET_/);
+
+  const rowA = rowHtml(html, idA);
+  assert.match(rowA, /<b>Regression<\/b>/);
+  assert.match(rowA, /<span class="tool-lang">Python<\/span>/);
+  assert.ok(rowA.includes('data-tool-revision="2" data-tool-checks="3" data-tool-base-id="' + parent + '"'));
+  assert.ok(rowA.includes('title="完整 ID：' + idA + '"'));
+  assert.ok(rowA.includes('aria-label="完整 ID：' + idA + '"'));
+  assert.ok(rowA.includes(">" + idA.slice(0, 8) + "…</code>"));
+  assert.match(rowA, />修订 2<\/span>/);
+  assert.match(rowA, />3 个样例通过（不保证正确）<\/span>/);
+  assert.ok(rowA.includes('title="3 个样例通过，不代表已认证或保证正确。"'));
+  assert.ok(rowA.includes('aria-label="3 个样例通过，不代表已认证或保证正确。"'));
+  assert.ok(rowA.includes(">基于 " + parent.slice(0, 8) + "…</span>"));
+  assert.ok(rowA.includes('title="完整 ID：' + parent + '"'));
+
+  const rowB = rowHtml(html, idB);
+  assert.ok(rowB.includes(">" + idB.slice(0, 8) + "…</code>"));
+  assert.match(rowB, />修订 3<\/span>/);
+  assert.match(rowB, />5 个样例通过（不保证正确）<\/span>/);
+  assert.doesNotMatch(rowB, /tool-base|基于/);
+
+  const legacy = rowHtml(html, "legacy");
+  assert.match(legacy, /<b>Legacy<\/b>/);
+  assert.match(legacy, /<span class="tool-lang">JavaScript<\/span>/);
+  assert.ok(legacy.includes('title="完整 ID：legacy"'));
+  assert.ok(legacy.includes(">legacy</code>"));
+  assert.doesNotMatch(legacy, /修订|样例通过|基于|tool-revision|tool-checks|tool-base|data-tool-revision|data-tool-checks|data-tool-base-id/);
+
+  const bad = rowHtml(html, "bad-meta");
+  assert.match(bad, /<b>Bad meta<\/b>/);
+  assert.match(bad, /<span class="tool-lang">Python<\/span>/);
+  assert.doesNotMatch(bad, /修订|样例通过|基于|tool-revision|tool-checks|tool-base|data-tool-revision|data-tool-checks|data-tool-base-id/);
+});
+
+test("local search matches revisions and ordinary or short ids without re-rendering the input", async () => {
+  const id2 = "22222222" + "a".repeat(56);
+  const id3 = "33333333" + "b".repeat(56);
+  const bridge = makeBridge(toolsSnapshot([
+    { id: id2, name: "Shared name", language: "python", revision: 2, checks: 3 },
+    { id: id3, name: "Shared name", language: "python", revision: 3, checks: 4, baseId: id2 },
+    { id: "legacy", name: "Legacy tool", language: "javascript" },
+  ]));
+  const { PR, state, render, renders } = setup(bridge.desktop);
+  render();
+  await flush();
+
+  for (const [query, id] of [
+    ["revision 3", id3], ["v2", id2], ["rev3", id3], ["r2", id2],
+    [id2.slice(0, 8), id2], [id3, id3], ["legacy", "legacy"],
+  ]) {
+    PR.studyToolSettings.input(searchTarget(query), state);
+    const html = render();
+    assert.equal(toolRows(html), 1, query);
+    assert.ok(html.includes('data-tool-id="' + id + '"'), query);
+  }
+
+  // The parent id matches only its own row, not child revisions that store it as baseId.
+  PR.studyToolSettings.input(searchTarget(id2), state);
+  let html = render();
+  assert.equal(toolRows(html), 1);
+  assert.ok(html.includes('data-tool-id="' + id2 + '"'));
+  assert.ok(!html.includes('data-tool-id="' + id3 + '"'));
+
+  const results = {}, status = {};
+  PR.$ = (selector) => (selector === "#studyToolsResults" ? results : status);
+  const event = searchTarget("revision 2", 4, 6);
+  const before = renders();
+  assert.equal(PR.studyToolSettings.input(event, state), true);
+  assert.equal(renders(), before);
+  assert.equal(event.target.selectionStart, 4);
+  assert.equal(event.target.selectionEnd, 6);
+  assert.equal(event.target.value, "revision 2");
+  assert.match(results.innerHTML, /Shared name/);
+  assert.match(results.innerHTML, /修订 2/);
+  assert.doesNotMatch(results.innerHTML, /<input/);
+  assert.match(status.textContent, /1 \/ 1/);
+  assert.equal(bridge.calls.length, 1);
+});
+
+test("verification history statuses verified and mismatch are localized and marked", async () => {
+  const bridge = makeBridge(toolsSnapshot([], {
+    history: [
+      { time: "2026-12-29 10:00", language: "python", status: "verified", mode: "workspace" },
+      { time: "2026-12-29 10:05", language: "javascript", status: "mismatch", mode: "full" },
+    ],
+  }));
+  const { render } = setup(bridge.desktop);
+  render();
+  await flush();
+  const html = render();
+  assert.match(html, /data-language="python" data-status="verified" data-mode="workspace"/);
+  assert.match(html, /data-language="javascript" data-status="mismatch" data-mode="full"/);
+  assert.match(html, /class="tool-tag tool-status" data-status="verified">已验证<\/span>/);
+  assert.match(html, /class="tool-tag tool-status" data-status="mismatch">不一致<\/span>/);
+});
+
+test("settings tools CSS keeps metadata narrow-safe and uses theme tokens for verification", () => {
+  const css = fs.readFileSync(path.join(WEB, "css", "settings-tools.css"), "utf8");
+  assert.match(css, /\.tool-title\s*\{[^}]*flex-wrap:\s*wrap/);
+  assert.match(css, /\.tool-meta\s*\{[^}]*flex-wrap:\s*wrap/);
+  assert.match(css, /\.tool-short-id\s*\{[^}]*font:[^;]*var\(--mono\)/);
+  assert.match(css, /\.tool-meta \.tool-tag\s*\{[^}]*white-space:\s*normal/);
+  assert.match(css, /\.tool-revision\s*\{[^}]*color:\s*var\(--accent\)/);
+  assert.match(css, /\.tool-checks\s*\{[^}]*color:\s*var\(--ok\)/);
+  assert.match(css, /\[data-status="verified"\][^{]*\{[^}]*color:\s*var\(--ok\)/);
+  assert.match(css, /\[data-status="mismatch"\][^{]*\{[^}]*color:\s*var\(--danger\)/);
+  assert.match(css, /@media \(max-width: 600px\) \{[\s\S]*?\.tool-row \.btn \{ align-self: flex-start; \}/);
+  assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b/);
 });
