@@ -246,6 +246,13 @@ function createStore(dir) {
   }
 
   return {
+    async snapshot() {
+      return enqueue(async () => {
+        const { policy, tools, history } = await readState();
+        return { ...policy, tools: tools.map(metadata), history };
+      });
+    },
+
     async getPolicy() {
       return enqueue(async () => {
         const state = await readState();
@@ -328,4 +335,4 @@ function createStore(dir) {
   };
 }
 
-module.exports = { createStore };
+module.exports = { createStore, validatePolicy };

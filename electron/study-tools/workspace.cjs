@@ -73,7 +73,9 @@ async function runWorkspace({ language, source, input, signal, timeoutMs }) {
     const execute = async () => {
       await win.loadURL(origin);
       signal.throwIfAborted();
-      return wc.executeJavaScript("(" + launch.toString() + ")(" + JSON.stringify({ language, source, input }) + ")");
+      // Preserve JSON keys such as "__proto__" as data across the renderer boundary.
+      const json = JSON.stringify({ language, source, input });
+      return wc.executeJavaScript("(" + launch.toString() + ")(JSON.parse(" + JSON.stringify(json) + "))");
     };
     const result = await Promise.race([execute(), interrupted]);
     if (!result.ok) throw new Error(result.text);
@@ -83,7 +85,7 @@ async function runWorkspace({ language, source, input, signal, timeoutMs }) {
     clearTimeout(timer);
     if (!win.isDestroyed()) win.destroy();
     ses.protocol.unhandle("https");
-    ses.webRequest.onBeforeRequest(null);
+    // Keep the network deny rule active while the renderer shuts down.
     await ses.clearStorageData();
   }
 }

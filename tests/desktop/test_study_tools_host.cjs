@@ -192,6 +192,18 @@ test("aborting kills the running process tree", async t => {
   await waitForProcessExit(childPid);
 });
 
+test("a completed interpreter cannot leave children holding the output pipe", async t => {
+  const dir = await privateDir(t);
+  const source = [
+    "import subprocess, sys",
+    "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)'])",
+    "print(p.pid, flush=True)",
+  ].join("\n");
+  const pid = Number(await runHost({ language: "python", source, cwd: dir, timeoutMs: 5000 }));
+  assert.ok(Number.isInteger(pid) && pid > 0);
+  await waitForProcessExit(pid);
+});
+
 test("timeout stops a long running program and kills it", async t => {
   const dir = await privateDir(t);
   const source = [

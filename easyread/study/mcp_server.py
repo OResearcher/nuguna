@@ -107,12 +107,10 @@ def tools(env: dict | None = None) -> tuple[str, ...]:
     return tuple(d["name"] for d in defs(env))
 
 
-def __getattr__(name: str):
-    if name == "DEFS":
-        return defs()
-    if name == "TOOLS":
-        return tools()
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+# Stable base tools for existing clients. Per-launch adapters use defs(env)
+# and tools(env) so one session cannot add capabilities to another.
+DEFS = _DEFS
+TOOLS = tuple(d["name"] for d in DEFS)
 
 
 def _http(base: str, token: str, paper: str, session: str):

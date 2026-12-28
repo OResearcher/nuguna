@@ -72,6 +72,7 @@
     const el = document.activeElement;
     if (!el || !dlg().contains(el) || el.classList.contains("dialog")) return "";
     if (el.id) return "#" + CSS.escape(el.id);
+    if (el.dataset.toolPolicy && el.type === "radio") return 'input[name="' + CSS.escape(el.name) + '"][value="' + CSS.escape(el.value) + '"]';
     const data = [...el.attributes].filter((a) => a.name.startsWith("data-")).map((a) => "[" + a.name + '="' + CSS.escape(a.value) + '"]').join("");
     return data ? el.tagName.toLowerCase() + data : "";
   }
@@ -216,10 +217,10 @@
     const t = PR.settingsTabs[st.tab];
     if (t && t.input) t.input(e, st);
   });
-  dlg().addEventListener("change", (e) => {
+  dlg().addEventListener("change", async (e) => {
     if (e.target.id === "setNavSelect") return go(e.target.value);
     const t = PR.settingsTabs[st.tab];
-    if (t && t.change && t.change(e, st, dlg())) render();
+    if (t && t.change && await t.change(e, st, dlg())) render();
   });
   document.addEventListener("keydown", (e) => {
     if (document.querySelector('.translation-dialog, dialog.confirm[open]')) return;

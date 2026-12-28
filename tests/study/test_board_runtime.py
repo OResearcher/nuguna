@@ -84,15 +84,13 @@ class GateTest(Base):
         for value in ("0", "true", "yes", " 1", "", "2"):
             with mock.patch.dict(os.environ, {runtime.ENV: value}):
                 self.assertFalse(runtime.enabled(), value)
-                self.assertNotIn("program", mcp_server.TOOLS)
-                self.assertNotIn("program", session.TOOLS)
+                self.assertNotIn("program", mcp_server.tools())
 
     def test_enabled_adds_the_tool_to_mcp_direct_api_and_session(self):
         with mock.patch.dict(os.environ, {runtime.ENV: "1"}):
             self.assertTrue(runtime.enabled())
-            self.assertEqual(mcp_server.TOOLS[-1], "program")
-            self.assertEqual(mcp_server.TOOLS, session.TOOLS)
-            defs = mcp_server.DEFS
+            self.assertEqual(mcp_server.tools()[-1], "program")
+            defs = mcp_server.defs()
             program = next(d for d in defs if d["name"] == "program")
             self.assertEqual(set(program), {"name", "description", "inputSchema"})
             self.assertEqual(program["inputSchema"]["required"], ["action"])
@@ -102,6 +100,8 @@ class GateTest(Base):
             s = self.open()
             kit = mcp_server.kit("http://127.0.0.1:1", "tok", self.ws.id, s)
             self.assertIn("program", [d["name"] for d in kit["defs"]])
+            self.assertIn("program", chat_tools.mcp_names(kit))
+            self.assertNotIn("program", chat_tools.mcp_names({**kit, "env": {runtime.ENV: "0"}}))
             spec = mcp_server.launch_spec("http://127.0.0.1:1", "tok", self.ws.id, s.id)
             self.assertEqual(spec["env"][runtime.ENV], "1")
             self.assertEqual(spec["env"]["NUGUNA_SESSION"], s.id)
@@ -292,6 +292,8 @@ class ProgramToolTest(Base):
             text = self.call_ok(s, {"action": "list"})
             self.assertEqual(len(text), runtime.MAX_OUTPUT + len("\n… (output shortened)"))
             self.assertTrue(text.endswith("(output shortened)"))
+            self.room.result["ok"] = False
+            self.assertIn(text, self.call_bad(s, {"action": "list"}, room_called=True))
 
     def test_off_does_not_dispatch_even_if_called_directly(self):
         with mock.patch.dict(os.environ, {}, clear=False):

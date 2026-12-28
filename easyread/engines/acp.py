@@ -28,7 +28,7 @@ from pathlib import Path
 from ..app.i18n import tr
 from ..app.log import log
 from . import netcheck
-from .chat_tools import MCP_TOOLS, opencode_permissions
+from .chat_tools import mcp_names, opencode_permissions
 
 STARTUP = 60        # 켜지고 대화가 열릴 때까지. DeepSeek Harness 가 7초쯤 걸린다
 STOP_GRACE = 3      # 멈추라고 한 뒤 기다리는 시간
@@ -408,7 +408,7 @@ class Session:
         server = (call.get("rawInput") or {}).get("ServerName")  # Antigravity 는 제목에 도구 이름만 쓴다
         if server not in (None, self.mcp and self.mcp["name"]):
             return False
-        if self.mcp and re.fullmatch(r"(?:nuguna[_/.:]|mcp__nuguna__|MCP Tool )(?:%s)" % "|".join(MCP_TOOLS), title):
+        if self.mcp and re.fullmatch(r"(?:nuguna[_/.:]|mcp__nuguna__|MCP Tool )(?:%s)" % "|".join(mcp_names(self.mcp)), title):
             return True
         if call.get("kind") == "fetch":
             return self.chat

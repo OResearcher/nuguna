@@ -34,6 +34,12 @@
   function doing(r, steps) {
     const nums = ranges((r.steps || []).map((id) => steps.findIndex((s) => s.id === id) + 1).filter((n) => n > 0)), at = nums ? t("第 {n} 步", { n: nums }) : "";
     const text = {
+      program: () => {
+        if (r.action === "list") return t("查看可用工具");
+        if (r.action === "save") return t("保存工具");
+        const language = { python: "Python", javascript: "JavaScript" }[r.language];
+        return t("运行代码") + (language ? " · " + language : "");
+      },
       problem: () => t("读了题目"), help: () => t("查讲解的写法"), calc: () => (r.n ? t("验算 {n} 行", { n: r.n }) : t("验算")),
       edit: () => (r.whole ? t("写出讲解") : t("修改讲解")), look: () => t("看画出来的样子"), finish: () => (r.back ? t("想收尾，又被要求再看看") : t("做完了")), said: () => t("AI 的话"),
     }[r.do];

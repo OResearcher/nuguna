@@ -15,7 +15,7 @@ import threading
 
 from ...app.i18n import tr
 from ...app.log import log
-from .. import files
+from .. import files, mcp_server
 from . import calc, prompt, runtime, store
 from .room import RoomError
 from .trace import Trace
@@ -62,7 +62,7 @@ class Session:
 
     def call(self, name: str, args: dict) -> dict:
         """{"text", "images": [base64 JPEG], "error"}"""
-        fn = getattr(self, "tool_" + name, None) if name in tools() else None
+        fn = getattr(self, "tool_" + name, None) if name in mcp_server.tools() else None
         if not fn or (name == "finish" and self.mode != "make"):
             return _bad(f"unknown tool: {name}")
         with self._busy:
@@ -300,17 +300,7 @@ class Session:
 
 
 CROWDED = "\n\nText in the pictures that may be hard to read (move it unless you meant it; the drawing itself is up to you):"
-BASE_TOOLS = ("problem", "help", "edit", "look", "calc", "finish")
-
-
-def tools() -> tuple[str, ...]:
-    return BASE_TOOLS + (("program",) if runtime.enabled() else ())
-
-
-def __getattr__(name: str):
-    if name == "TOOLS":
-        return tools()
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+TOOLS = mcp_server.TOOLS
 
 
 def _bad(text: str) -> dict:

@@ -3,6 +3,7 @@ const boardRoom = require("./board-room.cjs");
 const { registerStudyTools } = require("./study-tools/index.cjs");
 const roomKey = require("node:crypto").randomBytes(32).toString("hex");
 let studyTools;
+let runtimePath;
 const { execFileSync, spawn } = require("child_process");
 const fs = require("fs");
 const os = require("os");
@@ -95,6 +96,7 @@ function startBackend() {
   if (process.platform !== "win32") {
     const fallback = [path.join(os.homedir(), ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"];
     env.PATH = [...new Set([...(env.PATH || "").split(":"), ...fallback.filter(p => fs.existsSync(p))].filter(Boolean))].join(":");
+    runtimePath = env.PATH;
   }
 
   return new Promise((resolve, reject) => {
@@ -290,7 +292,7 @@ async function createWindow() {
   let lastCrash = 0, readerUrl;
   function rememberShell(raw) {
     const url = new URL(raw);
-    if (url.origin === backendUrl && url.pathname === "/web/tabs.html") readerUrl = raw;
+    if (url.origin === backendUrl && url.pathname === desktopTabs.shellPath) readerUrl = raw;
   }
   wc.on("did-navigate", (_event, url) => rememberShell(url));
   wc.on("did-navigate-in-page", (_event, url, mainFrame) => { if (mainFrame) rememberShell(url); });
@@ -385,7 +387,9 @@ if (!app.requestSingleInstanceLock()) {
     openLink(deepLink.openPath(link));
   });
   app.whenReady().then(() => {
-    studyTools = registerStudyTools({ app, ipcMain, dialog, trustedWindow, getWindow: () => mainWindow });
+    studyTools = registerStudyTools({ app, ipcMain, dialog, trustedWindow, getWindow: () => mainWindow,
+      getRuntimePath: () => runtimePath,
+      jobBackend: app.isPackaged && process.platform === "win32" ? packagedBackend() : undefined });
     interactiveReader.register({ app, ipcMain, WebContentsView, session, trustedWindow, backendJson, getWindow: () => mainWindow });
     registerExports({ app, ipcMain, dialog, getWindow: () => mainWindow, trustedWindow });
     deepLink.register(app, process);
@@ -406,7 +410,7 @@ if (!app.requestSingleInstanceLock()) {
     if (quitting) return;
     quitting = true;
     if (room) room.stop();
-    studyTools.stop();
+    studyTools?.stop();
     if (!backend) return;
     event.preventDefault();
     savePageState().then(() => stopBackendGracefully().catch(stopBackend)).then(() => app.quit())

@@ -2,6 +2,7 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
+const { shellPath } = require("../desktop-tabs.cjs");
 const { createEngine } = require("./engine.cjs");
 const { runWorkspace } = require("./workspace.cjs");
 const { runHost } = require("./host.cjs");
@@ -13,7 +14,8 @@ async function host(options) {
     options.signal.throwIfAborted();
     return await runHost({ ...options, cwd });
   } finally {
-    await fs.rm(cwd, { recursive: true, force: true, maxRetries: 3 });
+    await fs.rm(cwd, { recursive: true, force: true, maxRetries: 3 })
+      .catch(error => console.warn("Program directory cleanup failed", error.code));
   }
 }
 
@@ -34,7 +36,7 @@ const copy = {
     "每次執行前詢問。", "以後執行時不再詢問。", "輸入", "習題集"]
 };
 
-function registerStudyTools({ app, ipcMain, dialog, trustedWindow, getWindow }) {
+function registerStudyTools({ app, ipcMain, dialog, trustedWindow, getWindow, jobBackend, getRuntimePath }) {
   const enabled = () => !!getWindow() && !getWindow().isDestroyed();
   const store = createStore(path.join(app.getPath("userData"), "study-tools"));
   async function confirm({ policy, language, source, input, paper, signal }) {
@@ -53,10 +55,11 @@ function registerStudyTools({ app, ipcMain, dialog, trustedWindow, getWindow }) 
     });
     return response === 1 && !signal?.aborted;
   }
-  const engine = createEngine({ store, workspace: runWorkspace, host, confirm, enabled });
+  const engine = createEngine({ store, workspace: runWorkspace,
+    host: options => host({ ...options, jobBackend, runtimePath: getRuntimePath?.() }), confirm, enabled });
   ipcMain.handle("nuguna:study-tools", async (event, request) => {
     trustedWindow(event);
-    if (!["/", "/index.html"].includes(new URL(event.senderFrame.url).pathname)) throw new Error("Not the desktop shell");
+    if (new URL(event.senderFrame.url).pathname !== shellPath) throw new Error("Not the desktop shell");
     return engine.settings(request);
   });
   return engine;

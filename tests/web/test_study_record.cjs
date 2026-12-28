@@ -11,6 +11,13 @@ context.window = context;
 vm.runInContext(src, context);  // document 가 없으면 순수 함수만 놓인다
 const R = PR.studyRecord, plain = (x) => JSON.parse(JSON.stringify(x));
 
+test("권한 조회와 코드 실행, 도구 저장을 구분한다", () => {
+  const label = action => R.doing({ do: "program", action, language: "python" }, []).text;
+  assert.equal(label("list"), "查看可用工具");
+  assert.equal(label("run"), "运行代码 · Python");
+  assert.equal(label("save"), "保存工具");
+});
+
 test("만든 AI: 강도를 적지 않던 때의 해설은 이름만", () => {
   assert.equal(R.who({ model: "Claude Sonnet 5.6", effort: "xhigh" }), "Claude Sonnet 5.6 · <xhigh>");
   assert.equal(R.who({ model: "Claude Sonnet 5.6", effort: "" }), "Claude Sonnet 5.6");

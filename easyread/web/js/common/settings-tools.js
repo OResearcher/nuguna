@@ -86,7 +86,7 @@
   function modeLabel(value) {
     if (value === "workspace") return PR.t("工作区");
     if (value === "full") return PR.t("完整系统");
-    if (value === "off") return PR.t("关闭");
+    if (value === "off") return PR.t("不启用");
     return String(value ?? "");
   }
 
@@ -171,7 +171,7 @@
     if (!snap) return opening + status + alert + '</section>';
     return opening + status + alert +
       '<fieldset class="tool-fieldset"><legend>' + PR.t("运行模式") + '</legend><div class="tool-mode-grid">' +
-      modeOption("off", snap.mode, busy, PR.t("关闭"), PR.t("不运行任何代码。")) +
+      modeOption("off", snap.mode, busy, modeLabel("off"), PR.t("不运行任何代码。")) +
       modeOption("workspace", snap.mode, busy, PR.t("工作区（离线临时）"), PR.t("使用 Pyodide 运行 Python 或浏览器 JavaScript；离线、临时，不能访问本机文件。")) +
       modeOption("full", snap.mode, busy, PR.t("完整系统（本机）"), PR.t("调用本机 Python / Node，以你的用户权限运行；可安装包、访问网络，不受工作区限制。")) +
       '</div><p class="hint tool-note">' + PR.t("切换到完整系统时由桌面应用原生确认授权；取消后保留当前生效的设置。") + '</p></fieldset>' +

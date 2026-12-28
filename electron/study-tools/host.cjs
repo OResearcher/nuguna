@@ -15,165 +15,25 @@ const PYTHON_BOOTSTRAP = [
   "exec(compile(payload.get('source', ''), 'study-tool.py', 'exec'), scope)",
 ].join("\n");
 
-// Rewrite relative ESM specifiers to file URLs so that data: URL modules can
-// still import sibling files from the private cwd. require() already resolves
-// relative to cwd via createRequire.
-function rewriteRelativeEsmSpecifiers(source, cwd, pathModule, toFileUrl) {
-  const resolve = specifier => toFileUrl(pathModule.resolve(cwd, specifier)).href;
-  const identStart = /[A-Za-z_$]/;
-  const identPart = /[A-Za-z0-9_$]/;
-  const keywords = new Set(["return", "throw", "case", "delete", "void", "typeof", "in", "of", "new", "else", "do", "yield", "await"]);
-  const regexBefore = new Set(["", "(", "[", "{", ",", ";", ":", "=", "!", "?", "&", "|", "+", "-", "*", "%", "^", "~", "<", ">"]);
-  let out = "";
-  let i = 0;
-  let expectSpecifier = false;
-  let lastSignificant = "";
-  let lastWord = "";
-  const skipComment = start => {
-    if (source[start + 1] === "/") {
-      const end = source.indexOf("\n", start + 2);
-      return end === -1 ? source.length : end + 1;
-    }
-    const end = source.indexOf("*/", start + 2);
-    return end === -1 ? source.length : end + 2;
-  };
-  const skipQuoted = (start, quote) => {
-    let j = start + 1;
-    while (j < source.length) {
-      if (source[j] === "\\") { j += 2; continue; }
-      if (source[j] === quote) return j + 1;
-      j++;
-    }
-    return source.length;
-  };
-  const skipRegex = start => {
-    let j = start + 1;
-    let inClass = false;
-    while (j < source.length) {
-      const c = source[j];
-      if (c === "\\") { j += 2; continue; }
-      if (c === "[") inClass = true;
-      else if (c === "]") inClass = false;
-      else if (c === "/" && !inClass) {
-        j++;
-        while (j < source.length && /[A-Za-z]/.test(source[j])) j++;
-        return j;
-      } else if (c === "\n" || c === "\r") return start + 1;
-      j++;
-    }
-    return source.length;
-  };
-  while (i < source.length) {
-    const ch = source[i];
-    if (expectSpecifier) {
-      if (/\s/.test(ch)) { out += ch; i++; continue; }
-      if (ch === "/" && (source[i + 1] === "/" || source[i + 1] === "*")) {
-        const end = skipComment(i);
-        out += source.slice(i, end);
-        i = end;
-        continue;
-      }
-      if (ch === "(") { out += ch; i++; continue; }
-      if (ch === "'" || ch === '"') {
-        const end = skipQuoted(i, ch);
-        const literal = source.slice(i, end);
-        const closed = literal.length >= 2 && literal.endsWith(ch);
-        const content = closed ? literal.slice(1, -1) : literal.slice(1);
-        if (content.startsWith("./") || content.startsWith("../")) out += JSON.stringify(resolve(content));
-        else out += literal;
-        i = end;
-        expectSpecifier = false;
-        lastSignificant = '"';
-        lastWord = "";
-        continue;
-      }
-      expectSpecifier = false;
-    }
-    if (/\s/.test(ch)) { out += ch; i++; continue; }
-    if (ch === "/" && (source[i + 1] === "/" || source[i + 1] === "*")) {
-      const end = skipComment(i);
-      out += source.slice(i, end);
-      i = end;
-      continue;
-    }
-    if (ch === "/" && (regexBefore.has(lastSignificant) || keywords.has(lastWord))) {
-      const end = skipRegex(i);
-      out += source.slice(i, end);
-      i = end;
-      lastSignificant = "a";
-      lastWord = "";
-      continue;
-    }
-    if (ch === "'" || ch === '"') {
-      const end = skipQuoted(i, ch);
-      out += source.slice(i, end);
-      i = end;
-      lastSignificant = '"';
-      lastWord = "";
-      continue;
-    }
-    if (ch === "`") {
-      let j = i + 1;
-      let depth = 0;
-      while (j < source.length) {
-        const c = source[j];
-        if (c === "\\") { j += 2; continue; }
-        if (c === "`" && depth === 0) { j++; break; }
-        if (c === "$" && source[j + 1] === "{") { depth++; j += 2; continue; }
-        if (c === "}" && depth > 0) { depth--; j++; continue; }
-        j++;
-      }
-      out += source.slice(i, j);
-      i = j;
-      lastSignificant = "`";
-      lastWord = "";
-      continue;
-    }
-    if (identStart.test(ch)) {
-      let j = i + 1;
-      while (j < source.length && identPart.test(source[j])) j++;
-      const word = source.slice(i, j);
-      out += word;
-      i = j;
-      if ((word === "import" || word === "from") && lastSignificant !== ".") expectSpecifier = true;
-      lastSignificant = "a";
-      lastWord = word;
-      continue;
-    }
-    out += ch;
-    i++;
-    lastSignificant = ch;
-    lastWord = "";
-  }
-  return out;
-}
-
+// Let Node resolve imports from the private run directory. Source travels
+// over stdin, never over the command line. The parent removes the directory.
 const JS_BOOTSTRAP = [
   "(async () => {",
-  "  const { createRequire } = require('node:module');",
+  "  const fs = require('node:fs/promises');",
   "  const path = require('node:path');",
   "  const { pathToFileURL } = require('node:url');",
-  "  const rewriteRelativeEsmSpecifiers = " + rewriteRelativeEsmSpecifiers.toString() + ";",
   "  let raw = '';",
   "  process.stdin.setEncoding('utf8');",
   "  for await (const chunk of process.stdin) raw += chunk;",
-  "  const payload = JSON.parse(raw);",
-  "  const original = typeof payload.source === 'string' ? payload.source : '';",
-  "  globalThis.inputData = Object.prototype.hasOwnProperty.call(payload, 'input') ? payload.input : null;",
-  "  const cwd = process.cwd();",
-  "  globalThis.require = createRequire(path.join(cwd, 'study-tool.cjs'));",
-  "  globalThis.__dirname = cwd;",
-  "  globalThis.__filename = path.join(cwd, 'study-tool.cjs');",
-  "  globalThis.module = { exports: {} };",
-  "  globalThis.exports = globalThis.module.exports;",
-  "  const source = rewriteRelativeEsmSpecifiers(original, cwd, path, pathToFileURL);",
-  "  const url = 'data:text/javascript;base64,' + Buffer.from(source + '\\n//# sourceURL=study-tool.js\\n', 'utf8').toString('base64');",
-  "  await import(url);",
-  "})().catch(error => {",
-  "  const text = String(error && error.stack ? error.stack : error);",
-  "  console.error(text.replace(/data:text\\/javascript;base64,[A-Za-z0-9+/=]+/g, 'study-tool.js'));",
-  "  process.exitCode = 1;",
-  "});",
+  "  const { source, input } = JSON.parse(raw);",
+  "  globalThis.inputData = input;",
+  "  const file = path.resolve(require('node:crypto').randomUUID() + '.mjs');",
+  "  globalThis.require = require('node:module').createRequire(file);",
+  "  globalThis.__dirname = process.cwd();",
+  "  globalThis.__filename = file;",
+  "  await fs.writeFile(file, source, { flag: 'wx', mode: 0o600 });",
+  "  try { await import(pathToFileURL(file).href); } finally { await fs.unlink(file); }",
+  "})().catch(error => { console.error(error); process.exitCode = 1; });",
 ].join("\n");
 
 // Allow only non-secret system variables needed to launch and run Python/Node.
@@ -251,66 +111,33 @@ function waitForClose(child, timeoutMs) {
   });
 }
 
-function runTaskkill(pid) {
-  const root = process.env.SystemRoot || process.env.windir || "C:\\Windows";
-  const executable = path.join(root, "System32", "taskkill.exe");
-  return new Promise(resolve => {
-    let taskkill;
-    try {
-      taskkill = spawn(executable, ["/pid", String(pid), "/T", "/F"], {
-        shell: false,
-        windowsHide: true,
-        stdio: "ignore",
-        env: hostEnvironment(),
-      });
-    } catch {
-      resolve();
-      return;
-    }
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      resolve();
-    };
-    const timer = setTimeout(() => {
-      try { taskkill.kill("SIGKILL"); } catch { /* already gone */ }
-      finish();
-    }, 2000);
-    taskkill.once("error", finish);
-    taskkill.once("close", finish);
-  });
+function supervisedCommand(language, jobBackend) {
+  const launch = commandFor(language);
+  if (process.platform !== "win32") return launch;
+  const supervisor = jobBackend
+    ? { command: jobBackend, args: ["--study-job"] }
+    : { command: "python", args: ["-I", path.resolve(__dirname, "../../easyread/study/board/windows_job.py")] };
+  return { command: supervisor.command, args: [...supervisor.args, launch.command, ...launch.args] };
+}
+
+function stopGroup(child) {
+  if (process.platform !== "win32" && child.pid) {
+    try { process.kill(-child.pid, "SIGKILL"); return; }
+    catch { /* The group may already have exited. */ }
+  }
+  if (child.exitCode === null && child.signalCode === null) {
+    try { child.kill("SIGKILL"); } catch { /* already gone */ }
+  }
 }
 
 async function killProcessTree(child) {
   if (!child) return;
-  if (child.exitCode !== null || child.signalCode !== null) {
-    destroyStreams(child);
-    return;
-  }
-  if (process.platform === "win32" && child.pid) {
-    await runTaskkill(child.pid);
-    if (child.exitCode === null && child.signalCode === null) {
-      try { child.kill("SIGKILL"); } catch { /* already gone */ }
-      await waitForClose(child, 1500);
-    }
-    destroyStreams(child);
-    return;
-  }
-  if (child.pid) {
-    try { process.kill(-child.pid, "SIGKILL"); }
-    catch {
-      try { child.kill("SIGKILL"); } catch { /* already gone */ }
-    }
-  } else {
-    try { child.kill("SIGKILL"); } catch { /* already gone */ }
-  }
+  stopGroup(child);
   await waitForClose(child, 1500);
   destroyStreams(child);
 }
 
-async function runHost({ language, source, input, cwd, signal, timeoutMs } = {}) {
+async function runHost({ language, source, input, cwd, signal, timeoutMs, jobBackend, runtimePath } = {}) {
   if (typeof source !== "string") throw new Error("source must be a string");
   if (typeof cwd !== "string" || !cwd) throw new Error("cwd must be a non-empty string");
   if (signal != null && (typeof signal.aborted !== "boolean" ||
@@ -323,7 +150,7 @@ async function runHost({ language, source, input, cwd, signal, timeoutMs } = {})
   }
   if (signal?.aborted) throw abortError();
 
-  const launch = commandFor(language);
+  const launch = supervisedCommand(language, jobBackend);
   let stdin = "";
   try {
     stdin = JSON.stringify({
@@ -370,7 +197,7 @@ async function runHost({ language, source, input, cwd, signal, timeoutMs } = {})
     try {
       child = spawn(launch.command, launch.args, {
         cwd: path.resolve(cwd),
-        env: hostEnvironment(),
+        env: { ...hostEnvironment(), ...(runtimePath ? { PATH: runtimePath } : {}) },
         shell: false,
         windowsHide: true,
         detached: process.platform !== "win32",
@@ -403,6 +230,9 @@ async function runHost({ language, source, input, cwd, signal, timeoutMs } = {})
     child.stdout.on("data", collect(stdout));
     child.stderr.on("data", collect(stderr));
 
+    // Children may keep stdio open after the interpreter exits. Reap the
+    // group on exit, before waiting for the last pipe to close.
+    if (process.platform !== "win32") child.once("exit", () => stopGroup(child));
     child.once("close", (code, exitSignal) => {
       if (settled || terminating) return;
       if (code === 0 && !exitSignal) {

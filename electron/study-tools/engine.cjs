@@ -1,14 +1,9 @@
 "use strict";
 const { createHash } = require("node:crypto");
+const { validatePolicy } = require("./store.cjs");
 
 const limit = 64 * 1024;
 const languages = ["python", "javascript"];
-function validatePolicy(p) {
-  if (!p || !["off", "workspace", "full"].includes(p.mode) ||
-      !["always", "auto"].includes(p.approval) ||
-      languages.some(k => typeof p[k] !== "boolean")) throw new Error("Invalid program permissions");
-  return { mode: p.mode, approval: p.approval, python: p.python, javascript: p.javascript };
-}
 
 function elevates(old, next) {
   return next.mode !== "off" && (old.mode === "off" || (next.mode === "full" && old.mode !== "full") ||
@@ -17,7 +12,8 @@ function elevates(old, next) {
 
 function checked(program, policy) {
   if (!program || !languages.includes(program.language) || !policy[program.language]) throw new Error("Language disabled");
-  if (typeof program.source !== "string" || !program.source.trim() || Buffer.byteLength(program.source) > limit)
+  if (typeof program.source !== "string" || !program.source.trim() || program.source.includes("\0") ||
+      Buffer.byteLength(program.source) > limit)
     throw new Error("Invalid program source");
   return { language: program.language, source: program.source };
 }
@@ -28,12 +24,12 @@ function key(work, code) {
   return createHash("sha256").update(JSON.stringify([work.paper, work.session, code.language, code.source])).digest("hex");
 }
 function createEngine({ store, workspace, host, confirm, enabled = () => true }) {
-  const active = new Set(), verified = new Map();
+  const active = new Map(), verified = new Map();
   let changing = false, revision = 0;
   function stop() {
     revision++;
     verified.clear();
-    for (const job of active) job.abort();
+    for (const job of active.keys()) job.abort();
   }
   async function settings(request = {}) {
     const { action = "get", policy, id } = request;
@@ -44,18 +40,18 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
       changing = true;
       const version = revision;
       try {
-        const old = validatePolicy(await store.getPolicy());
+        const old = await store.getPolicy();
         if (enabled() && (!elevates(old, next) || await confirm({ policy: next })) && enabled() && version === revision) {
           stop();
           await store.setPolicy(next);
         }
       } finally { changing = false; }
     } else if (action === "remove") {
-      stop();
+      if (typeof id !== "string" || !id) throw new Error("Missing tool id");
+      for (const [job, toolId] of active) if (toolId === id) job.abort();
       await store.remove(id);
     } else if (action !== "get") throw new Error("Unknown settings operation");
-    const [current, tools, history] = await Promise.all([store.getPolicy(), store.list(), store.history()]);
-    return { ...validatePolicy(current), tools, history, running: active.size };
+    return { ...await store.snapshot(), running: active.size };
   }
 
   async function execute(work, external, pending = async () => true) {
@@ -63,17 +59,27 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
     let status = "denied", policy, code, controller;
     try {
       if (!enabled() || changing || external.aborted || !work.session || !work.paper) throw new Error("Program unavailable");
-      policy = validatePolicy(await store.getPolicy());
       if (work.action === "list") {
-        const tools = policy.mode === "off" ? [] : (await store.list()).filter(t => policy[t.language]);
-        return { ok: true, text: JSON.stringify({ ...policy, tools }) };
+        const { tools, mode, approval, python, javascript } = await store.snapshot();
+        if (version !== revision || changing || external.aborted) throw new Error("Program cancelled");
+        const current = { mode, approval, python, javascript };
+        const allowed = mode === "off" ? [] : tools.filter(t => current[t.language]);
+        return { ok: true, text: JSON.stringify({ ...current, tools: allowed }) };
       }
+      policy = await store.getPolicy();
       if (policy.mode === "off") throw new Error("Programs disabled. Use built-in board tools.");
       if (!["run", "save"].includes(work.action)) throw new Error("Invalid action");
       if (work.toolId && (work.source || work.action !== "run")) throw new Error("Ambiguous tool request");
+      if (work.action === "run") {
+        if (active.size >= 2) throw new Error("Program capacity reached. Try again later.");
+        controller = new AbortController();
+        active.set(controller, work.toolId);
+      }
       code = checked(work.toolId ? await store.get(work.toolId) : work, policy);
-      const input = work.input ?? null;
-      if (Buffer.byteLength(JSON.stringify(input)) > limit) throw new Error("Input too large");
+      // Approval and both adapters consume the same snapshot of the JSON request.
+      const json = JSON.stringify(work.input ?? null);
+      if (Buffer.byteLength(json) > limit) throw new Error("Input too large");
+      const input = JSON.parse(json);
       const check = () => {
         if (changing || version !== revision || !enabled() || external.aborted || controller?.signal.aborted)
           throw new Error("Program cancelled");
@@ -88,10 +94,8 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
         verified.delete(digest);
         return { ok: true, text: JSON.stringify(meta) };
       }
-      if (active.size >= 2) throw new Error("Program capacity reached. Try again later.");
-      controller = new AbortController();
-      active.add(controller);
-      const signal = AbortSignal.any([external, controller.signal, AbortSignal.timeout(60000)]);
+      // The room owns the request deadline. Adapter time starts after approval.
+      const signal = AbortSignal.any([external, controller.signal]);
       if (policy.approval === "always" && !await confirm({ policy, ...code, paper: work.paper, input, signal }))
         throw new Error("Permission declined");
       check();

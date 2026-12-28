@@ -148,7 +148,7 @@
     autoSave,
     input(e, s) { if (s.editing) PR.modelForm.input(e, s); },
     render(s) {
-      if (!s.chat) return '<p class="hint">' + PR.t("读不到模型名单。") + "</p>";
+      if (!s.chat) return '<p class="hint">' + PR.t("读不到模型名单。") + "</p>" + (PR.studyToolSettings?.html(s) || "");
       ensureTranslationCard(s);
       if (s.editing) return PR.modelForm.html(s);
       return rolesHtml(s) + (PR.studyToolSettings?.html(s) || "") + listHtml(s);
@@ -156,7 +156,10 @@
     sync(s) { PR.modelForm.read(s); },
     change(e, s) {
       const d = e.target.dataset || {};
-      if (d.toolPolicy) return PR.studyToolSettings.change(e, s);
+      if (d.toolPolicy) {
+        // The permission controller paints the busy and confirmed snapshots.
+        return Promise.resolve(PR.studyToolSettings.change(e, s)).then(() => false);
+      }
       if (d.studyRole) return PR.studySettingsChange(s, e.target);
       if (d.modelRole) {
         const m = s.chat.models.find((x) => x.id === e.target.value);
@@ -167,7 +170,10 @@
       return false;
     },
     async click(e, s) {
-      if (e.target.closest("[data-tool-action]")) return PR.studyToolSettings.click(e, s);
+      if (e.target.closest("[data-tool-action]")) {
+        await PR.studyToolSettings.click(e, s);
+        return false;
+      }
       if (e.target.closest("[data-rescan]")) {
         e.target.disabled = true;
         const result = await PR.api("/api/engines?fresh=1").catch(() => null);

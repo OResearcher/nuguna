@@ -146,6 +146,10 @@ Select text in interactive Web layout to highlight or underline it in four color
 
 ### Workbook mode
 
+**Code execution on desktop** is off by default. In Settings → AI models → Code execution, choose Python, JavaScript or both. Start with Workspace and ask before each run. The AI can check calculations while creating or revising an explanation. Each run uses a fresh offline environment with Pyodide or browser JavaScript. Replaying an explanation never runs its code.
+
+Full access uses Python or Node.js installed on your computer. Code can read and change files, install packages and use the network with your permissions. Only enable it for trusted work. Automatic approval skips future run prompts. The app asks before granting more access. Refresh this section to check activity, stop running programs or remove saved tools. Saved tools keep their source on this computer and follow your current permissions.
+
 Open a workbook PDF from your library. Select the workbook in the library and click "Study with the workbook" to open it in a new tab; the "Reading | Workbook" switch in the reader's top bar also moves between the two modes of the same document. A workbook does not need a translation: when you drop the PDF into the library, click "Import without translating".
 
 - **Choose how to study.** Problem list hides answers by default. Use Show answers in the list or the lesson header to switch this for the workbook on this device. Preview always shows the answer. Learn walks through the solution, which may itself reveal the answer.

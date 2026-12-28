@@ -1,5 +1,9 @@
 {
   "代码权限": "Code execution",
+  "不启用": "Off",
+  "查看可用工具": "Check available tools",
+  "保存工具": "Save tool",
+  "运行代码": "Run code",
   "运行模式": "Run mode",
   "不运行任何代码。": "Do not run any code.",
   "工作区（离线临时）": "Workspace",

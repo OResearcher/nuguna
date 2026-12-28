@@ -131,8 +131,8 @@ def result(res) -> str:
     if not isinstance(res, dict) or not isinstance(res.get("ok"), bool) or not isinstance(res.get("text"), str):
         raise Error("the preview returned a bad program result")
     text = res["text"]
+    if len(text) > MAX_OUTPUT:
+        text = text[:MAX_OUTPUT] + "\n… (output shortened)"
     if not res["ok"]:
         raise Error(text.strip() or "the program failed")
-    if len(text) > MAX_OUTPUT:
-        return text[:MAX_OUTPUT] + "\n… (output shortened)"
     return text
