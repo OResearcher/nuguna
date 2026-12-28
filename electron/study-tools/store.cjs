@@ -17,6 +17,8 @@ const MODES = new Set(["off", "workspace", "full"]);
 const APPROVALS = new Set(["always", "auto"]);
 const POLICY_KEYS = ["mode", "python", "javascript", "approval"];
 const TOOL_KEYS = ["id", "name", "language", "source"];
+const CHECKED_TOOL_KEYS = ["id", "name", "language", "source", "checks", "revision"];
+const CHECKED_TOOL_BASE_KEYS = [...CHECKED_TOOL_KEYS, "baseId"];
 const HISTORY_KEYS = ["time", "language", "mode", "status"];
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 const ID_PATTERN = /^[a-f0-9]{64}$/;
@@ -69,6 +71,21 @@ function validateSource(value) {
   return value;
 }
 
+function validateChecks(value) {
+  if (!Number.isInteger(value) || value < 1 || value > 5) throw new Error("Invalid tool checks");
+  return value;
+}
+
+function validateRevision(value) {
+  if (!Number.isSafeInteger(value) || value < 1) throw new Error("Invalid tool revision");
+  return value;
+}
+
+function validateBaseId(value) {
+  if (typeof value !== "string" || !ID_PATTERN.test(value)) throw new Error("Invalid tool baseId");
+  return value;
+}
+
 function toolId(language, source) {
   return createHash("sha256").update(JSON.stringify([language, source]), "utf8").digest("hex");
 }
@@ -98,13 +115,35 @@ function validateStatus(value) {
 }
 
 function validateTool(value) {
-  if (!isPlainObject(value) || !hasExactKeys(value, TOOL_KEYS)) throw stateError("tool");
+  if (!isPlainObject(value)) throw stateError("tool");
+  const hasChecks = Object.prototype.hasOwnProperty.call(value, "checks");
+  const hasRevision = Object.prototype.hasOwnProperty.call(value, "revision");
+  const hasBaseId = Object.prototype.hasOwnProperty.call(value, "baseId");
+  const checked = hasChecks || hasRevision || hasBaseId;
+  if (hasExactKeys(value, TOOL_KEYS)) {
+    if (checked) throw stateError("tool");
+  } else if (!checked || !hasExactKeys(value, hasBaseId ? CHECKED_TOOL_BASE_KEYS : CHECKED_TOOL_KEYS)) {
+    throw stateError("tool");
+  }
   if (typeof value.id !== "string" || !ID_PATTERN.test(value.id)) throw stateError("tool id");
   const name = validateName(value.name);
   const language = validateLanguage(value.language);
   const source = validateSource(value.source);
   if (value.id !== toolId(language, source)) throw stateError("tool id mismatch");
-  return { id: value.id, name, language, source };
+  if (!checked) return { id: value.id, name, language, source };
+  let checks;
+  let revision;
+  let baseId;
+  try {
+    checks = validateChecks(value.checks);
+    revision = validateRevision(value.revision);
+    if (hasBaseId) baseId = validateBaseId(value.baseId);
+  } catch {
+    throw stateError("tool");
+  }
+  const tool = { id: value.id, name, language, source, checks, revision };
+  if (hasBaseId) tool.baseId = baseId;
+  return tool;
 }
 
 function validateHistoryEntry(value, persisted = false) {
@@ -151,6 +190,18 @@ function validateState(value) {
     ids.add(tool.id);
     tools.push(tool);
   }
+  const toolsById = new Map(tools.map((tool) => [tool.id, tool]));
+  for (const tool of tools) {
+    if (tool.baseId === undefined) continue;
+    const seen = new Set();
+    let current = tool.id;
+    while (current !== undefined) {
+      if (seen.has(current)) throw stateError("tool lineage");
+      seen.add(current);
+      const entry = toolsById.get(current);
+      current = entry ? entry.baseId : undefined;
+    }
+  }
   if (!Array.isArray(value.history) || value.history.length > MAX_HISTORY) throw stateError("history");
   const history = [];
   for (const item of value.history) {
@@ -164,7 +215,31 @@ function validateState(value) {
 }
 
 function metadata(tool) {
-  return { id: tool.id, name: tool.name, language: tool.language };
+  if (tool.checks === undefined) return { id: tool.id, name: tool.name, language: tool.language };
+  const result = { id: tool.id, name: tool.name, language: tool.language, checks: tool.checks, revision: tool.revision };
+  if (tool.baseId !== undefined) result.baseId = tool.baseId;
+  return result;
+}
+
+function nextRevision(base) {
+  const revision = base.revision === undefined ? 1 : base.revision;
+  if (!Number.isSafeInteger(revision) || revision >= Number.MAX_SAFE_INTEGER) {
+    throw new Error("Invalid tool revision");
+  }
+  return revision + 1;
+}
+
+function hasBaseCycle(tools, id, baseId) {
+  const byId = new Map(tools.map((tool) => [tool.id, tool]));
+  const seen = new Set();
+  let current = baseId;
+  while (current !== undefined) {
+    if (current === id || seen.has(current)) return true;
+    seen.add(current);
+    const tool = byId.get(current);
+    current = tool ? tool.baseId : undefined;
+  }
+  return false;
 }
 
 function createStore(dir) {
@@ -292,12 +367,53 @@ function createStore(dir) {
         const name = validateName(input.name);
         const language = validateLanguage(input.language);
         const source = validateSource(input.source);
+        const hasChecks = input.checks !== undefined;
+        const hasBaseId = input.baseId !== undefined;
+        if (hasBaseId && !hasChecks) throw new Error("Invalid tool baseId");
+        const checks = hasChecks ? validateChecks(input.checks) : undefined;
+        const baseId = hasBaseId ? validateBaseId(input.baseId) : undefined;
         const id = toolId(language, source);
         const state = await readState();
         const existing = state.tools.find((item) => item.id === id);
-        if (existing) return metadata(existing);
+        if (!hasChecks) {
+          if (existing) return metadata(existing);
+          if (state.tools.length >= MAX_TOOLS) throw new Error("Too many study tools");
+          const tool = { id, name, language, source };
+          state.tools.push(tool);
+          await writeState(state);
+          return metadata(tool);
+        }
+        if (existing && existing.checks !== undefined && existing.baseId === baseId) {
+          return metadata(existing);
+        }
+        let base;
+        if (baseId !== undefined) {
+          base = state.tools.find((item) => item.id === baseId);
+          if (!base) throw new Error("Invalid tool baseId: base tool not found");
+          if (base.language !== language) throw new Error("Invalid tool baseId: base language differs");
+          if (hasBaseCycle(state.tools, id, baseId)) throw new Error("Invalid tool baseId: cycle");
+        }
+        if (existing) {
+          if (existing.checks === undefined) {
+            if (baseId === undefined) {
+              existing.checks = checks;
+              existing.revision = 1;
+              await writeState(state);
+              return metadata(existing);
+            }
+            if (state.tools.some((item) => item.baseId === id)) return metadata(existing);
+            existing.checks = checks;
+            existing.revision = nextRevision(base);
+            existing.baseId = baseId;
+            await writeState(state);
+            return metadata(existing);
+          }
+          return metadata(existing);
+        }
         if (state.tools.length >= MAX_TOOLS) throw new Error("Too many study tools");
-        const tool = { id, name, language, source };
+        const revision = baseId === undefined ? 1 : nextRevision(base);
+        const tool = { id, name, language, source, checks, revision };
+        if (baseId !== undefined) tool.baseId = baseId;
         state.tools.push(tool);
         await writeState(state);
         return metadata(tool);
