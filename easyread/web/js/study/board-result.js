@@ -56,7 +56,7 @@
   function readSeries(artifact) {
     if (!artifact || artifact.kind !== "series") return null;
     const columns = artifact.columns, rows = artifact.rows;
-    if (!isArray(columns) || columns.length !== 2 || !isArray(rows) || !rows.length) return null;
+    if (!isArray(columns) || columns.length !== 2 || !isArray(rows) || rows.length < 2 || rows.length > 500) return null;
     const points = [];
     let xMin = Infinity, xMax = -Infinity, yMin = Infinity, yMax = -Infinity, previousX = -Infinity;
     for (let i = 0; i < rows.length; i++) {
@@ -153,14 +153,6 @@
     const coords = series.points.map(([x, y]) => [xAt(x), yAt(y)]);
     const points = coords.map(([x, y]) => x.toFixed(2) + "," + y.toFixed(2)).join(" ");
     plot.append(svgEl("polyline", { "class": "br-polyline", points: points }));
-    if (coords.length === 1) {
-      plot.append(svgEl("circle", {
-        "class": "br-point",
-        cx: coords[0][0].toFixed(2),
-        cy: coords[0][1].toFixed(2),
-        r: 3.5,
-      }));
-    }
 
     for (const tick of yTicks) {
       const y = top + (1 - tick.pos) * ph;
@@ -224,9 +216,9 @@
     return scroll;
   }
 
-  function mount(host, artifact, t) {
+  function mount(host, artifact, translate) {
     if (!host) return null;
-    const translate = typeof t === "function" ? t : (key) => key;
+    const t = typeof translate === "function" ? translate : (key) => key;
     const art = artifact && typeof artifact === "object" ? artifact : {};
     const title = textOf(art.title);
     const label = title || textOf(art.id);
@@ -249,7 +241,7 @@
     root.append(head);
 
     const notice = () => {
-      const text = translate("数据格式有误");
+      const text = t("数据格式有误");
       const p = el("p", "br-issue", text == null ? "" : text);
       p.setAttribute("role", "note");
       return p;

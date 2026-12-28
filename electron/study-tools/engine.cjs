@@ -12,10 +12,10 @@ function listOptions(work) {
   if (work.query !== undefined) {
     if (typeof work.query !== "string") throw new Error("query must be text");
     query = work.query.trim();
-    if (query.length > listLimits.query) throw new Error(`query is too long; at most ${listLimits.query} characters`);
+    if ([...query].length > listLimits.query) throw new Error(`query is too long; at most ${listLimits.query} characters`);
   }
   const offset = work.offset === undefined ? 0 : work.offset;
-  if (!Number.isInteger(offset) || offset < 0) throw new Error("offset must be an integer of at least 0");
+  if (!Number.isSafeInteger(offset) || offset < 0) throw new Error("offset must be an integer of at least 0 within the safe range");
   const limit = work.limit === undefined ? listLimits.defaultLimit : work.limit;
   if (!Number.isInteger(limit) || limit < 1 || limit > listLimits.maxLimit)
     throw new Error(`limit must be an integer from 1 to ${listLimits.maxLimit}`);

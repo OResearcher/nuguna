@@ -89,12 +89,16 @@ _PROGRAM = {
         "input is passed to the program as the global variable inputData. "
         "Print the result with print(...) or console.log(...). "
         "action \"save\" stores source and language under name after a successful run. "
-        "The tool returns plain text; put only the result into the board with edit and never embed executable code in playback."),
+        "By default the tool returns plain text. For a table or series, copy the returned cell line into a step with edit. "
+        "Never embed executable code in playback."),
     "inputSchema": _obj({
         "action": {"type": "string", "enum": list(runtime.ACTIONS), "description": "\"list\" permissions, saved tools, search and pagination; \"run\" a program; \"save\" a successful program."},
         "query": {"type": "string", "maxLength": runtime.MAX_QUERY, "description": "For list: case-insensitive name or id prefix, or language."},
-        "offset": {"type": "integer", "minimum": 0, "description": "For list: number of matching tools to skip. Defaults to 0."},
+        "offset": {"type": "integer", "minimum": 0, "maximum": 2**53 - 1, "description": "For list: number of matching tools to skip. Defaults to 0."},
         "limit": {"type": "integer", "minimum": 1, "maximum": runtime.MAX_LIMIT, "default": runtime.DEFAULT_LIMIT, "description": "For list: tools per page, 1-25. Defaults to 20."},
+        "output": {"type": "string", "enum": list(runtime.KINDS), "description": (
+            "For run only. Print one JSON object with title, columns (1-8 labels), rows (1-500 arrays of numbers or short text). "
+            "For series print two numeric columns, at least two rows, strictly increasing x. Max 64 KiB stdout.")},
         "language": {"type": "string", "enum": list(runtime.LANGUAGES), "description": "Program language for source."},
         "source": {"type": "string", "description": "Program source for run or save."},
         "name": {"type": "string", "description": "Saved tool name for save."},

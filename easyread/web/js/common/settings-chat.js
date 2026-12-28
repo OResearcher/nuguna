@@ -146,7 +146,10 @@
 
   T.chat = {
     autoSave,
-    input(e, s) { if (s.editing) PR.modelForm.input(e, s); },
+    input(e, s) {
+      if (s.editing) PR.modelForm.input(e, s);
+      else if (e.target.dataset?.toolSearch !== undefined) PR.studyToolSettings.input(e, s);
+    },
     render(s) {
       if (!s.chat) return '<p class="hint">' + PR.t("读不到模型名单。") + "</p>" + (PR.studyToolSettings?.html(s) || "");
       ensureTranslationCard(s);

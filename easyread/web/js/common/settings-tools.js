@@ -47,17 +47,16 @@
   function input(e, s) {
     const el = e && e.target;
     if (!el || !el.dataset || !Object.prototype.hasOwnProperty.call(el.dataset, "toolSearch") || !s) return false;
-    if (e.isComposing) return false;
     const next = String(el.value ?? "");
     if (queryOf(s) === next) return false;
-    const start = typeof el.selectionStart === "number" ? el.selectionStart : null;
-    const end = typeof el.selectionEnd === "number" ? el.selectionEnd : start;
     s.codeToolsQuery = next;
     s.codeToolsVisible = TOOL_BATCH;
-    paint(s);
-    const again = focusSearch();
-    if (again && start !== null && typeof again.setSelectionRange === "function") {
-      try { again.setSelectionRange(start, end === null ? start : end); } catch (err) { /* 有的浏览器不让控制光标 */ }
+    // Keep the live input and its IME composition, selection and focus intact.
+    const results = PR.$?.("#studyToolsResults");
+    if (results && s.codeTools) {
+      const page = toolPage(s, s.codeTools, s.codeToolsBusy);
+      PR.$("#studyToolsStatus").textContent = page.status;
+      results.innerHTML = page.html;
     }
     return true;
   }
@@ -182,32 +181,34 @@
     }
     ensureSearch(s);
     const rawQuery = queryOf(s);
-    const query = rawQuery.trim();
-    const matched = filterTools(snap.tools, rawQuery);
+    const page = toolPage(s, snap, busy);
+    return '<div class="tool-filter">' +
+      '<input type="search" class="input tool-search" id="studyToolsSearch" data-tool-search value="' + escape(rawQuery) + '"' +
+      ' placeholder="' + escape(PR.t("搜索工具")) + '" aria-label="' + escape(PR.t("按名称、语言或 ID 搜索工具")) + '"' +
+      ' aria-controls="studyToolsList" aria-describedby="studyToolsStatus" autocomplete="off" spellcheck="false">' +
+      '<p class="hint tool-filter-status" id="studyToolsStatus" role="status" aria-live="polite">' + escape(page.status) + "</p></div>" +
+      '<div id="studyToolsResults">' + page.html + "</div>";
+  }
+
+  function toolPage(s, snap, busy) {
+    const query = queryOf(s).trim();
+    const matched = filterTools(snap.tools, query);
     const limit = Math.min(matched.length, TOOL_MAX);
     const shown = Math.min(visibleCount(s), limit);
     const visible = matched.slice(0, shown);
     const remaining = limit - shown;
-    const statusText = query
+    const status = query
       ? PR.t("显示 {shown} / {n} 个匹配工具", { shown, n: matched.length })
       : PR.t("显示 {shown} / {n} 个工具", { shown, n: snap.tools.length });
-    const search = '<div class="tool-filter">' +
-      '<input type="search" class="input tool-search" id="studyToolsSearch" data-tool-search value="' + escape(rawQuery) + '"' +
-      ' placeholder="' + escape(PR.t("搜索工具")) + '" aria-label="' + escape(PR.t("按名称、语言或 ID 搜索工具")) + '"' +
-      ' aria-controls="studyToolsList" aria-describedby="studyToolsStatus" autocomplete="off" spellcheck="false"' +
-      ' oninput="PR.studyToolSettings.input(event, PR.settingsState)"' +
-      ' oncompositionend="PR.studyToolSettings.input(event, PR.settingsState)">' +
-      '<p class="hint tool-filter-status" id="studyToolsStatus" role="status" aria-live="polite">' + escape(statusText) + "</p>" +
-      (matched.length > TOOL_MAX
-        ? '<p class="hint tool-cap-note">' + escape(PR.t("最多显示前 {n} 个工具，可用搜索缩小范围。", { n: TOOL_MAX })) + "</p>"
-        : "") +
-      "</div>";
+    const cap = matched.length > TOOL_MAX
+      ? '<p class="hint tool-cap-note">' + escape(PR.t("最多显示前 {n} 个工具，可用搜索缩小范围。", { n: TOOL_MAX })) + "</p>"
+      : "";
     if (!matched.length) {
-      return search +
+      return { status, html:
         '<div class="tool-empty" id="studyToolsList" data-tool-empty="no-match">' +
         '<p class="tool-empty-title">' + PR.t("没有找到匹配的工具。") + "</p>" +
         '<p class="hint">' + PR.t("换个关键词，或清除搜索查看全部工具。") + "</p>" +
-        '<button type="button" class="btn sm line" data-tool-action="clear-search">' + PR.t("清除搜索") + "</button></div>";
+        '<button type="button" class="btn sm line" data-tool-action="clear-search">' + PR.t("清除搜索") + "</button></div>" };
     }
     const rows = visible.map((tool) => {
       const label = tool.name || tool.id;
@@ -222,7 +223,7 @@
       ? '<div class="tool-more-row"><button type="button" class="btn sm line tool-more" data-tool-action="more" aria-controls="studyToolsList">' +
         PR.t("显示更多（还有 {n} 个）", { n: remaining }) + "</button></div>"
       : "";
-    return search + list + more;
+    return { status, html: cap + list + more };
   }
 
   function historyHtml(snap) {
@@ -333,15 +334,6 @@
       return false;
     }
     return mutate(s, { action: "set", policy }, "update");
-  }
-
-  if (typeof document !== "undefined" && document && typeof document.addEventListener === "function") {
-    const onToolSearch = (e) => {
-      const el = e && e.target;
-      if (el && el.dataset && Object.prototype.hasOwnProperty.call(el.dataset, "toolSearch")) input(e, PR.settingsState);
-    };
-    document.addEventListener("input", onToolSearch);
-    document.addEventListener("compositionend", onToolSearch);
   }
 
   PR.studyToolSettings = { html, click, change, input, load, normalize, filterTools, TOOL_BATCH, TOOL_MAX };

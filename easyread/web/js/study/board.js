@@ -308,6 +308,12 @@
         pictures.push({ box, cell });
         return box;
       },
+      result(cell) {
+        if (!cell.result) return node("p", "bd-missing", esc(t("数据格式有误")));
+        const box = node("div");
+        root.StudyBoardResult.mount(box, cell.result, t);
+        return box;
+      },
       table(cell) {
         const box = node("div", "bd-table"), table = node("table");
         box.setAttribute("data-st-text", "");

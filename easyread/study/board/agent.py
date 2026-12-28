@@ -81,7 +81,9 @@ def make(app, ws, pid: str, ecfg: dict, by: dict, cancel, meter=None, tell=None,
                 store.drop_draft(ws, pid)
                 raise engines.EngineError(tr("AI 没有把讲解做完：{detail}", detail=" ".join("".join(said).split())[-300:]))
         seconds = round(time.monotonic() - started)
-        board = store.save(ws, pid, s.source, s.title, s.steps, by, "make", seconds=seconds, log=trace.rows(), **({"request": request} if request else {}), **({"usage": meter.snapshot()} if meter is not None and meter.data["calls"] else {}))
+        board = store.save(ws, pid, s.source, s.title, s.steps, by, "make", seconds=seconds, log=trace.rows(),
+                           **s.results.attached(s.steps), **({"request": request} if request else {}),
+                           **({"usage": meter.snapshot()} if meter is not None and meter.data["calls"] else {}))
         store.drop_draft(ws, pid)
     has = (files.problem(ws, pid) or {}).get("answer") or {}
     if s.answer and not has.get("from"):  # 책에 답이 없던 문제

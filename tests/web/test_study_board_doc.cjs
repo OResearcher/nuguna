@@ -15,6 +15,17 @@ vm.runInContext(read("easyread/web/js/study/board-pieces.js"), ctx);
 vm.runInContext(read("easyread/web/js/study/board-doc.js"), ctx);
 const parse = (source) => ctx.StudyBoardDoc.parse(source);
 const HEAD = "title 제목\n\n=== a 첫 단계\n";
+test("result cells resolve only in board syntax, including nested rows", () => {
+  const id = "a".repeat(64), other = "b".repeat(64);
+  const data = { id, kind: "table", title: "A", columns: ["x"], rows: [["@{unknown}"]] };
+  const doc = ctx.StudyBoardDoc.parse(HEAD + `code\n  result ${other}\nrow\n  result ${id}\nresult ${id}`, { [id]: data });
+  assert.equal(doc.errors.length, 0, JSON.stringify(doc.errors));
+  assert.deepEqual([...doc.steps[0].resultIds], [id]);
+  assert.equal(ctx.StudyBoardDoc.cellsOf(doc.steps[0])[1].result, data);
+  for (const line of ["result __proto__", "result " + id, "result " + other + "\n  text"]) {
+    assert.equal(parse(HEAD + line).errors[0].line, 4);
+  }
+});
 const errors = (body, head = HEAD) => Array.from(parse(head + body).errors, (e) => [e.line, e.message]);
 const first = (body) => { const list = errors(body); assert.ok(list.length, "오류가 있어야 한다: " + body); return list[0]; };
 

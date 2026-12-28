@@ -7,7 +7,7 @@
   else root.StudyBoardDoc = make(root.StudyPlot, root.StudyBoardSymbols, root.StudyBoardPieces);
 })(typeof self !== "undefined" ? self : this, function (Plot, Symbols, Pieces) {
   "use strict";
-  const CELLS = ["plot", "plot3d", "eq", "text", "note", "ask", "goal", "svg", "table", "photo", "code", "row", "symbols"];
+  const CELLS = ["plot", "plot3d", "eq", "text", "note", "ask", "goal", "svg", "table", "result", "photo", "code", "row", "symbols"];
   const BLOCK_ONLY = ["plot", "plot3d", "svg", "table", "code", "row", "symbols"];
   const COLORS = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "gray"];
   /* 색을 적지 않은 슬라이더에 차례로 준다 */
@@ -207,6 +207,13 @@
     if (cell.kind === "ask") readAsk(cell, fail);
     else if (cell.kind === "goal") readGoal(cell, env, fail);
     else if (cell.kind === "table") readTable(cell, fail);
+    else if (cell.kind === "result") {
+      const id = cell.arg, item = ctx.results?.[id];
+      if (cell.lines.length || !/^[a-f0-9]{64}$/.test(id)) fail(cell.line, "Use the exact result line from program, without an indented body");
+      else if (item?.id !== id || !["table", "series"].includes(item.kind)) fail(cell.line, "Unknown calculation result. Use a result from this board or session.");
+      else if (++ctx.resultCount > 8) fail(cell.line, "Split the results across steps (at most 8 per step)");
+      else cell.result = item;
+    }
     else if (cell.kind === "eq") {
       const cut = cell.lines.findIndex((l) => /^pieces\s*$/.test(l.text)), below = cut < 0 ? [] : cell.lines.slice(cut + 1).filter((l) => !isBlank(l.text) && !isComment(l.text));
       const rows = [{ n: cell.line, text: cell.arg }].concat(cut < 0 ? cell.lines : cell.lines.slice(0, cut)).filter((l) => !isBlank(l.text));
@@ -287,7 +294,7 @@
   }
 
   /* ---------- 원고 전체 ---------- */
-  function parse(source) {
+  function parse(source, results) {
     const errors = [], fail = (line, message) => errors.push({ line, message });
     const text = String(source || "").replace(/\r\n?/g, "\n");
     if (text.length > MAX_CHARS) fail(1, `The board is too long (${text.length} characters, at most ${MAX_CHARS})`);
@@ -318,7 +325,7 @@
       if (seen.has(head[1])) fail(n, `Two steps are called ${head[1]}`);
       seen.add(head[1]);
       if (!head[2]) fail(n, "This step has no title");
-      const ctx = { fail }, raw = readCells(lines.slice(i + 1, j), ctx);
+      const ctx = { fail, results, resultCount: 0 }, raw = readCells(lines.slice(i + 1, j), ctx);
       raw.defs.forEach((d) => {
         const name = (/^([A-Za-z]\w*)\s*(?:=|\()/.exec(d.text) || [])[1], old = name && base.names.find((x) => x.name === name);
         if (old) fail(d.n, `${name} is already defined for the whole board on line ${old.line}; so this step cannot change it. Move it from the top into the steps that use it, or use another name here`);
@@ -334,7 +341,9 @@
       const step = { id: head[1], title: head[2] || "", line: n, end: lines[j - 1].n, env: Object.assign({}, env, { symbols: known }), own: own.map((d) => d.text), parts: parts.filter((p) => p.length) };
       if (!step.parts.length) fail(n, "This step is empty");
       step.uses = usedParams(step);
-      const eqs = cellsOf(step).filter((c) => c.kind === "eq" && c.rows), seenAs = eqs.map((c) => ({ rows: c.rows.map((r) => ({ n: r.n, tex: texRefs(r.tex, env) })) }));
+      const cells = cellsOf(step);
+      step.resultIds = [...new Set(cells.filter(c => c.result).map(c => c.result.id))];
+      const eqs = cells.filter((c) => c.kind === "eq" && c.rows), seenAs = eqs.map((c) => ({ rows: c.rows.map((r) => ({ n: r.n, tex: texRefs(r.tex, env) })) }));
       missing.push(...Symbols.assign(seenAs, known));
       eqs.forEach((c, k) => { c.legend = seenAs[k].legend; });
       step.symbols = eqs.flatMap((c) => c.legend.map((s) => [s.tex, s.meaning, s.unit].join(" | ")));

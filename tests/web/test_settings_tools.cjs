@@ -305,7 +305,7 @@ test("saved tool search filters locally by name, language and id", async () => {
   assert.match(html, /placeholder="搜索工具"/);
   assert.match(html, /aria-label="按名称、语言或 ID 搜索工具"/);
   assert.match(html, /aria-controls="studyToolsList" aria-describedby="studyToolsStatus"/);
-  assert.match(html, /oninput="PR\.studyToolSettings\.input\(event, PR\.settingsState\)"/);
+  assert.doesNotMatch(html, /oninput=|oncompositionend=/);
   assert.match(html, /role="status" aria-live="polite">显示 3 \/ 3 个工具/);
   assert.match(html, /<ul class="tool-list" id="studyToolsList" aria-label="可复用工具">/);
   assert.equal(toolRows(html), 3);
@@ -454,7 +454,7 @@ test("filter query and expanded batch survive remove and refresh", async () => {
   assert.equal(bridge.calls.length, 3);
 });
 
-test("search input keeps focus and caret across rerenders without scrolling", async () => {
+test("the chat tab updates only the tool list during IME composition", async () => {
   const bridge = makeBridge(toolsSnapshot([
     { id: "a", name: "Alpha", language: "python" },
     { id: "b", name: "Beta", language: "python" },
@@ -462,22 +462,14 @@ test("search input keeps focus and caret across rerenders without scrolling", as
   const { PR, state, render, renders } = setup(bridge.desktop);
   render();
   await flush();
-  const focusCalls = [];
-  const selections = [];
-  PR.$ = (selector) => selector === "#studyToolsSearch" ? {
-    focus(options) { focusCalls.push(options); },
-    setSelectionRange(start, end) { selections.push([start, end]); },
-  } : null;
+  const results = {}, status = {};
+  PR.$ = selector => selector === "#studyToolsResults" ? results : status;
   const before = renders();
-  const handled = PR.studyToolSettings.input(
-    { target: { dataset: { toolSearch: "" }, value: "Al", selectionStart: 1, selectionEnd: 2 } },
-    state,
-  );
-  assert.equal(handled, true);
-  assert.ok(renders() > before);
-  assert.equal(focusCalls.length, 1);
-  assert.equal(focusCalls[0].preventScroll, true);
-  assert.deepEqual(selections, [[1, 2]]);
+  PR.settingsTabs.chat.input({ ...searchTarget("Al"), isComposing: true }, state);
+  assert.equal(renders(), before);
+  assert.match(results.innerHTML, /Alpha/);
+  assert.doesNotMatch(results.innerHTML, /Beta|<input/);
+  assert.match(status.textContent, /1 \/ 1/);
   const html = render();
   assert.match(html, /id="studyToolsSearch"[^>]*value="Al"/);
   assert.equal(toolRows(html), 1);

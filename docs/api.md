@@ -72,6 +72,11 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 | POST | `/api/p/{id}/study/clear` | 从列表里去掉结束的任务：`{"job": "j3"}` 只去掉这一个（进行中的不动），不传则去掉所有完成、取消的（出错的留着）。返回 `{"jobs": […]}` |
 | GET | `/open?sha256=<完整 SHA-256>&block=<段落 id>` | 按指纹打开论文；也可用 `id=<论文 id>`。找到就跳到阅读页，找不到回文献库 |
 
+桌面端的可选工具 `program` 支持以下参数。
+
+- `list` 先按权限过滤，再按 `query`（最多 80 个字符，忽略大小写，匹配名称或 ID 前缀、语言片段）查找。用 `offset`（默认 0）和 `limit`（1–25，默认 20）分页。结果含权限、`tools`、`total`、`offset`、`nextOffset`，最后一页的 `nextOffset` 为 null。
+- `run` 可指定 `output` 为 `table` 或 `series`。程序只输出一个不超过 64 KiB 的 JSON 对象，含 `title`、`columns`、`rows`。验证成功后返回摘要和可直接写进讲解稿的 `cell`。省略 `output` 时仍返回文本。预览和回放只读取[保存的数据](data-format.md)。
+
 做讲解由 AI 边写边看：它用 `problem`、`help`、`edit`、`look`、`calc`、`finish` 六个工具修改一份讲解稿，`look` 把稿子画出来的样子以图片返回，看过每一步才能 `finish`。设计见 [study-board-design.md](study-board-design.md)。书上或用户指定的答案与 AI 自己算出的不一致时，讲解里会写明。
 
 题集模式的任务是 `{"id", "kind": "scan"|"lesson", "key", "state": "queued"|"running"|"done"|"error"|"cancelled", "error", "model", "at", "started", "done_at", "prio"}`。`at` 是提交时间，`started` 是开始执行的时间（排队时为空），`prio` 越小越先执行（讲解 1、找题 2、预先生成的讲解 3）。讲解任务另带 `stage`（现在在做什么）、`done` 和 `total`（看过的步数和全部步数）、`request`。同一 `kind` 和 `key` 在排队或运行时不会重复建立，直接返回原任务。`model` 取“问 AI”模型名单（`GET /api/chat/models`）里的 `id`，为空用设置里这一用途的模型（`chat.study`，见该接口的 `study`），再没有就用默认模型；任务的 `role` 是 `scan`（找题）或 `lesson`（讲解）。题集模式的问 AI 用 `POST /api/p/<id>/chat`（带 `study`）。`effort` 为空表示默认，不被该模型接受的值返回 400。

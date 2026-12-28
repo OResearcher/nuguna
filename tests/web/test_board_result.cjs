@@ -176,10 +176,7 @@ test("artifact strings never become executable markup or attributes", () => {
   assert.equal(textOf(headers[1]), "safe");
   assert.equal(textOf(headers[2]), '<a href="javascript:boom()">x</a>');
   const cells = all(one(host, "table"), "td");
-  assert.equal(textOf(cells[0]), payload);
-  assert.equal(textOf(cells[3]), "1");
-  assert.equal(textOf(cells[4]), "$&");
-  assert.equal(textOf(cells[5]), "0");
+  assert.deepEqual(cells.map(textOf), [payload, "1", "$&", "", "", "0"]);
 
   const allowedTags = new Set(["section", "header", "h2", "span", "div", "table", "caption", "thead", "tbody", "tr", "th", "td"]);
   for (const tag of new Set(dom.elements.map((node) => node.localName))) {
@@ -239,6 +236,7 @@ test("series renders an SVG polyline with axes, ranges, legend, and the exact da
 test("invalid series do not draw a chart, show a translated notice, and keep the table", () => {
   const cases = [
     { columns: ["x"], rows: [[1, 2]] },
+    { columns: ["x", "y"], rows: [[2, 5]] },
     { columns: ["x", "y"], rows: [[0, 1], [1, Infinity]] },
     { columns: ["x", "y"], rows: [[0, 1], [1, NaN]] },
     { columns: ["x", "y"], rows: [[0, 1], [0, 2]] },
@@ -277,8 +275,8 @@ test("mount tolerates missing artifacts and unknown kinds with a safe notice", (
   assert.equal(byClass(unknown.host, "br-issue")[0].textContent, "数据格式有误");
 });
 
-test("degenerate and extreme series stay finite and render a point marker when needed", () => {
-  for (const rows of [[[2, 5]], [[0, 5], [1, 5], [2, 5]], [[-1e6, -2], [1e6, 2]]]) {
+test("constant and extreme series stay finite", () => {
+  for (const rows of [[[0, 5], [1, 5], [2, 5]], [[-1e6, -2], [1e6, 2]]]) {
     const { host } = mounted({ id: "edge", kind: "series", title: "Edge", columns: ["x", "y"], rows });
     const chart = one(host, "svg");
     const polyline = one(chart, "polyline");
@@ -289,11 +287,6 @@ test("degenerate and extreme series stay finite and render a point marker when n
     for (const textNode of all(chart, "text")) assert.ok(!/NaN|Infinity/.test(textOf(textNode)));
     assert.equal(all(host, "table").length, 1);
   }
-  const single = mounted({ id: "one", kind: "series", title: "One", columns: ["x", "y"], rows: [[2, 5]] });
-  assert.equal(all(single.host, "circle").length, 1);
-  const ticks = all(one(single.host, "svg"), "text").map(textOf);
-  assert.ok(ticks.includes("2"));
-  assert.ok(ticks.includes("5"));
 });
 
 test("500 rows by 8 columns stay fully available inside the compact scroll region", () => {

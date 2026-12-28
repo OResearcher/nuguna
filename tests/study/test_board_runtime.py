@@ -1,4 +1,5 @@
 """Optional desktop study code tool (`program`): gate, work contract, limits, trace, cancellation."""
+import json
 import os
 import tempfile
 import threading
@@ -133,6 +134,26 @@ class GateTest(Base):
 
 
 class ProgramToolTest(Base):
+    @mock.patch.dict(os.environ, {runtime.ENV: "1"})
+    def test_structured_stdout_reaches_decoder_without_truncating_or_echoing_data(self):
+        s = self.open()
+        args = {"action": "run", "toolId": "tool-1", "output": "table"}
+        payload = {"title": "Data", "columns": ["A"], "rows": [[str(i) * 40] for i in range(300)]}
+        self.room.result = {"ok": True, "text": json.dumps(payload)}
+        self.assertGreater(len(self.room.result["text"]), runtime.MAX_OUTPUT)
+        summary = json.loads(self.call_ok(s, args))
+        key = summary["cell"].split()[1]
+        self.assertEqual(summary["rowCount"], 300)
+        self.assertNotIn("rows", summary)
+        self.assertEqual(s.results.items[key]["rows"], payload["rows"])
+        self.assertNotIn(payload["rows"][100][0], str(s.trace.rows()))
+        for action in ("save", "list"):
+            self.assertIn("output", self.call_bad(s, {**args, "action": action}))
+        for output in (None, "html", "code", [], {}):
+            self.assertIn("output", self.call_bad(s, {**args, "output": output}))
+        self.room.result = {"ok": False, "text": "declined"}
+        self.assertIn("declined", self.call_bad(s, args, room_called=True))
+
     def call_ok(self, s, args):
         res = s.call("program", args)
         self.assertFalse(res["error"], res["text"])

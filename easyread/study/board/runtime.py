@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 import os
 
+from .results import KINDS
+
 ENV = "NUGUNA_STUDY_PROGRAMS"
 LIMIT = 70  # room.run 이 데스크톱 앱의 답을 기다리는 시간(초)
 
@@ -27,7 +29,7 @@ DEFAULT_LIMIT = 20        # 목록 기본 쪽 크기
 
 _ALLOWED = {
     "list": {"action", "query", "offset", "limit"},
-    "run": {"action", "language", "source", "toolId", "input"},
+    "run": {"action", "language", "source", "toolId", "input", "output"},
     "save": {"action", "language", "source", "name"},
 }
 
@@ -95,8 +97,8 @@ def _query(value) -> str:
 
 
 def _offset(value) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-        raise Error("offset must be an integer of at least 0")
+    if type(value) is not int or not 0 <= value <= 2**53 - 1:
+        raise Error("offset must be an integer of at least 0 within the safe range")
     return value
 
 
@@ -138,6 +140,10 @@ def work(args: dict, paper: str, session: str) -> dict:
             out["limit"] = _limit(args["limit"])
         return out
     if action == "run":
+        if "output" in args:
+            if args["output"] not in KINDS:
+                raise Error("output must be table or series")
+            out["output"] = args["output"]
         has_source, has_tool = args.get("source") is not None, args.get("toolId") is not None
         if has_source and has_tool:
             raise Error("run takes either source and language, or toolId; not both")
@@ -156,12 +162,13 @@ def work(args: dict, paper: str, session: str) -> dict:
     return {**out, "language": _language(args.get("language")), "source": _source(args.get("source")), "name": _name(args.get("name"))}
 
 
-def result(res) -> str:
+def result(res, *, structured=False) -> str:
     """Electron 의 답 → 모델에게 줄 글. 실패는 오류로 올린다."""
     if not isinstance(res, dict) or not isinstance(res.get("ok"), bool) or not isinstance(res.get("text"), str):
         raise Error("the preview returned a bad program result")
     text = res["text"]
-    if len(text) > MAX_OUTPUT:
+    # Structured stdout goes directly to the bounded decoder, never into model context.
+    if (not structured or not res["ok"]) and len(text) > MAX_OUTPUT:
         text = text[:MAX_OUTPUT] + "\n… (output shortened)"
     if not res["ok"]:
         raise Error(text.strip() or "the program failed")

@@ -18,6 +18,7 @@ from ...app.log import log
 from .. import files, mcp_server
 from . import calc, prompt, runtime, store
 from .room import RoomError
+from .results import Results
 from .trace import Trace
 
 LOOK_MAX = 4  # 한 번에 보는 사진 수
@@ -39,6 +40,7 @@ class Session:
         self.cancel, self.view = cancel, view or {}
         self._tell, self._saved, self._picture = tell or (lambda *a: None), saved or (lambda *a: None), picture or (lambda: None)
         now = store.load(ws, pid) or {}
+        self.results = Results(now)
         self.source = "" if mode == "make" else now.get("source", "")
         self.old = now.get("source", "") if mode == "make" else ""
         self.steps: list[dict] = []  # 마지막으로 그려 본 단계들 {id, title, line, end, …}
@@ -163,6 +165,8 @@ class Session:
         self.source = text
         try:
             self._check()
+            if not self.problems:
+                attached = self.results.attached(self.steps)
         except Exception:
             self.source, self.steps, self.title, self.problems, self.unclear, self.crowded = kept
             raise
@@ -178,10 +182,11 @@ class Session:
                 return _bad(f"not saved; the board stays as it was. Problems (line: message) in your version:\n{listed}\n\nYour version around them:\n{around(broken, listed)}")
             return f"Written, with problems to fix (line: message):\n{listed}\n\n{self._outline()}"
         if self.mode == "make":
-            store.save_draft(self.ws, self.pid, self.source, self.title, self.steps)
+            store.save_draft(self.ws, self.pid, self.source, self.title, self.steps, **attached)
             self._stage("write")
             return f"Written without problems. Changed steps: {', '.join(changed) or 'none'}. Look at them.\n{self._outline()}" + _listed(self.crowded, CROWDED)
-        board = store.save(self.ws, self.pid, self.source, self.title, self.steps, self.by, "chat", seconds=round(self.trace.seconds()), log=self.trace.rows())
+        board = store.save(self.ws, self.pid, self.source, self.title, self.steps, self.by, "chat",
+                           seconds=round(self.trace.seconds()), log=self.trace.rows(), **attached)
         show = str(args.get("show") or "")
         show = show if any(s["id"] == show for s in self.steps) else (changed[0] if changed else "")
         self._saved(board, changed, show)
@@ -226,7 +231,8 @@ class Session:
         work = runtime.work(args, self.ws.id, self.id)
         self.trace.note(self._row, action=work["action"], language=work.get("language"), name=work.get("name"), toolId=work.get("toolId"))
         res = self.room.run(work, cancel=self.cancel, limit=runtime.LIMIT)
-        return runtime.result(res)
+        text = runtime.result(res, structured="output" in work)
+        return self.results.add(work["output"], text) if "output" in work else text
 
     def tool_finish(self, args: dict) -> str:
         if not self.source:
@@ -262,6 +268,12 @@ class Session:
         self.trace.found(self._row, kind, rows)
 
     def _work(self, kind: str, **more) -> dict:
+        if self.results.items and kind == "check":
+            # A cheap prefilter only. The board parser decides which references are cells.
+            more["results"] = {k: v for k, v in self.results.items.items() if k in self.source}
+        elif self.results.items and kind == "look":
+            shown = {shot["step"] for shot in more["shots"]}
+            more.update(self.results.attached(s for s in self.steps if s["id"] in shown))
         return {"kind": kind, "source": self.source, "photo": photo(self.ws, self.pid), "lang": files.target(self.ws), **more}
 
     def _check(self) -> None:
