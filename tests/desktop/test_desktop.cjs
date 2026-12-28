@@ -73,6 +73,7 @@ async function desktop(platform = "darwin", lock = true, ready = true, argv = []
     : name === "./deep-link.cjs" ? require("../../electron/deep-link.cjs")
     : name === "./board-room.cjs" ? { start() { rooms.push("open"); return { shut() { rooms.push("shut"); }, stop() { rooms.push("stop"); } }; } }
     : name === "./data-dir.cjs" ? { prepare: async () => null }
+    : name === "./study-tools/index.cjs" ? require("../../electron/study-tools/index.cjs")
     : name === "electron-updater" ? { autoUpdater: {} }
     : name === "./window-state.cjs" ? { options: () => ({ opts: { width: 1440, height: 960 }, maximized: false }), track() {} }
     : require(name);

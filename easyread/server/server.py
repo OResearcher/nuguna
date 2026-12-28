@@ -49,6 +49,8 @@ class App:
         self.lib = Library(config.library_dir(cfg))
         self.jobs = Jobs(self.lib)
         self.board_room = Room()  # 데스크톱 앱의 숨은 창에서 보드를 그려 본다
+        # Never pass the desktop queue capability to child AI processes.
+        self.room_key = os.environ.pop("NUGUNA_ROOM_KEY", "")
         self.base = ""  # 이 서버의 주소（POST 를 받으면 안다）. AI 의 도구가 이리로 부른다
         self.study = StudyJobs(self.lib, self)
         self.babeldoc = BabelDocJobs()
@@ -224,7 +226,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, chat_models.listing(config.load()))
         if path == "/api/log":
             return self._json(200, {"text": tail(config.LOG_PATH, 200), "path": str(config.LOG_PATH)})
-        if path == "/api/board-room/next":  # 데스크톱 앱이 그려 볼 보드를 가져간다（board/room.py）
+        if path in ("/api/board-room/next", "/api/board-room/pending"):
+            if app.room_key and self.headers.get("X-Nuguna-Room") != app.room_key:
+                return self._json(403, {"error": "desktop only"})
+            if path.endswith("/pending"):
+                params = parse_qs(url.query)
+                pending = app.board_room.pending(params.get("id", [""])[0], 10 if "watch" in params else 0)
+                return self._json(200, {"pending": pending})
             try:
                 wait = float(parse_qs(url.query).get("wait", ["25"])[0])
             except ValueError:
@@ -373,6 +381,8 @@ class Handler(BaseHTTPRequestHandler):
             config.save({"check_updates": bool(json.loads(self._body() or b"{}").get("enabled"))})
             return self._json(200, updates.check())
         if path == "/api/board-room/done":
+            if app.room_key and self.headers.get("X-Nuguna-Room") != app.room_key:
+                return self._json(403, {"error": "desktop only"})
             body = json.loads(self._body() or b"{}")
             return self._json(200, {"ok": app.board_room.done(body.get("id"), body.get("result"), str(body.get("error") or "")[:500])})
         if path.startswith("/api/study/"):

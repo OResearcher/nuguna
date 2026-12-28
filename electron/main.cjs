@@ -1,5 +1,8 @@
 const { app, BrowserWindow, WebContentsView, crashReporter, dialog, Menu, shell, ipcMain, session } = require("electron");
 const boardRoom = require("./board-room.cjs");
+const { registerStudyTools } = require("./study-tools/index.cjs");
+const roomKey = require("node:crypto").randomBytes(32).toString("hex");
+let studyTools;
 const { execFileSync, spawn } = require("child_process");
 const fs = require("fs");
 const os = require("os");
@@ -78,6 +81,8 @@ function startBackend() {
   backendReady = (async () => {
   const launch = backendCommand();
   const env = { ...process.env, PYTHONUTF8: "1", EASYREAD_SYSTEM_LANG: app.getLocale(), NUGUNA_NODE: process.execPath };  // 后端按它决定界面语言
+  env.NUGUNA_ROOM_KEY = roomKey;
+  env.NUGUNA_STUDY_PROGRAMS = "1";
   startup.mark(app, "shell-path-start");
   const shellPath = await startup.loginShellPath(process.platform);
   startup.mark(app, "shell-path-ready");
@@ -123,6 +128,7 @@ function startBackend() {
     });
     backend.once("error", (error) => finish(reject, error));
     backend.once("exit", (code, signal) => {
+      studyTools.stop();
       if (!settled) finish(reject, new Error((isZh() ? `Nuguna 后端退出（code=${code}, signal=${signal}）。` : `Nuguna backend exited (code=${code}, signal=${signal}). `) + output.slice(-500)));
       backend = undefined;
       backendReady = undefined;
@@ -255,7 +261,7 @@ function openLink(target) {
 }
 
 function openRoom() {
-  room = boardRoom.start({ BrowserWindow, base: () => backendUrl, log: console.warn });
+  room = boardRoom.start({ BrowserWindow, base: () => backendUrl, log: console.warn, roomKey, studyTools });
 }
 
 async function createWindow() {
@@ -337,7 +343,7 @@ async function createWindow() {
       } else app.quit();
     }
   });
-  mainWindow.on("closed", () => { mainWindow = undefined; if (room) room.shut(); });  // 숨은 창이 남으면 앱이 안 끝난다
+  mainWindow.on("closed", () => { mainWindow = undefined; studyTools.stop(); if (room) room.shut(); });  // 숨은 창이 남으면 앱이 안 끝난다
   try {
     await openingWindow.loadURL(startup.loadingUrl(isZh()));
     if (mainWindow !== openingWindow || quitting) return;
@@ -379,6 +385,7 @@ if (!app.requestSingleInstanceLock()) {
     openLink(deepLink.openPath(link));
   });
   app.whenReady().then(() => {
+    studyTools = registerStudyTools({ app, ipcMain, dialog, trustedWindow, getWindow: () => mainWindow });
     interactiveReader.register({ app, ipcMain, WebContentsView, session, trustedWindow, backendJson, getWindow: () => mainWindow });
     registerExports({ app, ipcMain, dialog, getWindow: () => mainWindow, trustedWindow });
     deepLink.register(app, process);
@@ -399,6 +406,7 @@ if (!app.requestSingleInstanceLock()) {
     if (quitting) return;
     quitting = true;
     if (room) room.stop();
+    studyTools.stop();
     if (!backend) return;
     event.preventDefault();
     savePageState().then(() => stopBackendGracefully().catch(stopBackend)).then(() => app.quit())

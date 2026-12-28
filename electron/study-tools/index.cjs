@@ -1,0 +1,64 @@
+"use strict";
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const os = require("node:os");
+const { createEngine } = require("./engine.cjs");
+const { runWorkspace } = require("./workspace.cjs");
+const { runHost } = require("./host.cjs");
+const { createStore } = require("./store.cjs");
+
+async function host(options) {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "nuguna-program-"));
+  try {
+    options.signal.throwIfAborted();
+    return await runHost({ ...options, cwd });
+  } finally {
+    await fs.rm(cwd, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+
+const copy = {
+  ko: ["실행 권한을 변경할까요?", "이 코드를 한 번 실행할까요?", "취소", "허용",
+    "이 컴퓨터의 파일을 읽거나 변경하고, 인터넷과 외부 프로그램을 사용할 수 있습니다. 신뢰하는 작업에만 허용하세요.",
+    "임시 작업 공간에서만 실행합니다. 컴퓨터의 파일과 인터넷에 접근할 수 없습니다.",
+    "앞으로 실행할 때마다 묻습니다.", "다음부터 추가 확인 없이 실행합니다.", "입력", "문제집"],
+  en: ["Change program permissions?", "Run this code once?", "Cancel", "Allow",
+    "Code can read or change files on this computer, use the network and start other programs. Allow only for trusted tasks.",
+    "Code runs in a temporary workspace without access to local files or the network.",
+    "Ask before each run.", "Future runs will not ask for approval.", "Input", "Workbook"],
+  zh: ["更改运行权限？", "运行一次这段代码？", "取消", "允许",
+    "代码能读写本机文件、访问网络并运行其他程序。仅允许可信任务。", "代码在临时工作区运行，不能访问本机文件或网络。",
+    "每次运行前询问。", "以后运行时不再询问。", "输入", "习题集"],
+  hant: ["變更執行權限？", "執行一次這段程式碼？", "取消", "允許",
+    "程式能讀寫本機檔案、存取網路並執行其他程式。僅允許可信任的工作。", "程式在暫存工作區執行，不能存取本機檔案或網路。",
+    "每次執行前詢問。", "以後執行時不再詢問。", "輸入", "習題集"]
+};
+
+function registerStudyTools({ app, ipcMain, dialog, trustedWindow, getWindow }) {
+  const enabled = () => !!getWindow() && !getWindow().isDestroyed();
+  const store = createStore(path.join(app.getPath("userData"), "study-tools"));
+  async function confirm({ policy, language, source, input, paper, signal }) {
+    if (!enabled() || signal?.aborted) return false;
+    const locale = app.getLocale().toLowerCase();
+    const t = /^zh-(tw|hk|hant)/.test(locale) ? copy.hant : copy[locale.split("-")[0]] || copy.en;
+    const names = [policy.python && "Python", policy.javascript && "JavaScript"].filter(Boolean);
+    const details = [policy.mode === "full" ? t[4] : t[5]];
+    if (language) {
+      details.push(language + " · " + t[9] + " " + paper, source, t[8] + "\n" + JSON.stringify(input));
+    } else details.push(names.join(", "), policy.approval === "always" ? t[6] : t[7]);
+    const { response } = await dialog.showMessageBox(getWindow(), {
+      type: policy.mode === "full" ? "warning" : "question",
+      title: "Nuguna", message: language ? t[1] : t[0], detail: details.join("\n\n"),
+      buttons: [t[2], t[3]], defaultId: 0, cancelId: 0, noLink: true, signal
+    });
+    return response === 1 && !signal?.aborted;
+  }
+  const engine = createEngine({ store, workspace: runWorkspace, host, confirm, enabled });
+  ipcMain.handle("nuguna:study-tools", async (event, request) => {
+    trustedWindow(event);
+    if (!["/", "/index.html"].includes(new URL(event.senderFrame.url).pathname)) throw new Error("Not the desktop shell");
+    return engine.settings(request);
+  });
+  return engine;
+}
+module.exports = { registerStudyTools };
