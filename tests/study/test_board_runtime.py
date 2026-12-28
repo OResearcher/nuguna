@@ -359,7 +359,9 @@ class ProgramToolTest(Base):
             self.assertEqual(s.results.items, {})
             row = s.trace.rows()[-1]
             self.assertEqual((row["do"], row["action"], row["language"]), ("program", "verify", "python"))
-            report = {"passed": 1, "total": 2, "failedCase": 1, "reason": "expected 2, got 3"}
+            self.assertEqual(row["caseCount"], 2)
+            self.assertNotIn("한글", str(row))
+            report = {"passed": 0, "total": 1, "failedCase": 1, "reason": "value mismatch"}
             self.room.result = {"ok": True, "text": json.dumps(report)}
             text = self.call_ok(s, {"action": "verify", "toolId": " tool-1 ",
                                     "cases": [{"input": 1, "expected": 2}]})
@@ -370,6 +372,11 @@ class ProgramToolTest(Base):
             self.assertEqual(s.results.items, {})
             row = s.trace.rows()[-1]
             self.assertEqual((row["do"], row["action"], row["toolId"]), ("program", "verify", "tool-1"))
+            self.assertEqual(row["failedCase"], 1)
+            for invalid in ("42", "{}", "not json", json.dumps({**report, "passed": 1}),
+                            json.dumps({**report, "failedCase": True}), json.dumps({**report, "total": 2})):
+                with self.assertRaises(runtime.Error):
+                    runtime.verification_report(invalid, 1)
 
     def test_verify_rejects_bad_fields_and_cases(self):
         with mock.patch.dict(os.environ, {runtime.ENV: "1"}):
@@ -420,6 +427,12 @@ class ProgramToolTest(Base):
     def test_verify_enforces_case_value_depth_number_and_byte_limits(self):
         with mock.patch.dict(os.environ, {runtime.ENV: "1"}):
             s = self.open()
+
+            def success(work, _cancel):
+                count = len(work["cases"])
+                return {"ok": True, "text": json.dumps(dict(passed=count, total=count, failedCase=None, reason=""))}
+
+            self.room.result = success
             base = {"action": "verify", "language": "python", "source": "print(1)"}
 
             def nested(depth):

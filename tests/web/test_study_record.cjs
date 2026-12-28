@@ -16,6 +16,9 @@ test("권한 조회와 코드 실행, 도구 저장을 구분한다", () => {
   assert.equal(label("list"), "查看可用工具");
   assert.equal(label("run"), "运行代码 · Python");
   assert.equal(label("save"), "保存工具");
+  const check = { do: "program", action: "verify", caseCount: 3 };
+  assert.equal(R.doing(check, []).text, "检查工具样例（3 个）");
+  assert.equal(R.doing({ ...check, failedCase: 2 }, []).text, "第 2 个样例与预期不符");
 });
 
 test("만든 AI: 강도를 적지 않던 때의 해설은 이름만", () => {

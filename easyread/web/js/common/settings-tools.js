@@ -138,7 +138,7 @@
 
   function revisionSearch(revision) {
     if (!Number.isSafeInteger(revision) || revision < 1) return "";
-    return "revision " + revision + " revision" + revision + " rev " + revision +
+    return PR.t("修订 {n}", { n: revision }).toLowerCase() + " revision " + revision + " revision" + revision + " rev " + revision +
       " rev" + revision + " v" + revision + " r" + revision + " " + revision;
   }
 

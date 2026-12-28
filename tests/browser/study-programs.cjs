@@ -81,9 +81,11 @@ async function main() {
     assert.match(output, /PASS MCP/);
     console.log(output.trim());
     const view = await tools.settings();
-    assert.equal(prompts, 7);
-    assert.equal(view.history.length, 5);
-    assert.equal(view.tools.length, 1);
+    assert.equal(prompts, 12);
+    assert.equal(view.history.length, 10);
+    assert.equal(view.history.filter(r => r.status === "verified").length, 4);
+    assert.equal(view.history.filter(r => r.status === "mismatch").length, 1);
+    assert.equal(view.tools.length, 2);
     const search = await win.webContents.executeJavaScript(`(async () => {
       const lib = document.querySelector("#panes iframe").contentWindow;
       const doc = lib.document;
@@ -92,15 +94,19 @@ async function main() {
         await new Promise(done => setTimeout(done, 20));
       const field = doc.querySelector("#studyToolsSearch");
       field.focus();
-      const counts = ["없는 도구", "rl"].map(value => {
+      const counts = ["없는 도구", "rl", "v2"].map(value => {
         field.value = value;
         field.dispatchEvent(new lib.InputEvent("input", { bubbles: true, isComposing: true }));
         return doc.querySelectorAll("#studyToolsList .tool-row").length;
       });
-      return [...counts, doc.activeElement === field, field.isConnected];
+      const list = doc.querySelector("#studyToolsList");
+      list.style.width = "280px";
+      const fits = list.clientWidth > 0 && list.scrollWidth <= list.clientWidth + 1;
+      return [...counts, doc.activeElement === field, field.isConnected,
+        !!list.querySelector('[data-tool-checks="1"]'), fits];
     })()`);
-    assert.deepEqual(search, [0, 1, true, true]);
-    console.log("PASS search with an active IME");
+    assert.deepEqual(search, [0, 1, 1, true, true, true, true]);
+    console.log("PASS search with an active IME and narrow revision rows");
     await tools.settings({ action: "set", policy: { mode: "off", approval: "always", python: false, javascript: false } });
     await win.loadURL(url + "/study/demo0study01");
     const played = await win.webContents.executeJavaScript(`(async () => {
@@ -118,8 +124,8 @@ async function main() {
       return [first.textContent, first.childElementCount, document.querySelectorAll(".st-board [data-result-id]").length];
     })()`);
     assert.deepEqual(played, ["<b>raw</b>", 0, 2]);
-    assert.equal((await tools.settings()).history.length, 5);
-    assert.equal(prompts, 7);
+    assert.equal((await tools.settings()).history.length, view.history.length);
+    assert.equal(prompts, 12);
     console.log("PASS saved table and chart playback with execution disabled");
     proc.stdin.end("done\n");
     assert.equal(await finished, 0);

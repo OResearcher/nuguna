@@ -386,6 +386,8 @@ test("checked revisions derive from their base and survive parent removal", asyn
     baseId: child.id,
   });
   assert.deepEqual((await restarted.list()).map((tool) => tool.id), [legacyChild.id, root.id, grandchild.id]);
+  await assert.rejects(restarted.save({ name: "New root", language: "javascript", source: childSource }), /reparent/);
+  assert.equal((await restarted.get(grandchild.id)).revision, 3);
 });
 
 test("checked save validates checks, base requirements and cycles", async (t) => {
@@ -453,9 +455,9 @@ test("duplicate ids keep their existing lineage while base ids stay validated", 
     await store.save({ name: "Same lineage", language: "python", source: revisionSource, checks: 4, baseId: baseA.id }),
     revision,
   );
-  assert.deepEqual(
-    await store.save({ name: "Other lineage", language: "python", source: revisionSource, checks: 3, baseId: baseB.id }),
-    revision,
+  await assert.rejects(
+    store.save({ name: "Other lineage", language: "python", source: revisionSource, checks: 3, baseId: baseB.id }),
+    /Conflicting tool baseId/,
   );
   assert.deepEqual(
     await store.save({ name: "Plain duplicate", language: "python", source: revisionSource, checks: 5 }),
@@ -492,9 +494,9 @@ test("duplicate ids keep their existing lineage while base ids stay validated", 
     baseId: parent.id,
   });
   assert.equal(dependent.revision, 2);
-  assert.deepEqual(
-    await store.save({ name: "Reparent", language: "python", source: "parent = 1\n", checks: 2, baseId: baseA.id }),
-    parent,
+  await assert.rejects(
+    store.save({ name: "Reparent", language: "python", source: "parent = 1\n", checks: 2, baseId: baseA.id }),
+    /reparent/,
   );
   assert.deepEqual(await store.get(parent.id), { ...parent, source: "parent = 1\n" });
 
@@ -539,6 +541,8 @@ test("persisted checked tool schema is exact and legacy-only state still reads",
     (state) => { state.tools[1].revision = 0; },
     (state) => { state.tools[1].revision = -1; },
     (state) => { state.tools[1].revision = 1.5; },
+    (state) => { state.tools[1].revision = 2; },
+    (state) => { state.tools[2].revision = 3; },
     (state) => { state.tools[1].revision = "1"; },
     (state) => { state.tools[1].extra = true; },
     (state) => { state.tools[1].baseId = root.id; },

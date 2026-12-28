@@ -3,6 +3,8 @@
   "不启用": "Off",
   "查看可用工具": "Check available tools",
   "保存工具": "Save tool",
+  "检查工具样例（{n} 个）": "Check tool examples ({n})",
+  "第 {n} 个样例与预期不符": "Example {n} gave a different result",
   "运行代码": "Run code",
   "运行模式": "Run mode",
   "不运行任何代码。": "Do not run any code.",

@@ -1,6 +1,7 @@
 "use strict";
 const { createHash } = require("node:crypto");
 const { validatePolicy } = require("./store.cjs");
+const { validateCases, verifyCases } = require("./verify.cjs");
 
 const limit = 64 * 1024;
 const languages = ["python", "javascript"];
@@ -52,11 +53,12 @@ function key(work, code) {
   return createHash("sha256").update(JSON.stringify([work.paper, work.session, code.language, code.source])).digest("hex");
 }
 function createEngine({ store, workspace, host, confirm, enabled = () => true }) {
-  const active = new Map(), verified = new Map();
+  // A zero count means a successful ordinary run. Only verify can grant a positive count.
+  const active = new Map(), proofs = new Map(), busySources = new Set();
   let changing = false, revision = 0;
   function stop() {
     revision++;
-    verified.clear();
+    proofs.clear();
     for (const job of active.keys()) job.abort();
   }
   async function settings(request = {}) {
@@ -84,9 +86,13 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
 
   async function execute(work, external, pending = async () => true) {
     const version = revision;
-    let status = "denied", policy, code, controller;
+    const verifying = work.action === "verify";
+    let status = "denied", policy, code, controller, reserved;
     try {
       if (!enabled() || changing || external.aborted || !work.session || !work.paper) throw new Error("Program unavailable");
+      if (!verifying && work.cases !== undefined) throw new Error("Only verify accepts cases");
+      if (work.action !== "save" && (work.baseId !== undefined || work.requireVerified !== undefined))
+        throw new Error("Only save accepts revision options");
       if (work.action === "list") {
         const options = listOptions(work);
         const { tools, mode, approval, python, javascript } = await store.snapshot();
@@ -99,58 +105,95 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
       if (extra.length) throw new Error(`${extra.join(", ")} can only be used with action "list"`);
       policy = await store.getPolicy();
       if (policy.mode === "off") throw new Error("Programs disabled. Use built-in board tools.");
-      if (!["run", "save"].includes(work.action)) throw new Error("Invalid action");
-      if (work.toolId && (work.source || work.action !== "run")) throw new Error("Ambiguous tool request");
-      if (work.action === "run") {
+      if (!["run", "save", "verify"].includes(work.action)) throw new Error("Invalid action");
+      if (work.toolId !== undefined && (!work.toolId || work.source !== undefined || work.language !== undefined || work.action === "save"))
+        throw new Error("Ambiguous tool request");
+      if (verifying) {
+        policy = { ...policy, mode: "workspace" };
+        if (work.input !== undefined || work.output !== undefined || work.name !== undefined)
+          throw new Error("Only cases are allowed for verification");
+      }
+      if (work.action !== "save") {
         if (active.size >= 2) throw new Error("Program capacity reached. Try again later.");
         controller = new AbortController();
         active.set(controller, work.toolId);
       }
       code = checked(work.toolId ? await store.get(work.toolId) : work, policy);
-      // Approval and both adapters consume the same snapshot of the JSON request.
-      const json = JSON.stringify(work.input ?? null);
-      if (Buffer.byteLength(json) > limit) throw new Error("Input too large");
-      const input = JSON.parse(json);
       const check = () => {
         if (changing || version !== revision || !enabled() || external.aborted || controller?.signal.aborted)
           throw new Error("Program cancelled");
       };
       check();
       const digest = key(work, code);
+      if (busySources.has(digest)) throw new Error("Verification or save in progress for this source");
+      if (verifying || work.action === "save") {
+        reserved = digest;
+        busySources.add(digest);
+      }
       if (work.action === "save") {
-        if (!verified.has(digest)) throw new Error("Run this source successfully in this session before saving");
+        if (work.requireVerified !== undefined && typeof work.requireVerified !== "boolean")
+          throw new Error("requireVerified must be a boolean");
         if (!await pending()) throw new Error("Request expired");
         check();
-        const meta = await store.save({ ...code, name: work.name });
-        verified.delete(digest);
+        const checks = proofs.get(digest);
+        if ((work.requireVerified || work.baseId !== undefined) && !checks)
+          throw new Error("Verify this source successfully in this session before saving");
+        if (checks === undefined) throw new Error("Run this source successfully in this session before saving");
+        const meta = await store.save({ ...code, name: work.name,
+          ...(checks ? { checks, baseId: work.baseId } : {}) });
+        proofs.delete(digest);
         return { ok: true, text: JSON.stringify(meta) };
       }
+      // Approval and both adapters consume the same snapshot of the JSON request.
+      const cases = verifying ? validateCases(work.cases) : null;
+      const json = JSON.stringify(cases ? cases.map(c => c.input) : work.input ?? null);
+      if (Buffer.byteLength(json) > limit) throw new Error("Input too large");
+      const input = JSON.parse(json);
+      if (verifying) proofs.delete(digest);
       // The room owns the request deadline. Adapter time starts after approval.
       const signal = AbortSignal.any([external, controller.signal]);
-      if (policy.approval === "always" && !await confirm({ policy, ...code, paper: work.paper, input, signal }))
+      if (policy.approval === "always" && !await confirm({ policy, ...code, paper: work.paper, input, caseCount: cases?.length, signal }))
         throw new Error("Permission declined");
-      check();
-      if (signal.aborted || !await pending()) throw new Error("Request expired");
-      check();
-      signal.throwIfAborted();
-      status = "failed";
       const run = policy.mode === "workspace" ? workspace : host;
-      const text = await run({ ...code, input, signal, timeoutMs: 20000 });
+      const executeInput = async value => {
+        check();
+        if (!await pending()) throw new Error("Request expired");
+        check();
+        status = "failed";
+        let text;
+        try {
+          text = await run({ ...code, input: value, signal, timeoutMs: 20000 });
+        } catch (error) {
+          check();
+          // A program can throw its input. Never write its exception to the verification trace.
+          if (verifying) throw new Error(error.message === "Program timed out"
+            ? "Verification timed out" : "Program failed while checking an example");
+          throw error;
+        }
+        check();
+        if (typeof text !== "string" || Buffer.byteLength(text) > limit) throw new Error("Invalid or oversized program output");
+        return text;
+      };
+      const report = cases && await verifyCases(cases, executeInput);
+      const text = report ? JSON.stringify(report) : await executeInput(input);
       check();
-      signal.throwIfAborted();
-      if (typeof text !== "string" || Buffer.byteLength(text) > limit) throw new Error("Invalid or oversized program output");
-      if (!work.toolId) {
-        verified.set(digest, true);
-        if (verified.size > 128) verified.delete(verified.keys().next().value);
+      if (report?.failedCase) {
+        status = "mismatch";
+        return { ok: true, text };
       }
-      status = "success";
+      if (!work.toolId && (verifying || (!busySources.has(digest) && !proofs.has(digest)))) {
+        proofs.set(digest, report?.passed ?? 0);
+        if (proofs.size > 128) proofs.delete(proofs.keys().next().value);
+      }
+      status = verifying ? "verified" : "success";
       return { ok: true, text };
     } catch (error) {
       if (controller?.signal.aborted || external.aborted) status = "cancelled";
       return { ok: false, text: String(error.message || error).slice(0, 4096) };
     } finally {
+      if (reserved) busySources.delete(reserved);
       if (controller) active.delete(controller);
-      if (policy && work.action === "run" && languages.includes(code?.language || work.language)) {
+      if (policy && (work.action === "run" || verifying) && languages.includes(code?.language || work.language)) {
         await store.record({ time: Date.now(), language: code?.language || work.language, mode: policy.mode, status })
           .catch(() => console.warn("Could not save program history"));
       }

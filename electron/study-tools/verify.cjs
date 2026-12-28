@@ -66,6 +66,7 @@ function isArrayIndexKey(key, length) {
 }
 
 function cloneJson(value, location, depth, active, options) {
+  if (depth > options.maxDepth) fail(location, `nesting depth exceeds ${options.maxDepth}`);
   if (value === null) return null;
   const type = typeof value;
   if (type === "string" || type === "boolean") return value;
@@ -76,7 +77,6 @@ function cloneJson(value, location, depth, active, options) {
     return value;
   }
   if (type !== "object") fail(location, "value is not JSON");
-  if (depth >= options.maxDepth) fail(location, `nesting depth exceeds ${options.maxDepth}`);
   if (active.has(value)) fail(location, "circular reference");
 
   active.add(value);
@@ -231,7 +231,8 @@ function compareValues(actual, expected, path) {
     if (result) return result;
   }
   for (const key of Object.keys(actual)) {
-    if (!hasOwn(expected, key)) return mismatch(appendKey(path, key), "unexpected extra property");
+    // An unexpected key can itself contain arbitrary program output.
+    if (!hasOwn(expected, key)) return mismatch(path, "unexpected extra property");
   }
   return null;
 }
@@ -266,4 +267,14 @@ function compareOutput(text, expected) {
   return result ? failure(result) : { ok: true };
 }
 
-module.exports = { validateCases, compareOutput };
+// Keep the expected values in the main process. Each call gets a fresh workspace.
+async function verifyCases(cases, execute) {
+  const total = cases.length;
+  for (const [index, { input, expected }] of cases.entries()) {
+    const result = compareOutput(await execute(input), expected);
+    if (!result.ok) return { passed: index, total, failedCase: index + 1, reason: result.reason };
+  }
+  return { passed: total, total, failedCase: null, reason: "" };
+}
+
+module.exports = { validateCases, compareOutput, verifyCases };

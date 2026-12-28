@@ -178,7 +178,7 @@ function validateState(value) {
   }
   if (!Array.isArray(value.tools) || value.tools.length > MAX_TOOLS) throw stateError("tools");
   const tools = [];
-  const ids = new Set();
+  const toolsById = new Map();
   for (const item of value.tools) {
     let tool;
     try {
@@ -186,21 +186,17 @@ function validateState(value) {
     } catch {
       throw stateError("tool");
     }
-    if (ids.has(tool.id)) throw stateError("duplicate tool id");
-    ids.add(tool.id);
+    if (toolsById.has(tool.id)) throw stateError("duplicate tool id");
+    toolsById.set(tool.id, tool);
     tools.push(tool);
   }
-  const toolsById = new Map(tools.map((tool) => [tool.id, tool]));
   for (const tool of tools) {
-    if (tool.baseId === undefined) continue;
-    const seen = new Set();
-    let current = tool.id;
-    while (current !== undefined) {
-      if (seen.has(current)) throw stateError("tool lineage");
-      seen.add(current);
-      const entry = toolsById.get(current);
-      current = entry ? entry.baseId : undefined;
-    }
+    if (tool.checks === undefined) continue;
+    // Revisions strictly increase on every live edge, ruling out cycles in one pass.
+    if (tool.baseId === undefined ? tool.revision !== 1 : tool.revision < 2) throw stateError("tool revision");
+    const parent = toolsById.get(tool.baseId);
+    if (parent && (parent.language !== tool.language || (parent.revision ?? 1) + 1 !== tool.revision))
+      throw stateError("tool lineage");
   }
   if (!Array.isArray(value.history) || value.history.length > MAX_HISTORY) throw stateError("history");
   const history = [];
@@ -375,8 +371,14 @@ function createStore(dir) {
         const id = toolId(language, source);
         const state = await readState();
         const existing = state.tools.find((item) => item.id === id);
+        // Re-adding a deleted parent must not corrupt its surviving descendants.
+        const checkChildren = (number) => {
+          if (state.tools.some(item => item.baseId === id && item.revision !== number + 1))
+            throw new Error("Cannot reparent a tool with revisions");
+        };
         if (!hasChecks) {
           if (existing) return metadata(existing);
+          checkChildren(1);
           if (state.tools.length >= MAX_TOOLS) throw new Error("Too many study tools");
           const tool = { id, name, language, source };
           state.tools.push(tool);
@@ -393,28 +395,18 @@ function createStore(dir) {
           if (base.language !== language) throw new Error("Invalid tool baseId: base language differs");
           if (hasBaseCycle(state.tools, id, baseId)) throw new Error("Invalid tool baseId: cycle");
         }
-        if (existing) {
-          if (existing.checks === undefined) {
-            if (baseId === undefined) {
-              existing.checks = checks;
-              existing.revision = 1;
-              await writeState(state);
-              return metadata(existing);
-            }
-            if (state.tools.some((item) => item.baseId === id)) return metadata(existing);
-            existing.checks = checks;
-            existing.revision = nextRevision(base);
-            existing.baseId = baseId;
-            await writeState(state);
-            return metadata(existing);
-          }
+        if (existing?.checks !== undefined) {
+          if (baseId !== undefined && existing.baseId !== baseId) throw new Error("Conflicting tool baseId");
           return metadata(existing);
         }
-        if (state.tools.length >= MAX_TOOLS) throw new Error("Too many study tools");
-        const revision = baseId === undefined ? 1 : nextRevision(base);
-        const tool = { id, name, language, source, checks, revision };
+        if (!existing && state.tools.length >= MAX_TOOLS) throw new Error("Too many study tools");
+        const revision = base ? nextRevision(base) : 1;
+        checkChildren(revision);
+        const tool = existing ?? { id, name, language, source };
+        tool.checks = checks;
+        tool.revision = revision;
         if (baseId !== undefined) tool.baseId = baseId;
-        state.tools.push(tool);
+        if (!existing) state.tools.push(tool);
         await writeState(state);
         return metadata(tool);
       });

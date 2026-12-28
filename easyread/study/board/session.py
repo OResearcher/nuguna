@@ -229,9 +229,13 @@ class Session:
     def tool_program(self, args: dict) -> str:
         """선택 도구: 코드 실행은 Electron 이 한다. 앱이 준 권한·결과 글만 다룬다."""
         work = runtime.work(args, self.ws.id, self.id)
-        self.trace.note(self._row, action=work["action"], language=work.get("language"), name=work.get("name"), toolId=work.get("toolId"))
+        self.trace.note(self._row, action=work["action"], language=work.get("language"), name=work.get("name"),
+                        toolId=work.get("toolId"), baseId=work.get("baseId"), caseCount=len(work.get("cases", ())))
         res = self.room.run(work, cancel=self.cancel, limit=runtime.LIMIT)
         text = runtime.result(res, structured="output" in work)
+        if work["action"] == "verify":
+            report = runtime.verification_report(text, len(work["cases"]))
+            self.trace.note(self._row, failedCase=report["failedCase"])
         return self.results.add(work["output"], text) if "output" in work else text
 
     def tool_finish(self, args: dict) -> str:

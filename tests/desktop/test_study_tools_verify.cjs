@@ -151,6 +151,7 @@ test("validateCases enforces 16 nesting levels and rejects deeper values", () =>
   assert.throws(() => validateCases([{ input: nestedObjects(17), expected: null }]), /depth|16/i);
   assert.throws(() => validateCases([{ input: null, expected: nestedArrays(17) }]), /depth|16/i);
   assert.throws(() => validateCases([{ input: { a: nestedArrays(17) }, expected: null }]), /depth|16/i);
+  assert.doesNotThrow(() => validateCases([{ input: nestedObjects(16, {}), expected: nestedArrays(16, []) }]));
 });
 
 test("validateCases caps total compact JSON at 24000 UTF-8 bytes", () => {
@@ -218,7 +219,7 @@ test("compareOutput reports the first mismatch type, value and location without 
 
   result = compareOutput('{"a":{"b":3},"extra":true}', { a: { b: 3 } });
   assert.equal(result.ok, false);
-  assert.match(result.reason, /\$\.extra/);
+  assert.doesNotMatch(result.reason, /\$\.extra/);
   assert.match(result.reason, /extra|unexpected/i);
 
   result = compareOutput('{"a":{}}', { a: { b: 1 } });

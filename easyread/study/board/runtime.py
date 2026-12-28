@@ -230,6 +230,22 @@ def work(args: dict, paper: str, session: str) -> dict:
     return out
 
 
+def verification_report(text: str, count: int) -> dict:
+    """Only a complete, internally consistent report can be shown as a pass."""
+    try:
+        report = json.loads(text)
+    except (ValueError, RecursionError):
+        report = None
+    if isinstance(report, dict) and set(report) == {"passed", "total", "failedCase", "reason"}:
+        passed, total, failed, reason = (report[k] for k in ("passed", "total", "failedCase", "reason"))
+        if type(total) is int and total == count and type(passed) is int and isinstance(reason, str):
+            if passed == total and failed is None and not reason:
+                return report
+            if 0 <= passed < total and type(failed) is int and failed == passed + 1 and reason.strip():
+                return report
+    raise Error("Invalid verification report")
+
+
 def result(res, *, structured=False) -> str:
     """Electron 의 답 → 모델에게 줄 글. 실패는 오류로 올린다."""
     if not isinstance(res, dict) or not isinstance(res.get("ok"), bool) or not isinstance(res.get("text"), str):
