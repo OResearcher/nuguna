@@ -2836,5 +2836,13 @@
   "明天复习": "Review tomorrow",
   "其他数值改变了，先恢复初始值再试。": "Other values have changed. Restore the initial values and try again.",
   "下次复习 · {date}": "Next review · {date}",
-  "今天复习": "Review today"
+  "今天复习": "Review today",
+  "模拟控制": "Simulation controls",
+  "后退一步": "Step back",
+  "前进一步": "Step forward",
+  "重置": "Reset",
+  "实验设置": "Experiment settings",
+  "保存当前实验设置": "Save current experiment settings",
+  "已保存的设置": "Saved settings",
+  "重新打开": "Reopen"
 }
