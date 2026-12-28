@@ -67,7 +67,7 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 | POST | `/api/study/drop`、`/api/study/restore`、`/api/study/clean` | 对所有书一起删除、恢复（`{"books": [{"id", "batch"}]}`）、清理旧讲解文件 |
 | GET | `/api/board-room/next` | 桌面主进程取预览或 `kind=program` 的任务。仅将预览交给隐藏窗口。桌面启动时，next、pending、done 都要求 `X-Nuguna-Room` |
 | GET | `/api/board-room/pending?id=…&watch=1` | 返回 `{"pending":true}` 或 false。watch 可选，长轮询最多 10 秒，用于取消失效的请求 |
-| POST | `/api/board-room/done` | 提交任务 id、result 或 error。代码任务返回 `{ok,text}`。桌面端的 MCP 工具 `program` 支持 list、run、save，只有同一会话中成功运行的源码可保存。授权通过主窗口 IPC 管理，HTTP 不提供修改权限的接口 |
+| POST | `/api/board-room/done` | 提交任务 id、result 或 error。代码任务返回 `{ok,text}`。桌面端的 MCP 工具 `program` 支持 list、run、verify、save。授权通过主窗口 IPC 管理，HTTP 不提供修改权限的接口 |
 | POST | `/api/p/{id}/study/cancel` | `{"job": "j3"}`，返回 `{"jobs": […]}` |
 | POST | `/api/p/{id}/study/clear` | 从列表里去掉结束的任务：`{"job": "j3"}` 只去掉这一个（进行中的不动），不传则去掉所有完成、取消的（出错的留着）。返回 `{"jobs": […]}` |
 | GET | `/open?sha256=<完整 SHA-256>&block=<段落 id>` | 按指纹打开论文；也可用 `id=<论文 id>`。找到就跳到阅读页，找不到回文献库 |
@@ -76,6 +76,9 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 
 - `list` 先按权限过滤，再按 `query`（最多 80 个字符，忽略大小写，匹配名称或 ID 前缀、语言片段）查找。用 `offset`（默认 0）和 `limit`（1–25，默认 20）分页。结果含权限、`tools`、`total`、`offset`、`nextOffset`，最后一页的 `nextOffset` 为 null。
 - `run` 可指定 `output` 为 `table` 或 `series`。程序只输出一个不超过 64 KiB 的 JSON 对象，含 `title`、`columns`、`rows`。验证成功后返回摘要和可直接写进讲解稿的 `cell`。省略 `output` 时仍返回文本。预览和回放只读取[保存的数据](data-format.md)。
+
+- `verify` 接收 `language` 和 `source` 或已保存的 `toolId`，另需 1–5 个只含 `input` 和 `expected` 的 `cases`。两个值均可为 null，深度从 0 到 16，数字必须有限且绝对值不大于 2⁵³−1，整个数组的紧凑 JSON 不超过 24000 个 UTF-8 字节。按当前权限一次确认整组，每例在新的离线工作区运行，只传入 input。输出须为单个 JSON 值，比较时忽略对象键顺序，保留数组顺序。遇到首个不符的样例即停止。成功响应的 text 为 JSON `{passed,total,failedCase,reason}`，failedCase 从 1 开始，全通过时为 null。拒绝或执行异常返回 ok=false。验证不生成讲解数据。
+- `save` 需要同一题集和会话内成功运行或验证过的同语言、同源码及名称。设置 `requireVerified: true` 或指定上版 `baseId` 时必须先用源码通过全部样例。保存后凭据失效，停止或更改权限也会清除凭据。列表和保存结果只含元数据，验证过的版本附带 `checks`、`revision` 和可选的 `baseId`。
 
 做讲解由 AI 边写边看：它用 `problem`、`help`、`edit`、`look`、`calc`、`finish` 六个工具修改一份讲解稿，`look` 把稿子画出来的样子以图片返回，看过每一步才能 `finish`。设计见 [study-board-design.md](study-board-design.md)。书上或用户指定的答案与 AI 自己算出的不一致时，讲解里会写明。
 

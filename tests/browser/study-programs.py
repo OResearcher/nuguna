@@ -47,11 +47,32 @@ with ThreadingHTTPServer(("127.0.0.1", 0), TestHandler) as httpd:
         assert json.loads(call("list"))["mode"] == "workspace"
         source = "print(inputData['L'] / inputData['R'])"
         assert call("run", language="python", source=source, input={"L": 200, "R": 50}) == "4.0"
-        saved = json.loads(call("save", language="python", source=source, name="RL"))
+        examples = [{"input": {"L": 200, "R": 50}, "expected": 4}, {"input": {"L": 0, "R": 20}, "expected": 0}]
+        wrong = source.replace("/", "*")
+        report = json.loads(call("verify", language="python", source=wrong, cases=examples))
+        assert report["failedCase"] == 1 and report["passed"] == 0
+        assert client.call("program", dict(action="save", language="python", source=wrong,
+                                           name="Wrong", requireVerified=True))["isError"]
+        report = json.loads(call("verify", language="python", source=source, cases=examples))
+        assert report == dict(passed=2, total=2, failedCase=None, reason="")
+        saved = json.loads(call("save", language="python", source=source, name="RL", requireVerified=True))
+        assert saved["checks"] == 2 and saved["revision"] == 1
         page = json.loads(call("list", query="rl", limit=1))
         assert page["total"] == 1 and page["tools"][0]["id"] == saved["id"]
+        revised = "print(round(inputData['L'] / inputData['R'], 2))"
+        assert json.loads(call("verify", language="python", source=revised,
+                               cases=[{"input": {"L": 1, "R": 3}, "expected": 0.33}]))["passed"] == 1
+        child = json.loads(call("save", language="python", source=revised, name="Rounded",
+                                baseId=saved["id"], requireVerified=True))
+        assert child["revision"] == 2 and child["baseId"] == saved["id"]
+        assert json.loads(call("verify", toolId=child["id"], cases=examples))["passed"] == 2
+        assert not session.results.items
+        print("PASS mismatch, correction, checked save and revision reuse", flush=True)
         assert call("run", toolId=saved["id"], input={"L": 200, "R": 100}) == "2.0"
-        assert call("run", language="javascript", source="console.log(inputData * 2)", input=21) == "42"
+        js = "console.log(inputData * 2)"
+        assert json.loads(call("verify", language="javascript", source=js,
+                               cases=[{"input": 21, "expected": 42}]))["passed"] == 1
+        assert call("run", language="javascript", source=js, input=21) == "42"
         table = json.loads(call("run", language="python", output="table",
                                 source='import json; print(json.dumps(dict(title="Data", columns=["Label"], rows=[["<b>raw</b>"]])))'))
         series = json.loads(call("run", language="javascript", output="series",

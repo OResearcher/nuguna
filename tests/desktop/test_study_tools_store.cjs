@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -261,4 +262,323 @@ test("invalid persisted state is rejected and never overwritten", async (t) => {
   fs.writeFileSync(file, valid);
   assert.deepEqual(await createStore(dir).getPolicy(), WORKSPACE_POLICY);
   assert.deepEqual(await createStore(dir).get(saved.id), { ...saved, source: "print(1)" });
+});
+
+test("checked tools carry revision metadata and identical save upgrades unchecked tool", async (t) => {
+  const dir = tempDir(t);
+  const store = createStore(dir);
+  const source = "print('checked')\n";
+  const legacy = await store.save({ name: "Legacy", language: "python", source });
+  assert.deepEqual(legacy, { id: legacy.id, name: "Legacy", language: "python" });
+  assert.deepEqual(Object.keys(await store.get(legacy.id)).sort(), ["id", "language", "name", "source"]);
+
+  const upgraded = await store.save({ name: "Renamed", language: "python", source, checks: 3 });
+  assert.deepEqual(upgraded, { id: legacy.id, name: "Legacy", language: "python", checks: 3, revision: 1 });
+  assert.equal(Object.hasOwn(upgraded, "baseId"), false);
+  assert.equal(Object.hasOwn(upgraded, "source"), false);
+  const storedUpgraded = await store.get(legacy.id);
+  assert.equal(storedUpgraded.name, "Legacy");
+  assert.equal(storedUpgraded.source, source);
+  assert.equal(storedUpgraded.checks, 3);
+  assert.equal(storedUpgraded.revision, 1);
+  assert.equal(Object.hasOwn(storedUpgraded, "baseId"), false);
+
+  const repeated = await store.save({ name: "Other", language: "python", source, checks: 1 });
+  assert.deepEqual(repeated, upgraded);
+  assert.deepEqual(await store.save({ name: "Legacy again", language: "python", source }), upgraded);
+  assert.deepEqual(await store.list(), [upgraded]);
+
+  const rawChecked = JSON.parse(fs.readFileSync(path.join(dir, "study-tools.json"), "utf8"));
+  assert.deepEqual(Object.keys(rawChecked), ["version", "policy", "tools", "history"]);
+  assert.deepEqual(Object.keys(rawChecked.tools[0]), ["id", "name", "language", "source", "checks", "revision"]);
+
+  const fresh = await store.save({ name: "Fresh", language: "javascript", source: "console.log('ok')\n", checks: 5 });
+  assert.deepEqual(fresh, { id: fresh.id, name: "Fresh", language: "javascript", checks: 5, revision: 1 });
+  assert.equal(Object.hasOwn(fresh, "baseId"), false);
+  const freshRaw = JSON.parse(fs.readFileSync(path.join(dir, "study-tools.json"), "utf8")).tools[1];
+  assert.deepEqual(Object.keys(freshRaw), ["id", "name", "language", "source", "checks", "revision"]);
+
+  const legacyAgain = await store.save({ name: "Plain", language: "python", source: "print('plain')\n" });
+  assert.deepEqual(legacyAgain, { id: legacyAgain.id, name: "Plain", language: "python" });
+  assert.equal(Object.hasOwn(legacyAgain, "checks"), false);
+  assert.equal(Object.hasOwn(legacyAgain, "revision"), false);
+  const legacyRaw = JSON.parse(fs.readFileSync(path.join(dir, "study-tools.json"), "utf8")).tools[2];
+  assert.deepEqual(Object.keys(legacyRaw), ["id", "name", "language", "source"]);
+
+  const restarted = createStore(dir);
+  assert.deepEqual(await restarted.list(), [upgraded, fresh, legacyAgain]);
+  const snapshot = await restarted.snapshot();
+  assert.deepEqual(snapshot.tools, [upgraded, fresh, legacyAgain]);
+  for (const item of snapshot.tools) assert.equal(Object.hasOwn(item, "source"), false);
+  assert.deepEqual(fs.readdirSync(dir), ["study-tools.json"]);
+});
+
+test("checked revisions derive from their base and survive parent removal", async (t) => {
+  const dir = tempDir(t);
+  const store = createStore(dir);
+  const legacyBaseSource = "base = 1\n";
+  const legacyBase = await store.save({ name: "Legacy base", language: "python", source: legacyBaseSource });
+  const legacyChildSource = "base = 1\nchild = legacy\n";
+  const legacyChild = await store.save({
+    name: "Legacy child",
+    language: "python",
+    source: legacyChildSource,
+    checks: 2,
+    baseId: legacyBase.id,
+  });
+  assert.deepEqual(legacyChild, {
+    id: legacyChild.id,
+    name: "Legacy child",
+    language: "python",
+    checks: 2,
+    revision: 2,
+    baseId: legacyBase.id,
+  });
+
+  const rootSource = "let n = 1;\n";
+  const root = await store.save({ name: "Root", language: "javascript", source: rootSource, checks: 1 });
+  const childSource = "let n = 2;\n";
+  const child = await store.save({ name: "Child", language: "javascript", source: childSource, checks: 4, baseId: root.id });
+  const grandchildSource = "let n = 3;\n";
+  const grandchild = await store.save({
+    name: "Grandchild",
+    language: "javascript",
+    source: grandchildSource,
+    checks: 5,
+    baseId: child.id,
+  });
+  assert.deepEqual(root, { id: root.id, name: "Root", language: "javascript", checks: 1, revision: 1 });
+  assert.equal(child.revision, 2);
+  assert.equal(child.baseId, root.id);
+  assert.equal(grandchild.revision, 3);
+  assert.equal(grandchild.baseId, child.id);
+
+  assert.deepEqual(await store.get(legacyBase.id), { ...legacyBase, source: legacyBaseSource });
+  assert.equal((await store.get(root.id)).source, rootSource);
+  assert.equal((await store.get(child.id)).source, childSource);
+  assert.deepEqual((await store.list()).map((tool) => tool.id), [
+    legacyBase.id,
+    legacyChild.id,
+    root.id,
+    child.id,
+    grandchild.id,
+  ]);
+
+  assert.equal(await store.remove(legacyBase.id), true);
+  assert.equal(await store.remove(child.id), true);
+  const restarted = createStore(dir);
+  assert.deepEqual(await restarted.get(legacyChild.id), {
+    id: legacyChild.id,
+    name: "Legacy child",
+    language: "python",
+    source: legacyChildSource,
+    checks: 2,
+    revision: 2,
+    baseId: legacyBase.id,
+  });
+  assert.deepEqual(await restarted.get(grandchild.id), {
+    id: grandchild.id,
+    name: "Grandchild",
+    language: "javascript",
+    source: grandchildSource,
+    checks: 5,
+    revision: 3,
+    baseId: child.id,
+  });
+  assert.deepEqual((await restarted.list()).map((tool) => tool.id), [legacyChild.id, root.id, grandchild.id]);
+  await assert.rejects(restarted.save({ name: "New root", language: "javascript", source: childSource }), /reparent/);
+  assert.equal((await restarted.get(grandchild.id)).revision, 3);
+});
+
+test("checked save validates checks, base requirements and cycles", async (t) => {
+  const dir = tempDir(t);
+  const store = createStore(dir);
+  const py = await store.save({ name: "Python", language: "python", source: "print(1)\n", checks: 1 });
+  const js = await store.save({ name: "JS", language: "javascript", source: "console.log(1)\n", checks: 2 });
+  const invalidChecks = [0, 6, -1, 1.5, NaN, Infinity, "1", true, null, [1], { count: 1 }];
+  for (let index = 0; index < invalidChecks.length; index += 1) {
+    await assert.rejects(
+      store.save({ name: `Bad ${index}`, language: "python", source: `print(${index})\n`, checks: invalidChecks[index] }),
+      /Invalid tool checks/,
+    );
+  }
+  for (const bad of [
+    { name: "No checks", language: "python", source: "print(99)\n", baseId: py.id },
+    { name: "Undefined checks", language: "python", source: "print(96)\n", checks: undefined, baseId: py.id },
+    { name: "Null base", language: "python", source: "print(98)\n", checks: 1, baseId: null },
+  ]) {
+    await assert.rejects(store.save(bad), /Invalid tool baseId/);
+  }
+  for (const badBaseId of ["", "abc", "A".repeat(64), "0".repeat(64), "f".repeat(63), 7]) {
+    await assert.rejects(
+      store.save({ name: "Bad base", language: "python", source: "print(97)\n", checks: 1, baseId: badBaseId }),
+      /Invalid tool baseId/,
+    );
+  }
+  await assert.rejects(
+    store.save({ name: "Wrong language", language: "javascript", source: "console.log(2)\n", checks: 1, baseId: py.id }),
+    /Invalid tool baseId/,
+  );
+  await assert.rejects(
+    store.save({ name: "Self", language: "python", source: "print(1)\n", checks: 1, baseId: py.id }),
+    /Invalid tool baseId: cycle/,
+  );
+  assert.deepEqual((await store.list()).map((tool) => tool.id), [py.id, js.id]);
+
+  const child = await store.save({ name: "Child", language: "python", source: "print(2)\n", checks: 1, baseId: py.id });
+  assert.equal(child.revision, 2);
+  await assert.rejects(
+    store.save({ name: "Cycle", language: "python", source: "print(1)\n", checks: 1, baseId: child.id }),
+    /Invalid tool baseId: cycle/,
+  );
+  assert.deepEqual(await store.get(py.id), { ...py, source: "print(1)\n" });
+  assert.equal((await createStore(dir).list()).length, 3);
+});
+
+test("duplicate ids keep their existing lineage while base ids stay validated", async (t) => {
+  const dir = tempDir(t);
+  const store = createStore(dir);
+  const baseA = await store.save({ name: "Base A", language: "python", source: "a = 1\n", checks: 1 });
+  const baseB = await store.save({ name: "Base B", language: "python", source: "b = 1\n", checks: 1 });
+  const revisionSource = "a = 1\na += 1\n";
+  const revision = await store.save({
+    name: "Revision",
+    language: "python",
+    source: revisionSource,
+    checks: 2,
+    baseId: baseA.id,
+  });
+  assert.equal(revision.revision, 2);
+  const rawBefore = fs.readFileSync(path.join(dir, "study-tools.json"), "utf8");
+
+  assert.deepEqual(
+    await store.save({ name: "Same lineage", language: "python", source: revisionSource, checks: 4, baseId: baseA.id }),
+    revision,
+  );
+  await assert.rejects(
+    store.save({ name: "Other lineage", language: "python", source: revisionSource, checks: 3, baseId: baseB.id }),
+    /Conflicting tool baseId/,
+  );
+  assert.deepEqual(
+    await store.save({ name: "Plain duplicate", language: "python", source: revisionSource, checks: 5 }),
+    revision,
+  );
+  assert.equal(fs.readFileSync(path.join(dir, "study-tools.json"), "utf8"), rawBefore);
+  assert.equal((await store.list()).length, 3);
+  assert.deepEqual(await store.get(revision.id), { ...revision, source: revisionSource });
+
+  const legacySource = "legacy = 1\n";
+  const legacy = await store.save({ name: "Legacy", language: "python", source: legacySource });
+  const upgradedChild = await store.save({
+    name: "Legacy child",
+    language: "python",
+    source: legacySource,
+    checks: 3,
+    baseId: baseB.id,
+  });
+  assert.deepEqual(upgradedChild, {
+    id: legacy.id,
+    name: "Legacy",
+    language: "python",
+    checks: 3,
+    revision: 2,
+    baseId: baseB.id,
+  });
+
+  const parent = await store.save({ name: "Legacy root", language: "python", source: "parent = 1\n" });
+  const dependent = await store.save({
+    name: "Dependent",
+    language: "python",
+    source: "parent = 1\ndep = 1\n",
+    checks: 1,
+    baseId: parent.id,
+  });
+  assert.equal(dependent.revision, 2);
+  await assert.rejects(
+    store.save({ name: "Reparent", language: "python", source: "parent = 1\n", checks: 2, baseId: baseA.id }),
+    /reparent/,
+  );
+  assert.deepEqual(await store.get(parent.id), { ...parent, source: "parent = 1\n" });
+
+  const legacyRoot = await store.save({ name: "Legacy JS root", language: "javascript", source: "let r = 1;\n" });
+  const legacyRevision = await store.save({
+    name: "Legacy JS revision",
+    language: "javascript",
+    source: "let r = 2;\n",
+    checks: 2,
+    baseId: legacyRoot.id,
+  });
+  assert.equal(legacyRevision.revision, 2);
+  await assert.rejects(
+    store.save({ name: "Cycle", language: "javascript", source: "let r = 1;\n", checks: 1, baseId: legacyRevision.id }),
+    /Invalid tool baseId: cycle/,
+  );
+  assert.deepEqual(await store.get(legacyRoot.id), { ...legacyRoot, source: "let r = 1;\n" });
+  assert.equal((await store.list()).length, 8);
+});
+
+test("persisted checked tool schema is exact and legacy-only state still reads", async (t) => {
+  const dir = tempDir(t);
+  const store = createStore(dir);
+  const legacy = await store.save({ name: "Legacy", language: "python", source: "print(0)\n" });
+  const root = await store.save({ name: "Root", language: "python", source: "print(1)\n", checks: 2 });
+  const child = await store.save({ name: "Child", language: "python", source: "print(2)\n", checks: 3, baseId: root.id });
+  const file = path.join(dir, "study-tools.json");
+  const valid = fs.readFileSync(file, "utf8");
+  const parsed = JSON.parse(valid);
+  assert.deepEqual(Object.keys(parsed), ["version", "policy", "tools", "history"]);
+  assert.deepEqual(Object.keys(parsed.tools[0]), ["id", "name", "language", "source"]);
+  assert.deepEqual(Object.keys(parsed.tools[1]), ["id", "name", "language", "source", "checks", "revision"]);
+  assert.deepEqual(Object.keys(parsed.tools[2]), ["id", "name", "language", "source", "checks", "revision", "baseId"]);
+
+  const mutations = [
+    (state) => delete state.tools[1].checks,
+    (state) => delete state.tools[1].revision,
+    (state) => { state.tools[1].checks = 0; },
+    (state) => { state.tools[1].checks = 6; },
+    (state) => { state.tools[1].checks = "2"; },
+    (state) => { state.tools[1].checks = true; },
+    (state) => { state.tools[1].revision = 0; },
+    (state) => { state.tools[1].revision = -1; },
+    (state) => { state.tools[1].revision = 1.5; },
+    (state) => { state.tools[1].revision = 2; },
+    (state) => { state.tools[2].revision = 3; },
+    (state) => { state.tools[1].revision = "1"; },
+    (state) => { state.tools[1].extra = true; },
+    (state) => { state.tools[1].baseId = root.id; },
+    (state) => { state.tools[1].baseId = child.id; },
+    (state) => { state.tools[2].baseId = "not-an-id"; },
+    (state) => { state.tools[2].baseId = null; },
+    (state) => { state.tools[0].checks = 1; },
+    (state) => { state.tools[0].extra = true; },
+  ];
+  for (const mutate of mutations) {
+    const state = JSON.parse(valid);
+    mutate(state);
+    fs.writeFileSync(file, JSON.stringify(state));
+    await assert.rejects(createStore(dir).list(), /Invalid persisted/);
+  }
+  fs.writeFileSync(file, valid);
+  assert.deepEqual(await createStore(dir).list(), [legacy, root, child]);
+
+  const legacyDir = tempDir(t);
+  const legacySource = "print('old')\n";
+  const legacyId = createHash("sha256").update(JSON.stringify(["python", legacySource]), "utf8").digest("hex");
+  fs.writeFileSync(
+    path.join(legacyDir, "study-tools.json"),
+    JSON.stringify({
+      version: 1,
+      policy: DEFAULT_POLICY,
+      tools: [{ id: legacyId, name: "Old", language: "python", source: legacySource }],
+      history: [],
+    }),
+  );
+  const legacyStore = createStore(legacyDir);
+  assert.deepEqual(await legacyStore.list(), [{ id: legacyId, name: "Old", language: "python" }]);
+  assert.deepEqual(await legacyStore.get(legacyId), {
+    id: legacyId,
+    name: "Old",
+    language: "python",
+    source: legacySource,
+  });
 });

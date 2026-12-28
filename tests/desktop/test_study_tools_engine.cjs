@@ -83,6 +83,98 @@ test("saving requires the exact successful program and authoring session", async
   assert.deepEqual(calls, ["workspace", "workspace"]);
 });
 
+const verify = { action: "verify", cases: [{ input: null, expected: 42 }, { input: { n: 7 }, expected: 42 }] };
+const checkedSave = { action: "save", name: "Checked", requireVerified: true };
+
+test("verification is workspace-only, approves the batch and binds the proof to one source and session", async t => {
+  const requests = [];
+  const { run, set, calls, engine } = await setup(t, { confirm: async request => {
+    if (request.source) requests.push(request);
+    return true;
+  } });
+  await set({ mode: "full" });
+  assert.deepEqual(JSON.parse((await run(verify)).text), { passed: 2, total: 2, failedCase: null, reason: "" });
+  assert.deepEqual(calls, ["workspace", "workspace"]);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].policy.mode, "workspace");
+  assert.equal(requests[0].caseCount, 2);
+  assert.deepEqual(requests[0].input, [null, { n: 7 }]);
+  for (const patch of [{ paper: "other" }, { session: "other" }, { source: "print(43)" }, { language: "javascript" }])
+    assert.equal((await run({ ...checkedSave, ...patch })).ok, false);
+  assert.equal((await run()).text, "host");
+  const saved = JSON.parse((await run(checkedSave)).text);
+  assert.equal(saved.checks, 2);
+  assert.equal(saved.revision, 1);
+  assert.equal((await run(checkedSave)).ok, false);
+  const byId = { ...verify, source: undefined, language: undefined, toolId: saved.id };
+  assert.equal((await run(byId)).ok, true);
+  assert.equal((await run(checkedSave)).ok, false);
+  const view = await engine.settings();
+  assert.ok(view.history.some(row => row.mode === "workspace" && row.status === "verified"));
+  assert.equal(view.mode, "full");
+});
+
+test("mismatch stops the batch, invalidates an earlier proof and never leaks case values", async t => {
+  const { run, set, calls, engine } = await setup(t);
+  await set();
+  await run(verify);
+  const cases = [verify.cases[0], { input: "private", expected: "SECRET" }, verify.cases[1]];
+  const report = JSON.parse((await run({ action: "verify", cases })).text);
+  assert.equal(report.failedCase, 2);
+  assert.equal(report.passed, 1);
+  assert.equal(report.total, 3);
+  assert.equal(calls.length, 4);
+  assert.equal((await run(checkedSave)).ok, false);
+  await run();
+  assert.equal((await run(checkedSave)).ok, false);
+  assert.equal((await run({ action: "save", name: "Revision", baseId: "a".repeat(64) })).ok, false);
+  const view = await engine.settings();
+  assert.ok(view.history.some(row => row.status === "mismatch"));
+  assert.doesNotMatch(JSON.stringify([view, report]), /SECRET|private|print/);
+});
+
+test("verification enforces policy, cancellation between examples, and strict arguments", async t => {
+  const { run, set, engine, calls } = await setup(t, { confirm: async r => !r.source });
+  assert.equal((await run(verify)).ok, false);
+  await set();
+  assert.match((await run(verify)).text, /declined/);
+  await set({ approval: "auto", python: false });
+  assert.equal((await run(verify)).ok, false);
+  await set({ approval: "auto" });
+  for (const patch of [{ input: null }, { output: "series" }, { cases: [] }, { toolId: "x" }, { requireVerified: true }])
+    assert.equal((await run({ ...verify, ...patch })).ok, false);
+  assert.deepEqual(calls, []);
+  let polls = 0;
+  const expired = await engine.execute({ ...work, ...verify }, new AbortController().signal, async () => ++polls < 2);
+  assert.equal(expired.ok, false);
+  assert.deepEqual(calls, ["workspace"]);
+  assert.equal((await run(checkedSave)).ok, false);
+  await run(verify);
+  engine.stop();
+  assert.equal((await run(checkedSave)).ok, false);
+});
+
+test("one proof cannot authorize two concurrent saves, and workspace exceptions stay private", async t => {
+  const { run, set, engine } = await setup(t, { workspace: async ({ input }) => {
+    if (typeof input === "string") throw new Error(input);
+    return "42";
+  } });
+  await set();
+  const failed = await run({ action: "verify", cases: [{ input: "SECRET", expected: 42 }] });
+  assert.equal(failed.ok, false);
+  assert.doesNotMatch(failed.text, /SECRET/);
+  await run(verify);
+  let release, enter;
+  const saving = new Promise(resolve => { enter = resolve; });
+  const first = engine.execute({ ...work, ...checkedSave }, new AbortController().signal, () =>
+    new Promise(resolve => { release = resolve; enter(); }));
+  await saving;
+  assert.match((await run(checkedSave)).text, /in progress/);
+  release(true);
+  assert.equal((await first).ok, true);
+  assert.equal((await run(checkedSave)).ok, false);
+});
+
 test("list search matches trimmed name and id prefixes and language case-insensitively", async t => {
   const { saved, callList, readList } = await listSetup(t, [
     { name: "Area circle", language: "python", source: "print(1)" },

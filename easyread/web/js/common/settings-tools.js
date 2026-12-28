@@ -9,6 +9,7 @@
   const APPROVALS = ["always", "auto"];
   const TOOL_BATCH = 20;
   const TOOL_MAX = 200;
+  const SHORT_ID = 8;
   const hasBridge = () => {
     const desktop = window.easyreadDesktop;
     return !!(desktop && typeof desktop.studyTools === "function");
@@ -61,11 +62,17 @@
     return true;
   }
 
+  function normalizeTool(t) {
+    const tool = { id: String(t.id ?? ""), name: String(t.name ?? ""), language: String(t.language ?? "") };
+    if (Number.isInteger(t.checks) && t.checks >= 1 && t.checks <= 5) tool.checks = t.checks;
+    if (Number.isSafeInteger(t.revision) && t.revision >= 1) tool.revision = t.revision;
+    if (typeof t.baseId === "string" && t.baseId.trim()) tool.baseId = t.baseId.trim();
+    return tool;
+  }
+
   function normalize(raw) {
     const r = raw && typeof raw === "object" ? raw : {};
-    const tools = Array.isArray(r.tools) ? r.tools.filter((t) => t && typeof t === "object").map((t) => ({
-      id: String(t.id ?? ""), name: String(t.name ?? ""), language: String(t.language ?? ""),
-    })) : [];
+    const tools = Array.isArray(r.tools) ? r.tools.filter((t) => t && typeof t === "object").map(normalizeTool) : [];
     const history = Array.isArray(r.history) ? r.history.filter((h) => h && typeof h === "object").map((h) => ({
       time: h.time ?? "", language: h.language ?? "", status: h.status ?? "", mode: h.mode ?? "",
     })) : [];
@@ -124,12 +131,24 @@
     return String(value ?? "");
   }
 
+  function shortId(value) {
+    const text = String(value ?? "");
+    return text.length > SHORT_ID ? text.slice(0, SHORT_ID) + "…" : text;
+  }
+
+  function revisionSearch(revision) {
+    if (!Number.isSafeInteger(revision) || revision < 1) return "";
+    return PR.t("修订 {n}", { n: revision }).toLowerCase() + " revision " + revision + " revision" + revision + " rev " + revision +
+      " rev" + revision + " v" + revision + " r" + revision + " " + revision;
+  }
+
   function filterTools(tools, query) {
     const list = Array.isArray(tools) ? tools : [];
     const terms = String(query ?? "").trim().toLowerCase().split(/\s+/).filter(Boolean);
     if (!terms.length) return list.slice();
     return list.filter((tool) => {
-      const text = [tool.name, tool.language, languageLabel(tool.language), tool.id]
+      const text = [tool.name, tool.language, languageLabel(tool.language), tool.id,
+        revisionSearch(tool.revision)]
         .filter(Boolean).join(" ").toLowerCase();
       return terms.every((term) => text.includes(term));
     });
@@ -153,6 +172,8 @@
       case "running": return PR.t("运行中");
       case "timeout": return PR.t("超时");
       case "pending": return PR.t("等待中");
+      case "verified": return PR.t("已验证");
+      case "mismatch": return PR.t("不一致");
       default: return String(value ?? "");
     }
   }
@@ -184,10 +205,30 @@
     const page = toolPage(s, snap, busy);
     return '<div class="tool-filter">' +
       '<input type="search" class="input tool-search" id="studyToolsSearch" data-tool-search value="' + escape(rawQuery) + '"' +
-      ' placeholder="' + escape(PR.t("搜索工具")) + '" aria-label="' + escape(PR.t("按名称、语言或 ID 搜索工具")) + '"' +
+      ' placeholder="' + escape(PR.t("搜索工具")) + '" aria-label="' + escape(PR.t("按名称、语言、修订或 ID 搜索工具")) + '"' +
       ' aria-controls="studyToolsList" aria-describedby="studyToolsStatus" autocomplete="off" spellcheck="false">' +
       '<p class="hint tool-filter-status" id="studyToolsStatus" role="status" aria-live="polite">' + escape(page.status) + "</p></div>" +
       '<div id="studyToolsResults">' + page.html + "</div>";
+  }
+
+  function toolMetaHtml(tool) {
+    const parts = ['<span class="tool-lang">' + escape(languageLabel(tool.language)) + "</span>"];
+    if (tool.revision) {
+      parts.push('<span class="tool-tag tool-revision" data-tool-revision="' + escape(tool.revision) + '">' +
+        escape(PR.t("修订 {n}", { n: tool.revision })) + "</span>");
+    }
+    if (tool.checks) {
+      const caveat = PR.t("{n} 个样例通过，不代表已认证或保证正确。", { n: tool.checks });
+      parts.push('<span class="tool-tag tool-checks" data-tool-checks="' + escape(tool.checks) +
+        '" title="' + escape(caveat) + '" aria-label="' + escape(caveat) + '">' +
+        escape(PR.t("{n} 个样例通过（不保证正确）", { n: tool.checks })) + "</span>");
+    }
+    if (tool.baseId) {
+      const full = PR.t("完整 ID：{id}", { id: tool.baseId });
+      parts.push('<span class="tool-tag tool-base" data-tool-base-id="' + escape(tool.baseId) +
+        '" title="' + escape(full) + '">' + escape(PR.t("基于 {id}", { id: shortId(tool.baseId) })) + "</span>");
+    }
+    return '<small class="tool-meta">' + parts.join("") + "</small>";
   }
 
   function toolPage(s, snap, busy) {
@@ -212,8 +253,15 @@
     }
     const rows = visible.map((tool) => {
       const label = tool.name || tool.id;
-      return '<li class="tool-row" data-tool-id="' + escape(tool.id) + '">' +
-        '<span class="tool-main"><b>' + escape(label) + '</b><small>' + escape(languageLabel(tool.language)) + '</small></span>' +
+      const fullId = PR.t("完整 ID：{id}", { id: tool.id });
+      const attrs = ' data-tool-id="' + escape(tool.id) + '"' +
+        (tool.revision ? ' data-tool-revision="' + escape(tool.revision) + '"' : "") +
+        (tool.checks ? ' data-tool-checks="' + escape(tool.checks) + '"' : "") +
+        (tool.baseId ? ' data-tool-base-id="' + escape(tool.baseId) + '"' : "");
+      return '<li class="tool-row"' + attrs + '>' +
+        '<span class="tool-main"><span class="tool-title"><b>' + escape(label) + '</b>' +
+        '<code class="tool-short-id" title="' + escape(fullId) + '" aria-label="' + escape(fullId) + '">' +
+        escape(shortId(tool.id)) + '</code></span>' + toolMetaHtml(tool) + '</span>' +
         '<button type="button" class="btn sm line danger" data-tool-action="remove" data-tool-id="' + escape(tool.id) + '"' +
         ' aria-label="' + escape(PR.t("移除 {name}", { name: label })) + '"' + (busy ? " disabled" : "") + '>' +
         PR.t("移除") + '</button></li>';
@@ -336,5 +384,5 @@
     return mutate(s, { action: "set", policy }, "update");
   }
 
-  PR.studyToolSettings = { html, click, change, input, load, normalize, filterTools, TOOL_BATCH, TOOL_MAX };
+  PR.studyToolSettings = { html, click, change, input, load, normalize, filterTools, shortId, TOOL_BATCH, TOOL_MAX };
 })(window.PR);

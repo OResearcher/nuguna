@@ -37,6 +37,10 @@
       program: () => {
         if (r.action === "list") return t("查看可用工具");
         if (r.action === "save") return t("保存工具");
+        if (r.action === "verify") {
+          if (r.failedCase) return t("第 {n} 个样例与预期不符", { n: r.failedCase });
+          return t("检查工具样例（{n} 个）", { n: r.caseCount });
+        }
         const language = { python: "Python", javascript: "JavaScript" }[r.language];
         return t("运行代码") + (language ? " · " + language : "");
       },
