@@ -68,7 +68,7 @@ function publicMetadata(tool) {
   if (typeof tool.name !== "string" || !tool.name.trim()) return null;
   if (typeof tool.language !== "string" || !tool.language.trim()) return null;
   const metadata = { id: tool.id, name: tool.name, language: tool.language };
-  if (Number.isInteger(tool.checks) && tool.checks >= 1) metadata.checks = tool.checks;
+  if (Number.isInteger(tool.checks) && tool.checks >= 1 && tool.checks <= 5) metadata.checks = tool.checks;
   if (Number.isSafeInteger(tool.revision) && tool.revision >= 1) metadata.revision = tool.revision;
   if (typeof tool.baseId === "string" && tool.baseId) metadata.baseId = tool.baseId;
   return metadata;
@@ -159,10 +159,18 @@ function recommendTools(tools, query, limit) {
     if (relevance > 0) candidates.push({ entry, relevance });
   }
 
+  // Use the first matching member as the family's position. Comparing the
+  // input index across families but the revision within one is non-transitive.
+  const first = new Map();
+  for (const { entry } of candidates) {
+    if (!first.has(entry.family)) first.set(entry.family, entry.index);
+  }
   candidates.sort((left, right) => {
     if (left.relevance !== right.relevance) return right.relevance - left.relevance;
     if (left.entry.checked !== right.entry.checked) return right.entry.checked - left.entry.checked;
-    if (left.entry.family === right.entry.family && left.entry.revision !== right.entry.revision)
+    if (left.entry.family !== right.entry.family)
+      return first.get(left.entry.family) - first.get(right.entry.family);
+    if (left.entry.revision !== right.entry.revision)
       return right.entry.revision - left.entry.revision;
     return left.entry.index - right.entry.index;
   });

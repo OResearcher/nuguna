@@ -14,8 +14,7 @@
     room.append(title, host);
     now = window.StudyBoard.mount(host, step, { quiet: true, values: shot.values, open: shot.parts || 99,
       photo: (box) => work.photo && window.StudyClip.image(work.photo, box) });
-    await document.fonts.ready;
-    await Promise.all([...room.querySelectorAll("img")].map((i) => i.decode().catch(() => {})));
+    await Promise.all([document.fonts.ready, ...[...room.querySelectorAll("img")].map(i => i.decode().catch(() => {}))]);
     await frame();
     return now;
   }
@@ -77,7 +76,10 @@
     if (!step) return null;
     await mount(step, shot, work);
     const empty = (await now.problems()).filter((p) => p.empty).map((p) => p.line);
-    return { step: step.id, height: Math.ceil(room.getBoundingClientRect().height), values: now.values(), empty, crowded: window.StudyBoardFit.of(room).slice(0, 12) };
+    const values = now.values();
+    const visual = window.StudyBoardAudit.auditAt(step, values, now.open()).slice(0, 12);
+    return { step: step.id, height: Math.ceil(room.getBoundingClientRect().height), values, empty, visual,
+      crowded: window.StudyBoardFit.of(room).slice(0, 12) };
   }
   async function settle() {
     if (!now) return;

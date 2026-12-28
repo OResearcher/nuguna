@@ -65,7 +65,8 @@ _DEFS = [
          "show": {"type": "string", "description": "In a chat: the step id the learner's screen should move to. Defaults to the first changed step."}})},
     {"name": "look", "description": (
         "See the board exactly as the learner sees it. One picture for the given step, or up to four with `shots`. "
-        "Use `values` to see it after a slider was moved. Look at every step after changing it."),
+        "Use `values` to see it after a slider was moved. Inspect reported plot lines, axes and ranges at those values. "
+        "Correct unintended clipping with edit, then look again at the same values. Look at every step after changing it."),
      "inputSchema": _obj({**_SHOT, "shots": {"type": "array", "maxItems": 4, "items": _obj(_SHOT)}})},
     {"name": "calc", "description": (
         "Check maths exactly (SymPy). One formula per line; later lines can use names from earlier ones: "
@@ -82,7 +83,8 @@ _PROGRAM = {
     "name": "program",
     "description": (
         "Run a small Python or JavaScript program when you need numbers or data for the board. "
-        "You lead the work: when you need available permissions or saved tools, use action \"list\" first. "
+        "Before writing code, use action \"suggest\" with task (1-160 characters of relevant keywords). "
+        "It returns permissions and up to five matching saved tools without executing any. Use list to browse. "
         "list accepts optional query, offset and limit: query is trimmed to at most 80 characters and matches name or id prefixes or a language, ignoring case; "
         "offset is at least 0 and limit is 1-25 (default 20). Its result includes total, offset and nextOffset (null on the last page). "
         "Search saved tools with list, reuse a matching tool by toolId, and author new source only when no saved tool fits. "
@@ -97,7 +99,9 @@ _PROGRAM = {
         "Read the report {passed,total,failedCase,reason}. failedCase is the first mismatch (1-based) or null on success. "
         "List entries may include revision, baseId and checks (examples passed at save time, never a guarantee). "
         "Verify a saved candidate by toolId when uncertain. If it fails, author a correction and save with its baseId. "
-        "On a mismatch, fix the source and verify again at most twice, only for mismatches; never retry when denied or disabled. "
+        "Only on a mismatch, follow nextAction: repair takes only corrected source and the same language. "
+        "The session reuses the original cases at most twice (repairsLeft); do not start another verify to retry. "
+        "When nextAction is use_board_tools, stop using code. Never retry when denied or disabled. "
         "Do not attempt any implicit escalation of permissions. "
         "verify does not add result cells; use run for actual results. "
         "action \"save\" stores source and language under name after verification, with requireVerified: true for verified source, "
@@ -105,15 +109,16 @@ _PROGRAM = {
         "By default the tool returns plain text. For a table or series, copy the returned cell line into a step with edit. "
         "Never embed executable code in playback."),
     "inputSchema": _obj({
-        "action": {"type": "string", "enum": list(runtime.ACTIONS), "description": "\"list\" permissions, saved tools, search and pagination; \"run\" a program; \"verify\" cases against expected JSON; \"save\" a verified program."},
+        "action": {"type": "string", "enum": list(runtime.ACTIONS), "description": "suggest relevant tools, list permissions and tools, run, verify examples, repair a mismatch or save a tool."},
+        "task": {"type": "string", "minLength": 1, "maxLength": runtime.MAX_TASK, "description": "For suggest only. Short calculation keywords without personal data."},
         "query": {"type": "string", "maxLength": runtime.MAX_QUERY, "description": "For list: case-insensitive name or id prefix, or language."},
         "offset": {"type": "integer", "minimum": 0, "maximum": 2**53 - 1, "description": "For list: number of matching tools to skip. Defaults to 0."},
         "limit": {"type": "integer", "minimum": 1, "maximum": runtime.MAX_LIMIT, "default": runtime.DEFAULT_LIMIT, "description": "For list: tools per page, 1-25. Defaults to 20."},
         "output": {"type": "string", "enum": list(runtime.KINDS), "description": (
             "For run only. Print one JSON object with title, columns (1-8 labels), rows (1-500 arrays of numbers or short text). "
             "For series print two numeric columns, at least two rows, strictly increasing x. Max 64 KiB stdout.")},
-        "language": {"type": "string", "enum": list(runtime.LANGUAGES), "description": "Program language for source: run, verify or save."},
-        "source": {"type": "string", "description": "Program source for run, verify or save."},
+        "language": {"type": "string", "enum": list(runtime.LANGUAGES), "description": "Program language for run, verify, repair or save."},
+        "source": {"type": "string", "description": "Program source for run, verify, repair or save."},
         "name": {"type": "string", "description": "Saved tool name for save."},
         "toolId": {"type": "string", "description": "Saved tool id for run or verify."},
         "baseId": {"type": "string", "description": "For save: saved tool id of the earlier version being revised."},

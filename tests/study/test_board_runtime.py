@@ -95,7 +95,7 @@ class GateTest(Base):
             program = next(d for d in defs if d["name"] == "program")
             self.assertEqual(set(program), {"name", "description", "inputSchema"})
             self.assertEqual(program["inputSchema"]["required"], ["action"])
-            self.assertEqual(program["inputSchema"]["properties"]["action"]["enum"], ["list", "run", "save", "verify"])
+            self.assertEqual(program["inputSchema"]["properties"]["action"]["enum"], list(runtime.ACTIONS))
             for word in ("list", "inputData", "print", "console.log", "executable code", "playback",
                          "verify", "cases", "expected", "failedCase", "requireVerified", "baseId"):
                 self.assertIn(word, program["description"])
@@ -362,10 +362,10 @@ class ProgramToolTest(Base):
             self.assertEqual(row["caseCount"], 2)
             self.assertNotIn("한글", str(row))
             report = {"passed": 0, "total": 1, "failedCase": 1, "reason": "value mismatch"}
-            self.room.result = {"ok": True, "text": json.dumps(report)}
+            self.room.result = {"ok": True, "text": json.dumps(report), "language": "python"}
             text = self.call_ok(s, {"action": "verify", "toolId": " tool-1 ",
                                     "cases": [{"input": 1, "expected": 2}]})
-            self.assertEqual(json.loads(text), report)
+            self.assertEqual(json.loads(text), dict(report, nextAction="repair", repairsLeft=2, language="python"))
             work = self.room.works[-1]
             self.assertEqual(work, {"kind": "program", "paper": self.ws.id, "session": s.id,
                                     "action": "verify", "toolId": "tool-1", "cases": [{"input": 1, "expected": 2}]})
@@ -377,6 +377,86 @@ class ProgramToolTest(Base):
                             json.dumps({**report, "failedCase": True}), json.dumps({**report, "total": 2})):
                 with self.assertRaises(runtime.Error):
                     runtime.verification_report(invalid, 1)
+
+    @mock.patch.dict(os.environ, {runtime.ENV: "1"})
+    def test_suggest_bounds_and_private_task(self):
+        s = self.open()
+        self.room.result = {"ok": True, "text": '{"tools":[]}'}
+        self.call_ok(s, {"action": "suggest", "task": "  민감한 계산  "})
+        self.assertEqual(self.room.works[-1], dict(kind="program", paper=self.ws.id, session=s.id,
+                                                   action="suggest", task="민감한 계산"))
+        self.assertNotIn("민감한", str(s.trace.rows()))
+        for data in ({}, {"task": ""}, {"task": 3}, {"task": "x" * 161}, {"task": "area", "source": "X"}):
+            self.call_bad(s, {"action": "suggest", **data})
+
+    @mock.patch.dict(os.environ, {runtime.ENV: "1"})
+    def test_repair_reuses_examples_and_limits_execution_even_if_source_changes(self):
+        s = self.open()
+        cases = [{"input": "private", "expected": 1}]
+        initial = dict(action="verify", language="python", source="print(9)", cases=cases)
+        fix = dict(action="repair", language="python", source="print(2)")
+        mismatch = dict(passed=0, total=1, failedCase=1, reason="value mismatch")
+        self.room.result = {"ok": True, "text": json.dumps(mismatch)}
+        self.call_bad(s, fix)
+        self.assertEqual(json.loads(self.call_ok(s, initial))["repairsLeft"], 2)
+        cases[0]["expected"] = 9
+        for invalid in (initial, dict(fix, cases=cases), dict(fix, language="javascript"),
+                        dict(fix, source=" print(9) "), dict(fix, action="run"), dict(fix, action="save", name="x")):
+            self.call_bad(s, invalid)
+        self.assertEqual(json.loads(self.call_ok(s, fix))["repairsLeft"], 1)
+        self.assertEqual(self.room.works[-1]["cases"], [{"input": "private", "expected": 1}])
+        self.assertEqual(self.room.works[-1]["action"], "verify")
+        self.call_bad(s, fix)
+        end = json.loads(self.call_ok(s, dict(fix, source="print(3)")))
+        self.assertEqual((end["repairsLeft"], end["nextAction"]), (0, "use_board_tools"))
+        self.assertEqual(s.trace.rows()[-1]["attempt"], 2)
+        self.assertNotIn("private", str(s.trace.rows()))
+        self.assertNotIn("print(", str(s.trace.rows()))
+        for request in (dict(fix, source="print(1)"), initial, dict(fix, action="run")):
+            self.call_bad(s, request)
+        self.assertEqual(len(self.room.works), 3)
+        self.assertFalse(s.results.items)
+
+    @mock.patch.dict(os.environ, {runtime.ENV: "1"})
+    def test_repaired_saved_tool_keeps_parent_and_requires_proof(self):
+        s = self.open()
+        self.room.result = {"ok": True, "language": "python", "text": json.dumps(
+            dict(passed=0, total=1, failedCase=1, reason="wrong type"))}
+        self.call_ok(s, dict(action="verify", toolId="old", cases=[dict(input=None, expected=1)]))
+        self.room.result = {"ok": True, "text": json.dumps(dict(passed=1, total=1, failedCase=None, reason=""))}
+        fix = dict(action="repair", language="python", source="print(1)")
+        self.call_ok(s, fix)
+        self.call_bad(s, fix)
+        self.room.result = {"ok": True, "language": "python", "text": json.dumps(
+            dict(passed=0, total=1, failedCase=1, reason="wrong type"))}
+        self.call_ok(s, dict(action="verify", toolId="another", cases=[dict(input=None, expected=2)]))
+        self.room.result = {"ok": True, "text": json.dumps(dict(passed=1, total=1, failedCase=None, reason=""))}
+        self.call_ok(s, dict(fix, source="print(2)"))
+        save = dict(fix, action="save", name="fixed")
+        self.call_bad(s, dict(save, baseId="other"))
+        self.call_ok(s, save)
+        self.assertEqual(self.room.works[-1]["baseId"], "old")
+        self.assertIs(self.room.works[-1]["requireVerified"], True)
+        self.call_ok(s, dict(save, source="print(2)"))
+        self.assertEqual(self.room.works[-1]["baseId"], "another")
+
+    @mock.patch.dict(os.environ, {runtime.ENV: "1"})
+    def test_denial_and_errors_never_trigger_automatic_retries(self):
+        args = dict(action="verify", language="python", source="print(1)", cases=[dict(input=None, expected=1)])
+        for problem in ({"ok": False, "blocked": True, "text": "denied"}, RoomError("cancelled"),
+                        {"ok": False, "text": "timed out"}, {"ok": True, "text": "{}"}):
+            s = self.open()
+            self.room.result = problem
+            self.call_bad(s, args, room_called=True)
+            self.call_bad(s, args)
+            self.call_bad(s, dict(action="repair", language="python", source="print(2)"))
+        self.room.result = {"ok": False, "blocked": True, "text": "declined"}
+        s = self.open()
+        self.call_bad(s, dict(action="run", toolId="old"), room_called=True)
+        self.call_bad(s, args)
+        self.room.result = {"ok": True, "text": "{}"}
+        self.call_ok(s, {"action": "list"})
+        self.call_ok(self.open(), dict(action="run", toolId="old"))
 
     def test_verify_rejects_bad_fields_and_cases(self):
         with mock.patch.dict(os.environ, {runtime.ENV: "1"}):
@@ -490,7 +570,8 @@ class ProgramToolTest(Base):
         with mock.patch.dict(os.environ, {runtime.ENV: "1"}):
             program = next(d for d in mcp_server.defs() if d["name"] == "program")
             props = program["inputSchema"]["properties"]
-            self.assertEqual(props["action"]["enum"], ["list", "run", "save", "verify"])
+            self.assertEqual(props["action"]["enum"], ["list", "run", "save", "verify", "suggest", "repair"])
+            self.assertEqual(props["task"]["maxLength"], runtime.MAX_TASK)
             cases = props["cases"]
             self.assertEqual((cases["type"], cases["minItems"], cases["maxItems"]),
                              ("array", 1, runtime.MAX_CASES))

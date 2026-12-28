@@ -19,6 +19,7 @@ from .. import files, mcp_server
 from . import calc, prompt, runtime, store
 from .room import RoomError
 from .results import Results
+from .repair import RepairLoop
 from .trace import Trace
 
 LOOK_MAX = 4  # 한 번에 보는 사진 수
@@ -41,6 +42,7 @@ class Session:
         self._tell, self._saved, self._picture = tell or (lambda *a: None), saved or (lambda *a: None), picture or (lambda: None)
         now = store.load(ws, pid) or {}
         self.results = Results(now)
+        self.repairs = RepairLoop()
         self.source = "" if mode == "make" else now.get("source", "")
         self.old = now.get("source", "") if mode == "make" else ""
         self.steps: list[dict] = []  # 마지막으로 그려 본 단계들 {id, title, line, end, …}
@@ -144,7 +146,9 @@ class Session:
             if len(got.get("images") or []) > 1:
                 row += f"; tall, so cut into {len(got['images'])} pictures from top to bottom"
             self.trace.found(self._row, "crowded", got.get("crowded"))
-            rows.append(row + _listed(got.get("crowded"), "; text in the picture that may be hard to read:"))
+            self.trace.found(self._row, "visual", got.get("visual"))
+            rows.append(row + _listed(got.get("crowded"), "; text in the picture that may be hard to read:")
+                        + _listed(got.get("visual"), "; check the plot at these values:"))
         left = self._unseen()
         if self.mode == "make" and left:
             rows.append("not looked at since the last change: " + ", ".join(left))
@@ -230,12 +234,10 @@ class Session:
         """선택 도구: 코드 실행은 Electron 이 한다. 앱이 준 권한·결과 글만 다룬다."""
         work = runtime.work(args, self.ws.id, self.id)
         self.trace.note(self._row, action=work["action"], language=work.get("language"), name=work.get("name"),
-                        toolId=work.get("toolId"), baseId=work.get("baseId"), caseCount=len(work.get("cases", ())))
-        res = self.room.run(work, cancel=self.cancel, limit=runtime.LIMIT)
-        text = runtime.result(res, structured="output" in work)
-        if work["action"] == "verify":
-            report = runtime.verification_report(text, len(work["cases"]))
-            self.trace.note(self._row, failedCase=report["failedCase"])
+                        toolId=work.get("toolId"), baseId=work.get("baseId"))
+        text = self.repairs.execute(
+            work, lambda job: self.room.run(job, cancel=self.cancel, limit=runtime.LIMIT),
+            lambda **facts: self.trace.note(self._row, **facts))
         return self.results.add(work["output"], text) if "output" in work else text
 
     def tool_finish(self, args: dict) -> str:

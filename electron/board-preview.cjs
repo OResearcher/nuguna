@@ -130,6 +130,8 @@ function createPreviewPool({ BrowserWindow, partition = "board-room" } = {}) {
 
   async function runCheck(slot, token, work) {
     assertLive(slot, token);
+    // A previous phone shot may have left the first window narrow.
+    slot.win.setContentSize(860, 900);
     const result = await slot.wc.executeJavaScript(`BoardRoom.check(${literal(work)})`, true);
     assertLive(slot, token);
     return result;
@@ -215,8 +217,9 @@ function createPreviewPool({ BrowserWindow, partition = "board-room" } = {}) {
         return result;
       },
       (error) => {
+        const ownsSlots = active?.token === token;
         finish();
-        shut();
+        if (ownsSlots) shut();
         throw error;
       },
     );

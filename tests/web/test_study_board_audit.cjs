@@ -151,6 +151,20 @@ test("3D supported primitives check all three axes and degenerate finite geometr
   assert.match(issues[5].message, /^Vector is degenerate: its endpoints coincide.*zero length/);
 });
 
+test("a valid zero slider endpoint does not mask later clipping or warn for a healthy sweep", () => {
+  const doc = parse(`p = 0 in [0, 2] step 1
+plot
+  vector (0, 0) to (p, 0)
+  segment (0, 0) to (0, p)
+  view x [0, 1] y [0, 2]
+`);
+  const [step] = doc.steps;
+  const issues = ctx.StudyBoardAudit.audit(step);
+  assert.equal(issues.length, 1);
+  assert.match(issues[0].message, /x = 2 is outside/);
+  assert.equal(ctx.StudyBoardAudit.auditAt(step, { p: 0 }).length, 2);
+});
+
 test("degenerate finite shapes warn once while duplicate points stay valid", () => {
   const issues = audit(`plot
   segment (1, 1) to (1, 1)
@@ -195,6 +209,17 @@ test("infinite curves and duplicate points do not warn", () => {
   points (0, 0) (0, 0)
 `);
   assert.deepEqual(Array.from(clean), []);
+});
+
+test("an unrevealed plot cannot generate a warning on a partial preview", () => {
+  const [step] = parse(`text First
+---
+plot
+  point (3, 0)
+  view x [0, 1] y [-1, 1]
+`).steps;
+  assert.equal(ctx.StudyBoardAudit.auditAt(step, {}, 1).length, 0);
+  assert.equal(ctx.StudyBoardAudit.auditAt(step, {}, 2).length, 1);
 });
 
 test("auditAt evaluates only the exact slider setting and omits goal warnings", () => {

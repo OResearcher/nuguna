@@ -155,6 +155,15 @@ test("handles ambiguous matches with checked tools and newer family revisions fi
     ["family-a", "family-b"]);
 });
 
+test("interleaved families have stable order with the latest revision first", () => {
+  const entries = [
+    tool("root", "Area", "python", { checks: 1, revision: 1 }),
+    tool("other", "Area", "python", { checks: 2, revision: 1 }),
+    tool("child", "Area", "python", { checks: 1, revision: 2, baseId: "root" }),
+  ];
+  assert.deepEqual(recommendTools(entries, "Area").map(t => t.id), ["child", "root", "other"]);
+});
+
 test("keeps input order for exact ties without mutating the input", () => {
   const tools = [
     tool("z", "Matrix inverse", "python", { checks: 1, revision: 1 }),

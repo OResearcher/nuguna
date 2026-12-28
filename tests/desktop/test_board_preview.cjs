@@ -353,6 +353,21 @@ test("shutdown cancels an active batch and late completions cannot touch the nex
   pool.shut();
 });
 
+test("an immediate restart after cancellation cannot lose its new windows", async () => {
+  const h = harness();
+  const pool = createPreviewPool({ BrowserWindow: h.FakeBrowserWindow });
+  const old = pool.run(BASE1, { kind: "check", source: "old" });
+  pool.shut();
+  const next = pool.run(BASE2, { kind: "look", shots: [{ step: "phone", width: 420 }] });
+  await assert.rejects(old, /closed|cancelled/);
+  assert.equal((await next).shots.length, 1);
+  await pool.run(BASE2, { kind: "check", source: "title" });
+  const current = h.created.at(-1);
+  assert.equal(current.destroyed, false);
+  assert.deepEqual(current.contentSizes.at(-1), [860, 900]);
+  pool.shut();
+});
+
 test("changing the server url shuts both old slots and a second concurrent batch is rejected", async () => {
   const h = harness();
   const pool = createPreviewPool({ BrowserWindow: h.FakeBrowserWindow });

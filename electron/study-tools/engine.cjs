@@ -2,6 +2,7 @@
 const { createHash } = require("node:crypto");
 const { validatePolicy } = require("./store.cjs");
 const { validateCases, verifyCases } = require("./verify.cjs");
+const { recommendTools } = require("./recommend.cjs");
 
 const limit = 64 * 1024;
 const languages = ["python", "javascript"];
@@ -87,24 +88,33 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
   async function execute(work, external, pending = async () => true) {
     const version = revision;
     const verifying = work.action === "verify";
-    let status = "denied", policy, code, controller, reserved;
+    let status = "denied", policy, code, controller, reserved, blocked = false;
     try {
       if (!enabled() || changing || external.aborted || !work.session || !work.paper) throw new Error("Program unavailable");
       if (!verifying && work.cases !== undefined) throw new Error("Only verify accepts cases");
       if (work.action !== "save" && (work.baseId !== undefined || work.requireVerified !== undefined))
         throw new Error("Only save accepts revision options");
-      if (work.action === "list") {
+      const suggest = work.action === "suggest";
+      if (!suggest && work.task !== undefined) throw new Error("Only suggest accepts task");
+      if (work.action === "list" || suggest) {
+        if (suggest && (typeof work.task !== "string" || !work.task.trim() || [...work.task.trim()].length > 160 ||
+            [...listFields, "language", "toolId", "source", "input", "name", "output"].some(k => work[k] !== undefined)))
+          throw new Error("suggest requires only task, 1 to 160 characters");
         const options = listOptions(work);
         const { tools, mode, approval, python, javascript } = await store.snapshot();
-        if (version !== revision || changing || external.aborted) throw new Error("Program cancelled");
+        if (version !== revision || changing || external.aborted || !enabled()) throw new Error("Program cancelled");
         const current = { mode, approval, python, javascript };
         const allowed = mode === "off" ? [] : tools.filter(t => current[t.language]);
+        if (suggest) return { ok: true, text: JSON.stringify({ ...current, tools: recommendTools(allowed, work.task.trim(), 5) }) };
         return { ok: true, text: JSON.stringify({ ...current, ...listTools(allowed, options) }) };
       }
       const extra = listFields.filter(field => work[field] !== undefined);
       if (extra.length) throw new Error(`${extra.join(", ")} can only be used with action "list"`);
       policy = await store.getPolicy();
-      if (policy.mode === "off") throw new Error("Programs disabled. Use built-in board tools.");
+      if (policy.mode === "off") {
+        blocked = true;
+        throw new Error("Programs disabled. Use built-in board tools.");
+      }
       if (!["run", "save", "verify"].includes(work.action)) throw new Error("Invalid action");
       if (work.toolId !== undefined && (!work.toolId || work.source !== undefined || work.language !== undefined || work.action === "save"))
         throw new Error("Ambiguous tool request");
@@ -118,7 +128,9 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
         controller = new AbortController();
         active.set(controller, work.toolId);
       }
-      code = checked(work.toolId ? await store.get(work.toolId) : work, policy);
+      const program = work.toolId ? await store.get(work.toolId) : work;
+      if (languages.includes(program?.language) && !policy[program.language]) blocked = true;
+      code = checked(program, policy);
       const check = () => {
         if (changing || version !== revision || !enabled() || external.aborted || controller?.signal.aborted)
           throw new Error("Program cancelled");
@@ -152,8 +164,10 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
       if (verifying) proofs.delete(digest);
       // The room owns the request deadline. Adapter time starts after approval.
       const signal = AbortSignal.any([external, controller.signal]);
-      if (policy.approval === "always" && !await confirm({ policy, ...code, paper: work.paper, input, caseCount: cases?.length, signal }))
+      if (policy.approval === "always" && !await confirm({ policy, ...code, paper: work.paper, input, caseCount: cases?.length, signal })) {
+        blocked = true;
         throw new Error("Permission declined");
+      }
       const run = policy.mode === "workspace" ? workspace : host;
       const executeInput = async value => {
         check();
@@ -179,7 +193,7 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
       check();
       if (report?.failedCase) {
         status = "mismatch";
-        return { ok: true, text };
+        return { ok: true, text, language: code.language };
       }
       if (!work.toolId && (verifying || (!busySources.has(digest) && !proofs.has(digest)))) {
         proofs.set(digest, report?.passed ?? 0);
@@ -189,7 +203,7 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
       return { ok: true, text };
     } catch (error) {
       if (controller?.signal.aborted || external.aborted) status = "cancelled";
-      return { ok: false, text: String(error.message || error).slice(0, 4096) };
+      return { ok: false, text: String(error.message || error).slice(0, 4096), ...(blocked ? { blocked: true } : {}) };
     } finally {
       if (reserved) busySources.delete(reserved);
       if (controller) active.delete(controller);

@@ -199,6 +199,7 @@
     if (!shapes.length) return [];
     const axes = doc.dimension === 3 ? AXES : AXES.slice(0, 2);
     const issues = [], seen = new Set(), compiled = new Map(), tried = new Set();
+    const collapsed = new Map();
     for (const row of rows) {
       if (seen.size === shapes.length) break;
       const key = JSON.stringify(row);
@@ -209,18 +210,25 @@
       for (const statement of shapes) {
         if (seen.has(statement)) continue;
         const found = shapeIssue(statement, axes, ranges, evaluate);
-        if (!found) continue;
+        // Zero can be a meaningful slider endpoint. Only warn in a sweep
+        // when the shape collapses at every sample. Always prioritize clipping.
+        if (!found) { collapsed.set(statement, null); continue; }
+        if (found.kind === "degenerate") {
+          if (!collapsed.has(statement)) collapsed.set(statement, found.message);
+          continue;
+        }
         seen.add(statement);
         issues.push({
           once: true,
           line: lineOf(cell, statement),
-          message: found.kind === "leaves"
-            ? leavesMessage(SHAPE_NAME[statement.type] || "Shape", row, found.fault)
-            : found.message,
+          message: leavesMessage(SHAPE_NAME[statement.type] || "Shape", row, found.fault),
         });
       }
     }
-    return issues;
+    for (const [statement, message] of collapsed) {
+      if (message && !seen.has(statement)) issues.push({ once: true, line: lineOf(cell, statement), message });
+    }
+    return issues.sort((a, b) => a.line - b.line);
   }
   function audit(step) {
     const rows = samples(step), issues = [];
@@ -233,7 +241,7 @@
     }
     return issues;
   }
-  function auditAt(step, values) {
+  function auditAt(step, values, open = step.parts.length) {
     const given = values && typeof values === "object" ? values : {};
     const row = {};
     for (const p of step.env.params.filter(p => step.uses.includes(p.name))) {
@@ -241,7 +249,8 @@
       row[p.name] = typeof value === "number" ? value : p.value;
     }
     const issues = [];
-    for (const cell of Doc.cellsOf(step)) {
+    const visible = open < step.parts.length ? { ...step, parts: step.parts.slice(0, open) } : step;
+    for (const cell of Doc.cellsOf(visible)) {
       if (cell.kind === "plot" || cell.kind === "plot3d") issues.push(...plotIssues(cell, [row]));
     }
     return issues;

@@ -152,6 +152,10 @@ Ask the AI to show a calculation as a table or line chart. The table below the c
 
 To check a reusable tool, ask the AI to try examples with known answers. Each example runs in a fresh offline workspace, even with full access enabled. If approval is on, review the inputs and code once for the whole group. The tool list shows how many examples passed when the tool was saved. Other inputs may give different results. Search for `v2` to find second versions. You can still use the earlier version by its ID.
 
+The AI can look for a saved tool by task before writing code. Searching runs no code. If a result differs from the expected answer, the AI can correct the code twice using the original examples. Each correction follows your approval settings. If you decline or both corrections fail, the AI can continue with the built-in explanation tools. The activity record shows each attempt.
+
+For a graph, ask the AI to check a specific slider value. The preview can flag a point, label anchor or shape outside the visible range and identify the relevant axis. The AI can then adjust the graph and check the same value again.
+
 Full access uses Python or Node.js installed on your computer. Code can read and change files, install packages and use the network with your permissions. Only enable it for trusted work. Automatic approval skips future run prompts. The app asks before granting more access. Refresh this section to check activity, stop running programs or remove saved tools. Saved tools keep their source on this computer and follow your current permissions.
 
 Open a workbook PDF from your library. Select the workbook in the library and click "Study with the workbook" to open it in a new tab; the "Reading | Workbook" switch in the reader's top bar also moves between the two modes of the same document. A workbook does not need a translation: when you drop the PDF into the library, click "Import without translating".

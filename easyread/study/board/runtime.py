@@ -16,7 +16,7 @@ from .results import KINDS
 ENV = "NUGUNA_STUDY_PROGRAMS"
 LIMIT = 70  # room.run 이 데스크톱 앱의 답을 기다리는 시간(초)
 
-ACTIONS = ("list", "run", "save", "verify")
+ACTIONS = ("list", "run", "save", "verify", "suggest", "repair")
 LANGUAGES = ("python", "javascript")
 
 MAX_SOURCE = 20_000       # 글자 수
@@ -25,6 +25,7 @@ MAX_TOOL_ID = 80          # 저장된 도구 id
 MAX_INPUT = 32_000        # inputData 로 넘길 JSON 의 UTF-8 바이트
 MAX_OUTPUT = 20_000       # 모델에게 돌려줄 글자 수
 MAX_QUERY = 80            # 목록 검색어
+MAX_TASK = 160
 MAX_LIMIT = 25            # 목록 한 쪽 최대 개수
 DEFAULT_LIMIT = 20        # 목록 기본 쪽 크기
 MAX_CASES = 5             # verify 할 경우 수
@@ -34,6 +35,8 @@ MAX_SAFE_INT = 2**53 - 1  # JS 에서 정확히 다루는 정수 범위
 
 _ALLOWED = {
     "list": {"action", "query", "offset", "limit"},
+    "suggest": {"action", "task"},
+    "repair": {"action", "language", "source"},
     "run": {"action", "language", "source", "toolId", "input", "output"},
     "save": {"action", "language", "source", "name", "baseId", "requireVerified"},
     "verify": {"action", "language", "source", "toolId", "cases"},
@@ -194,11 +197,20 @@ def work(args: dict, paper: str, session: str) -> dict:
         raise Error("arguments must be a JSON object")
     action = args.get("action")
     if not isinstance(action, str) or action not in ACTIONS:
-        raise Error("action must be \"list\", \"run\", \"save\", or \"verify\"")
+        raise Error("action must be one of " + ", ".join(ACTIONS))
     extra = sorted(set(args) - _ALLOWED[action])
     if extra:
         raise Error(f"unexpected field for {action}: {', '.join(extra)}")
     out = {"kind": "program", "paper": str(paper), "session": str(session), "action": action}
+    if action == "suggest":
+        task = args.get("task")
+        if not isinstance(task, str) or not 1 <= len(task.strip()) <= MAX_TASK:
+            raise Error(f"task must be text of 1 to {MAX_TASK} characters")
+        out["task"] = task.strip()
+        return out
+    if action == "repair":
+        _target(args, out, "repair")
+        return out
     if action == "list":
         if "query" in args:
             out["query"] = _query(args["query"])
