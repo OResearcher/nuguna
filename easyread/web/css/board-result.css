@@ -1,0 +1,111 @@
+/* Verified study data result: compact accessible table and optional series chart.
+   Colors reuse the existing study/board tokens, so dark and forced-colors follow automatically. */
+.br {
+  --br-ink: var(--st-ink, var(--ng-text, #1d1d20));
+  --br-soft: var(--st-ink2, var(--ng-muted, #595b62));
+  --br-paper: var(--st-paper, var(--ng-panel, #ffffff));
+  --br-panel: var(--st-inset, var(--ng-drawer, #f2f3f6));
+  --br-line: var(--st-hair, var(--ng-line, #e2e3e8));
+  --br-axis: var(--bd-axis, var(--st-rule, var(--ng-edge, #7b808c)));
+  --br-grid: var(--bd-grid, var(--st-hair, var(--ng-line, #e2e3e8)));
+  --br-accent: var(--st-t-line, var(--ng-accent, #0a72f0));
+  --br-focus: var(--st-focus, var(--ng-focus, #0065d9));
+  --br-warn: var(--st-warn, #8a4b00);
+  --br-warn-bg: var(--st-warn-bg, #fff1dc);
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--br-line);
+  border-radius: var(--st-r-card, var(--ng-radius, 14px));
+  background: var(--br-paper);
+  color: var(--br-ink);
+  font-family: var(--ng-system, system-ui, sans-serif);
+  font-size: 15px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+:root[data-theme="dark"] .br {
+  --br-ink: var(--st-ink, var(--ng-text, #f3f3f7));
+  --br-soft: var(--st-ink2, var(--ng-muted, #b3b5bf));
+  --br-paper: var(--st-paper, var(--ng-panel, #23252a));
+  --br-panel: var(--st-inset, var(--ng-drawer, #2d2f36));
+  --br-line: var(--st-hair, var(--ng-line, #41434b));
+  --br-axis: var(--bd-axis, var(--st-rule, var(--ng-edge, #9da2ac)));
+  --br-grid: var(--bd-grid, var(--st-hair, var(--ng-line, #41434b)));
+  --br-accent: var(--st-t-line, var(--ng-accent, #5ba7ff));
+  --br-focus: var(--st-focus, var(--ng-focus, #8ec4ff));
+  --br-warn: var(--st-warn, #ffcf8f);
+  --br-warn-bg: var(--st-warn-bg, #43321b);
+}
+.br *, .br *::before, .br *::after { box-sizing: border-box; }
+
+.br-head { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 14px; margin: 0 0 10px; min-width: 0; }
+.br-title { flex: 1 1 auto; min-width: 0; margin: 0; color: var(--br-ink); font: 650 1.05em/1.4 var(--ng-system, system-ui, sans-serif); text-wrap: pretty; }
+.br-count { flex: none; color: var(--br-soft); font-size: .78rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.br-chart { margin: 0 0 12px; min-width: 0; }
+.br-legend { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; margin: 0 0 4px; color: var(--br-soft); font-size: .8rem; line-height: 1.4; }
+.br-legend-item { display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; }
+.br-axis-key { flex: none; color: var(--br-accent); font-style: italic; font-weight: 700; }
+.br-axis-col { color: var(--br-ink); overflow-wrap: anywhere; }
+.br-chart-svg { display: block; width: 100%; height: auto; max-width: 100%; aspect-ratio: 480 / 260; overflow: hidden; }
+.br-plot-bg { fill: var(--br-panel); }
+.br-grid-line { stroke: var(--br-grid); stroke-width: 1; }
+.br-axis-line { stroke: var(--br-axis); stroke-width: 1.25; }
+.br-polyline { fill: none; stroke: var(--br-accent); stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.br-point { fill: var(--br-accent); stroke: var(--br-paper); stroke-width: 1.5; }
+.br-chart text { fill: var(--br-soft); stroke: none; font-family: var(--ng-system, system-ui, sans-serif); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+.br-issue { margin: 0 0 10px; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--br-warn) 35%, transparent); border-radius: 8px; background: var(--br-warn-bg); color: var(--br-warn); font-size: .85rem; line-height: 1.45; }
+
+.br-scroll {
+  max-width: 100%;
+  max-height: min(56vh, 26rem);
+  overflow: auto;
+  border: 1px solid var(--br-line);
+  border-radius: var(--st-r-ctl, 10px);
+  background: var(--br-paper);
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-color: var(--br-axis) transparent;
+}
+.br-scroll:focus-visible { outline: 2px solid var(--br-focus); outline-offset: 2px; }
+.br-table { width: 100%; border-collapse: separate; border-spacing: 0; color: var(--br-ink); font-size: .9rem; line-height: 1.45; }
+.br-table th, .br-table td { padding: 7px 12px; text-align: left; vertical-align: top; }
+.br-table thead th { position: sticky; top: 0; z-index: 1; background: var(--br-panel); color: var(--br-soft); border-bottom: 1px solid var(--br-line); font-size: .82rem; font-weight: 650; letter-spacing: .01em; white-space: nowrap; }
+.br-table tbody tr + tr td { border-top: 1px solid var(--br-line); }
+.br-table td { font-variant-numeric: tabular-nums; }
+.br-table .is-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.br-table tbody tr:hover td { background: color-mix(in srgb, var(--br-ink) 4%, transparent); }
+.br-sr { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+@media (max-width: 600px) {
+  .br { padding: 12px; font-size: 14.5px; }
+  .br-head { margin-bottom: 8px; }
+  .br-title { font-size: 1rem; }
+  .br-chart { margin-bottom: 10px; }
+  .br-chart text { font-size: 13px; }
+  .br-legend { font-size: .76rem; gap: 2px 12px; }
+  .br-scroll { max-height: min(60vh, 22rem); }
+  .br-table { font-size: .86rem; }
+  .br-table th, .br-table td { padding: 6px 9px; }
+  .br-table thead th { font-size: .78rem; }
+}
+@media (max-width: 420px) {
+  .br-chart .br-tick.is-mid { display: none; }
+}
+@media (forced-colors: active) {
+  .br, .br-scroll, .br-issue { border-color: CanvasText; }
+  .br-issue { background: Canvas; color: CanvasText; }
+  .br-plot-bg { fill: Canvas; }
+  .br-grid-line { stroke: GrayText; }
+  .br-axis-line { stroke: CanvasText; }
+  .br-polyline { stroke: Highlight; }
+  .br-point { fill: Highlight; stroke: Canvas; }
+  .br-chart text, .br-table thead th, .br-table td, .br-title, .br-axis-col, .br-count { fill: CanvasText; color: CanvasText; }
+  .br-table thead th { background: Canvas; border-bottom-color: CanvasText; }
+  .br-table tbody tr + tr td { border-top-color: CanvasText; }
+  .br-scroll:focus-visible { outline-color: Highlight; }
+}
