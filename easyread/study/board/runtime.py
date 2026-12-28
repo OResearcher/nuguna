@@ -21,9 +21,12 @@ MAX_NAME = 80             # 저장할 도구 이름
 MAX_TOOL_ID = 80          # 저장된 도구 id
 MAX_INPUT = 32_000        # inputData 로 넘길 JSON 의 UTF-8 바이트
 MAX_OUTPUT = 20_000       # 모델에게 돌려줄 글자 수
+MAX_QUERY = 80            # 목록 검색어
+MAX_LIMIT = 25            # 목록 한 쪽 최대 개수
+DEFAULT_LIMIT = 20        # 목록 기본 쪽 크기
 
 _ALLOWED = {
-    "list": {"action"},
+    "list": {"action", "query", "offset", "limit"},
     "run": {"action", "language", "source", "toolId", "input"},
     "save": {"action", "language", "source", "name"},
 }
@@ -82,6 +85,27 @@ def _tool_id(value) -> str:
     return tool_id
 
 
+def _query(value) -> str:
+    if not isinstance(value, str):
+        raise Error("query must be text")
+    query = value.strip()
+    if len(query) > MAX_QUERY:
+        raise Error(f"query is too long; at most {MAX_QUERY} characters")
+    return query
+
+
+def _offset(value) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise Error("offset must be an integer of at least 0")
+    return value
+
+
+def _limit(value) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= MAX_LIMIT:
+        raise Error(f"limit must be an integer from 1 to {MAX_LIMIT}")
+    return value
+
+
 def _input(value):
     try:
         raw = json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
@@ -106,6 +130,12 @@ def work(args: dict, paper: str, session: str) -> dict:
         raise Error(f"unexpected field for {action}: {', '.join(extra)}")
     out = {"kind": "program", "paper": str(paper), "session": str(session), "action": action}
     if action == "list":
+        if "query" in args:
+            out["query"] = _query(args["query"])
+        if "offset" in args:
+            out["offset"] = _offset(args["offset"])
+        if "limit" in args:
+            out["limit"] = _limit(args["limit"])
         return out
     if action == "run":
         has_source, has_tool = args.get("source") is not None, args.get("toolId") is not None
