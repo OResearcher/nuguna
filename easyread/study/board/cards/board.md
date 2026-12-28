@@ -99,7 +99,7 @@ row 5 4
 
 ## 값과 함수
 - `a = 1 in [0, 5] step 0.1 { color: orange, label: "빠르기" }` — 슬라이더. 그 단계의 칸이 쓰는 것만 화면에 나옵니다. 색을 정하면 글·수식·슬라이더에서 같은 색이 됩니다.
-- `t = 0 in [0, 6] step 0.05 { play }` — 시계처럼 저절로 흐르는 값.
+- `t = 0 in [0, 6] step 0.05 { play, label: "시간(초)" }` — 한 단계의 공통 시계. 재생·일시정지, 한 칸 이동, 속도 변경, 초기화와 설정 저장이 자동으로 붙습니다. 재생 속도는 화면의 속도이고 실제 시간은 식으로 계산합니다. 동작 줄이기 설정에서는 멈춘 채로 열립니다.
 - `k = 2a + 1` — 계산한 값(슬라이더 없음). `f(t) = e^(-a t)` — 함수. 두 변수도 됩니다: `g(x, y) = x y`.
 - 식: `2x`, `a x`, `sin x`, `e^(-a t)`, `|x|`, `sqrt()`, `pi`, `e`. 붙여 쓴 두 글자 이름은 하나의 이름이니 곱은 띄어 씁니다(`a t`).
 - 함수: sin cos tan asin acos atan atan2 sinh cosh tanh exp ln log sqrt abs floor ceil round sign min max mod heaviside.

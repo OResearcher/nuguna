@@ -24,6 +24,24 @@ class Base(unittest.TestCase):
 
 
 class OpsTest(Base):
+    def test_simulation_snapshot_reopen_delete_and_replay(self):
+        row = {"id": "a-1", "created": 1234, "values": {"v": 20, "p": 0.5}, "speed": 0.25}
+        op = {"op": "simulation", "problem": "p012-01", "scene": "flight", "version": 2, "at": T1, "rows": [row]}
+        files.post_state(self.ws, [op, dict(op, version=3)])
+        files.post_state(self.ws, [dict(op, at=T2, rows=[])])
+        state = files.load_state(self.ws)
+        self.assertEqual(files.apply_ops(state, [op, dict(op, version=3)]), [])
+        self.assertEqual(state["simulations"]["p012-01/2/flight"]["rows"], [])
+        self.assertEqual(state["simulations"]["p012-01/3/flight"]["rows"], [row])
+        for rows in ([dict(row, source="code")], [dict(row, speed=True)], [dict(row, values={"v": float("inf")})],
+                     [row, row], [dict(row, id=str(i)) for i in range(6)]):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                files.post_state(self.ws, [dict(op, version=4), dict(op, rows=rows)])
+        self.assertEqual(files.load_state(self.ws), state)
+        files.apply_ops(state, [dict(op, version=i, at=T3) for i in range(4, 36)])
+        self.assertEqual(len(state["simulations"]), 30)
+        self.assertNotIn("p012-01/2/flight", state["simulations"])
+
     def test_empty_state_has_contract_keys(self):
         self.assertEqual(set(files.empty_state()), {"schema", "rev", "settings", "settings_at", "at", "marks", "seen", "whys", "fixes"})
 

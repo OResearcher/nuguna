@@ -8,7 +8,7 @@ const { test } = require("node:test");
 const read = (p) => fs.readFileSync(path.resolve(__dirname, "..", "..", p), "utf8");
 const ctx = vm.createContext({ console, setTimeout, clearTimeout, performance });
 ctx.window = ctx.self = ctx.globalThis = ctx;
-for (const f of ["vendor/study-plot.js", "vendor/katex/katex.min.js", "js/study/board-symbols.js", "js/study/board-pieces.js", "js/study/board-doc.js"]) vm.runInContext(read("easyread/web/" + f), ctx);
+for (const f of ["vendor/study-plot.js", "vendor/katex/katex.min.js", "js/study/board-symbols.js", "js/study/board-pieces.js", "js/study/board-dependencies.js", "js/study/board-doc.js"]) vm.runInContext(read("easyread/web/" + f), ctx);
 const Pieces = ctx.StudyBoardPieces;
 const HEAD = "title 제목\nR = 3 in [1, 6] { color: orange, label: \"저항\" }\n\n=== a 단계\neq\n";
 const parse = (body) => ctx.StudyBoardDoc.parse(HEAD + body);

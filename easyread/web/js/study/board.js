@@ -231,8 +231,12 @@
     const all = () => { const out = {}; env.names.forEach(({ name }) => { if (!(name in out)) try { out[name] = Plot.liveValue(name, env.doc)(values); } catch (e) { /* 함수 */ } }); return out; };
     const sliders = Object.fromEntries(step.uses.map((n) => [n, params.get(n)]).map(([n, p]) => [n, { min: p.min, max: p.max, step: p.step }]));
     const live = (up) => { if (up) updates.push(up); };
-    const ctx = { step, el, all, report, set };
-    let playing = new Map(), dead = false, frame = 0, glideFrame = 0;
+    const ctx = { step, el, all, report, set(patch, done) { stop(Object.keys(patch)); set(patch, done); } };
+    let simulation, dead = false, frame = 0, glideFrame = 0;
+    const clock = step.uses.find(n => params.get(n).play);
+    const playing = root.StudyBoardClock.create({
+      params, read: () => values, write: (patch, done) => set(patch, done, true), paint: paintPlay,
+    });
     const tools = opts.quiet ? null : root.StudyPractice?.controls({ first, values, step, live, t, Plot });
 
     function clamp(p, v) { return Math.min(p.max, Math.max(p.min, v)); }
@@ -293,11 +297,19 @@
         box.setAttribute("aria-label", cell.dimension === 3 ? t("三维图，可以拖动旋转") : t("图，可以拖动和缩放"));
         /* 원고의 줄은 요소가 화면에 붙은 뒤에 그린다: 폭을 알아야 한다 */
         later.push(() => {
-          const plot = Plot.mountPlot(box, { source: cell.source, defines: cell.defines, values, height: cell.height || (inRow ? 300 : 360), sliders, onPull: (v, done) => { stop(Object.keys(v)); set(v, done); } });
+          const used = Doc.paramsFor(step, cell);
+          // Scene retains its input until the next draw. Write only to the inactive buffer.
+          let front = { ...values }, back = { ...values };
+          const plot = Plot.mountPlot(box, { source: cell.source, defines: cell.defines, values: front, height: cell.height || (inRow ? 300 : 360), sliders, onPull: (v, done) => { stop(Object.keys(v)); set(v, done); } });
           plots.push({ plot, cell });
           tools?.plot(box, cell);
           pictures.push({ box, cell, redraw: () => plot.resize() });
-          live(() => plot.setValues(Object.assign({}, values)));
+          if (used.length) live(() => {
+            if (!used.some(n => front[n] !== values[n])) return;
+            Object.assign(back, values);
+            plot.setValues(back);
+            const previous = front; front = back; back = previous;
+          });
         });
         return box;
       },
@@ -451,7 +463,11 @@
         label.htmlFor = input.id = id; out.htmlFor = id;
         Object.assign(input, { type: "range", min: p.min, max: p.max, step: "any" });
         play.type = "button";
-        input.addEventListener("input", () => { stop([name]); set({ [name]: snap(p, input.valueAsNumber) }); });
+        input.addEventListener("input", () => {
+          const next = snap(p, input.valueAsNumber);
+          stop([name]);
+          set({ [name]: next });
+        });
         input.addEventListener("change", () => set({}, true));
         input.addEventListener("keydown", (e) => {
           const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10 }[e.key];
@@ -461,39 +477,42 @@
         play.addEventListener("click", () => (playing.has(name) ? stop([name]) : start(name)));
         row.append(label, input, out, play);
         bar.append(row);
+        let displayed;
         const paint = () => {
+          if (displayed === values[name]) return;
+          displayed = values[name];
           input.value = values[name]; out.textContent = Plot.formatValue(values[name]);
           input.style.setProperty("--fill", ((values[name] - p.min) / (p.max - p.min)) * 100 + "%");
           input.setAttribute("aria-valuetext", out.textContent);
         };
-        rows.set(name, { play, paint }); live(paint); paint(); paintPlay(name);
+        rows.set(name, { play }); live(paint); paint(); paintPlay(name);
+        if (name === clock && !opts.quiet) { play.hidden = true; row.classList.add("is-timeline"); }
       });
-      const reset = node("button", "bd-link bd-reset", icon(ICON.reset) + esc(t("恢复初始值")));
-      reset.type = "button"; reset.addEventListener("click", () => { stop(); set(first, true); });
-      bar.append(reset); live(() => { reset.hidden = step.uses.every((n) => values[n] === first[n]); }); reset.hidden = step.uses.every((n) => values[n] === first[n]);
+      if (clock && !opts.quiet) {
+        simulation = root.StudyBoardSimulation.mount({ params, names: step.uses, values, first, set, stop, start,
+          clock: playing, storage: opts.simulation, t });
+        bar.append(simulation.el);
+      } else {
+        const reset = node("button", "bd-link bd-reset", icon(ICON.reset) + esc(t("恢复初始值")));
+        reset.type = "button"; reset.addEventListener("click", () => { stop(); set(first, true); });
+        bar.append(reset); live(() => { reset.hidden = step.uses.every((n) => values[n] === first[n]); });
+      }
       tools?.changes(bar);
       return bar;
     }
     function paintPlay(name) {
       const b = rows.get(name).play, on = playing.has(name), text = on ? t("暂停") : t("自动播放");
       b.innerHTML = icon(on ? ICON.pause : ICON.play); b.title = text; b.setAttribute("aria-label", text + " " + name);
+      if (name === clock) simulation?.paint();
     }
     /* 시계처럼 흐르는 값（play）은 처음부터 끝까지 되풀이하고, 나머지는 오갔다 한다 */
     function start(name) {
-      const p = params.get(name), span = 7000, hold = 900, begun = performance.now(), at = (values[name] - p.min) / (p.max - p.min);
-      const tick = (now) => {
-        if (dead) return;
-        const past = now - begun;
-        let k;
-        if (p.play) { const loop = (past + (at < 0.999 ? at : 0) * span) % (span + hold); k = Math.min(1, loop / span); } else { const turn = (past / span + at / 2) % 1; k = turn < 0.5 ? turn * 2 : 2 - turn * 2; }
-        set({ [name]: p.min + (p.max - p.min) * k });
-        playing.set(name, requestAnimationFrame(tick));
-      };
-      playing.set(name, requestAnimationFrame(tick)); paintPlay(name);
+      cancelAnimationFrame(glideFrame); glideFrame = 0;
+      playing.start(name);
     }
     function stop(names) {
       cancelAnimationFrame(glideFrame); glideFrame = 0;
-      (names || [...playing.keys()]).forEach((name) => { if (!playing.has(name)) return; cancelAnimationFrame(playing.get(name)); playing.delete(name); set({ [name]: snap(params.get(name), values[name]) }, true); paintPlay(name); });
+      playing.stop(names);
     }
 
     /* ---------- 펼치기 ---------- */
@@ -523,8 +542,9 @@
     el.addEventListener("pointerover", lit); el.addEventListener("pointerleave", lit);
     if (env.symbols && env.symbols.size) Symbols.tips(el, env.symbols, { unit: unitWords, write: (box, text) => { const up = writeRich(box, text, env); if (up) up(values); } });
     Pieces.focus(el, spotlight);
-    const clock = step.uses.find((n) => params.get(n).play);
-    if (clock && !opts.quiet && !still()) start(clock);
+    const pauseHidden = () => { if (document.hidden) stop(); };
+    if (!opts.quiet) document.addEventListener("visibilitychange", pauseHidden);
+    if (simulation && !still() && !document.hidden && !Object.hasOwn(opts.values || {}, clock)) start(clock);
 
     const mine = (cell, line) => (line > cell.defines ? cell.lines[line - 1 - cell.defines].n : cell.line);
     return {
@@ -539,7 +559,13 @@
         return seen;
       },
       flush: () => { refresh(); plots.forEach(({ plot }) => plot.flush()); },
-      destroy() { dead = true; tools?.destroy(); cancelAnimationFrame(glideFrame); playing.forEach((id) => cancelAnimationFrame(id)); cancelAnimationFrame(frame); plots.forEach(({ plot }) => plot.destroy()); codes.forEach((c) => c.destroy()); el.remove(); },
+      destroy() {
+        dead = true;
+        document.removeEventListener("visibilitychange", pauseHidden);
+        playing.destroy(); simulation?.destroy(); tools?.destroy();
+        cancelAnimationFrame(glideFrame); cancelAnimationFrame(frame);
+        plots.forEach(({ plot }) => plot.destroy()); codes.forEach(c => c.destroy()); el.remove();
+      },
     };
   }
 

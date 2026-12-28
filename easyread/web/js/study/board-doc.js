@@ -4,8 +4,8 @@
    오류 글은 AI 가 읽고 고치는 것이라 영어 한 줄이다. */
 (function (root, make) {
   if (typeof module === "object" && module.exports) module.exports = make;
-  else root.StudyBoardDoc = make(root.StudyPlot, root.StudyBoardSymbols, root.StudyBoardPieces);
-})(typeof self !== "undefined" ? self : this, function (Plot, Symbols, Pieces) {
+  else root.StudyBoardDoc = make(root.StudyPlot, root.StudyBoardSymbols, root.StudyBoardPieces, root.StudyBoardDependencies);
+})(typeof self !== "undefined" ? self : this, function (Plot, Symbols, Pieces, Dependencies) {
   "use strict";
   const CELLS = ["plot", "plot3d", "eq", "text", "note", "ask", "goal", "svg", "table", "result", "photo", "code", "row", "symbols"];
   const BLOCK_ONLY = ["plot", "plot3d", "svg", "table", "code", "row", "symbols"];
@@ -36,10 +36,14 @@
       if (st.attributes.color) colors[st.name] = st.attributes.color;
       if (st.type !== "parameter" || !st.range) continue;
       const min = number(st.range.min), max = number(st.range.max), value = number(st.value);
-      if (!(max > min) || !Number.isFinite(value)) { errors.push({ line: at(st.line), message: `The range of ${st.name} does not work` }); continue; }
+      if (!(max > min) || !Number.isFinite(max - min) || !Number.isFinite(value)) { errors.push({ line: at(st.line), message: `The range of ${st.name} does not work` }); continue; }
       if (value < min || value > max) errors.push({ line: at(st.line), message: `${st.name} = ${value} is outside its own range [${min}, ${max}]` });
       if (!colors[st.name]) colors[st.name] = AUTO[auto++ % AUTO.length];
       const given = st.step ? number(st.step) : NaN;
+      if (st.step && (!Number.isFinite(given) || given <= 0)) {
+        errors.push({ line: at(st.line), message: `The step of ${st.name} must be a positive finite number` });
+        continue;
+      }
       params.push({ name: st.name, min, max, value, step: given > 0 ? given : niceStep(min, max), label: (st.attributes.label || "").replace(new RegExp("^" + st.name + "\\s*[:=]\\s*"), ""), play: !!st.attributes.play, line: at(st.line) });
     }
     return { doc, errors, params, colors, defs, names: doc.statements.filter((s) => s.name).map((s) => ({ name: s.name, line: at(s.line) })) };
@@ -406,22 +410,42 @@
   const unknown = (message) => (/^(Unknown name|Expected|Nothing to plot|Unexpected|Only values)/.test(message) ? message + `. A cell line starts with one of: ${CELLS.join(", ")}` : message);
   const cellsOf = (step) => step.parts.flat().flatMap((c) => (c.kind === "row" ? c.cells || [] : [c]));
 
-  /* 이 단계의 칸이 실제로 쓰는 슬라이더. 안 쓰는 슬라이더는 보이지 않는다 */
-  function usedParams(step) {
-    const env = step.env, defs = new Map();
-    env.defs.forEach((d) => { const m = /^([A-Za-z]\w*)\s*(?:=|\()(.*)$/.exec(d.text); if (m) defs.set(m[1], m[2]); });
+  /* 이 단계의 글을 훑어 쓰인 이름을 찾는 도우미. 그래프 칸은 Plot 이 읽은 식을 따로 훑는다 */
+  function paramResolver(step) {
+    const defs = new Map();
+    step.env.defs.forEach((d) => { const m = /^([A-Za-z]\w*)\s*(?:=|\()(.*)$/.exec(d.text); if (m) defs.set(m[1], m[2]); });
     const names = [...defs.keys()].sort((a, b) => b.length - a.length), used = new Set();
     const visit = (text) => names.forEach((name) => {
       if (!used.has(name) && new RegExp("(^|[^A-Za-z_])" + name + "(?![A-Za-z0-9_])").test(text)) { used.add(name); visit(defs.get(name)); }
     });
+    return { used, visit };
+  }
+  function scanCellParams(cell, visit) {
+    if (cell.kind === "plot" || cell.kind === "plot3d" || cell.kind === "svg" || cell.kind === "code") visit(cell.lines.map((l) => l.text).join("\n"));
+    else if (cell.kind === "goal") visit(cell.lines.map((l) => l.text.split("|")[0]).join("\n"));
+    else live(cell).forEach(({ text }) => (text || "").replace(/\{\{([^{}]+)\}\}/g, (_, e) => visit(e)));
+  }
+  function usedParams(step) {
+    const finder = paramResolver(step);
     cellsOf(step).forEach((c) => {
-      if (c.kind === "plot" || c.kind === "plot3d" || c.kind === "svg" || c.kind === "code") visit(c.lines.map((l) => l.text).join("\n"));
-      else if (c.kind === "goal") visit(c.lines.map((l) => l.text.split("|")[0]).join("\n"));
-      live(c).forEach(({ text }) => (text || "").replace(/\{\{([^{}]+)\}\}/g, (_, e) => visit(e)));
+      if (c.kind === "plot" || c.kind === "plot3d") paramsFor(step, c).forEach((name) => finder.used.add(name));
+      else scanCellParams(c, finder.visit);
     });
-    return env.params.filter((p) => used.has(p.name)).map((p) => p.name);
+    return step.env.params.filter((p) => finder.used.has(p.name)).map((p) => p.name);
   }
 
+  function paramsFor(step, cell) {
+    if (!step || !cell) return [];
+    if (cell.kind === "row") {
+      const used = new Set();
+      (cell.cells || []).forEach((c) => paramsFor(step, c).forEach((name) => used.add(name)));
+      return step.env.params.filter((p) => used.has(p.name)).map((p) => p.name);
+    }
+    if (cell.kind === "plot" || cell.kind === "plot3d") return Dependencies.plotParams(step, cell, plotDocs.get(cell)).slice();
+    const finder = paramResolver(step);
+    scanCellParams(cell, finder.visit);
+    return step.env.params.filter((p) => finder.used.has(p.name)).map((p) => p.name);
+  }
   // A partial answer is valid only under the assumptions used to author it.
   // Preserve unrelated user choices. Restore defaults if the goal no longer holds.
   function goalTarget(cell, values, defaults) {
@@ -431,5 +455,5 @@
     return cell.done(target) ? target : null;
   }
 
-  return { parse, condition, plotOf: cell => plotDocs.get(cell), goalTarget, holes: REF, colorOf, texRefs, COLORS, CELLS, cellsOf, MAX_STEPS };
+  return { parse, condition, plotOf: cell => plotDocs.get(cell), paramsFor, goalTarget, holes: REF, colorOf, texRefs, COLORS, CELLS, cellsOf, MAX_STEPS };
 });

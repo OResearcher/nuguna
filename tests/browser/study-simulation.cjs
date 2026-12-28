@@ -1,0 +1,164 @@
+// Real workbook, HTTP state and browser. No API keys, live model, or user library.
+const assert = require("node:assert/strict");
+const { spawn, execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { createInterface } = require("node:readline");
+const { chromium } = require(process.env.PLAYWRIGHT || "playwright");
+const root = path.resolve(__dirname, "../..");
+const python = process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
+
+async function serve(env, run) {
+  const proc = spawn(python, ["-u", "-m", "easyread", "serve", "--port", "0"],
+    { cwd: root, env, windowsHide: true, stdio: ["ignore", "pipe", "inherit"] });
+  const exited = new Promise((resolve, reject) => {
+    proc.once("error", reject);
+    proc.once("exit", resolve);
+  });
+  let timer;
+  try {
+    const lines = createInterface({ input: proc.stdout });
+    const url = await Promise.race([
+      new Promise(resolve => lines.on("line", line => {
+        const match = line.match(/http:\/\/127\.0\.0\.1:\d+/);
+        if (match) resolve(match[0]);
+      })),
+      exited.then(code => { throw Error("Server exited " + code); }),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(Error("Server startup timeout")), 30000); }),
+    ]);
+    await run(url);
+  } finally {
+    clearTimeout(timer);
+    if (proc.exitCode === null) proc.kill();
+    await exited;
+  }
+}
+
+async function main() {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "nuguna-simulation-"));
+  const library = path.join(home, "library");
+  const env = { ...process.env, PYTHONUTF8: "1", EASYREAD_HOME: home, EASYREAD_LIBRARY: library };
+  const errors = [];
+  let browser;
+  try {
+    fs.writeFileSync(path.join(home, "config.json"), JSON.stringify({ engine: "none", check_updates: false, lang: "ko" }));
+    const pid = execFileSync(python, ["-m", "tests.study.sample", library], { cwd: root, env, encoding: "utf8" }).trim();
+    // A single exercise keeps prefetch from requesting an unrelated AI lesson.
+    const sheet = path.join(library, pid, "study/pages/page-012.json");
+    const book = JSON.parse(fs.readFileSync(sheet, "utf8"));
+    book.problems = book.problems.filter(p => p.id === "p012-01");
+    fs.writeFileSync(sheet, JSON.stringify(book));
+    const file = path.join(library, pid, "study/boards/p012-01/board.json");
+    const card = fs.readFileSync(path.join(root, "easyread/study/board/cards/mechanics.md"), "utf8");
+    const source = card.split("```board")[1].split("```")[0].trim();
+    const board = JSON.parse(fs.readFileSync(file, "utf8"));
+    fs.writeFileSync(file, JSON.stringify({ ...board, source, steps: [{ id: "flight", title: "거리" }] }));
+    browser = await chromium.launch(process.env.BROWSER_CHANNEL ? { channel: process.env.BROWSER_CHANNEL } : {});
+    async function open(url, width) {
+      const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+      if (width === 1280) {
+        // The vendor bundle exports read-only getters. Instrument a writable facade before board.js loads.
+        await page.route("**/web/js/study/board.js*", async route => {
+          const response = await route.fetch();
+          await route.fulfill({ response, body: "window.StudyPlot = { ...window.StudyPlot };\n" + await response.text() });
+        });
+      }
+      page.setDefaultTimeout(9500);
+      page.on("pageerror", error => { errors.push(error.message); console.error(error); });
+      page.on("response", response => {
+        if (response.status() >= 400 && response.url().includes("/study/")) errors.push(response.url());
+      });
+      await page.goto(url + "/study/" + pid);
+      await page.waitForFunction(() => !!window.PR?.study?.data);
+      await page.evaluate(() => PR.study.go({ mode: "learn", problem: "p012-01", scene: "flight" }));
+      await page.waitForSelector(".bd-slider.is-timeline");
+      if (process.env.NUGUNA_SCREENSHOTS) {
+        await page.evaluate(() => document.fonts.ready);
+        await page.locator(".bd-sliders").screenshot({ path: path.join(process.env.NUGUNA_SCREENSHOTS, width + ".png") });
+      }
+      return page;
+    }
+    const state = page => page.evaluate(() => PR.studyLesson.state().board.values());
+    const action = (page, name) => page.locator('[data-bt-action="' + name + '"]').click();
+    const speed = page => page.locator('[data-bt-role="speed"]');
+    const presets = page => page.locator('[data-bt-role="presets"]');
+    const flush = async page => assert.equal(await page.evaluate(() => PR.study.flush()), true);
+    await serve(env, async url => {
+      const page = await open(url, 1280);
+      assert.equal((await state(page)).p, 0);
+      await action(page, "toggle");
+      await page.waitForFunction(() => PR.studyLesson.state().board.values().p > 0.02);
+      await action(page, "toggle");
+      await action(page, "reset");
+      await action(page, "step-forward");
+      assert.equal((await state(page)).p, 0.01);
+      await action(page, "step-back");
+      assert.equal((await state(page)).p, 0);
+      await page.locator(".is-timeline input").press("End");
+      assert.equal((await state(page)).p, 1);
+      await page.locator(".is-timeline input").press("Home");
+      assert.equal((await state(page)).p, 0);
+      await page.evaluate(() => PR.studyLesson.state().board.set({ p: 0.5 }));
+      const numbers = await page.locator(".bd-text .bd-live").allTextContents();
+      assert.equal(Number(numbers[1]), 10);
+      assert.equal(Number(numbers[2]), 40);
+      await page.locator(".bd-n-a input").press("ArrowRight");
+      assert.equal((await state(page)).a, 46);
+      await speed(page).selectOption("0.5");
+      await action(page, "save");
+      assert.equal(await presets(page).locator("option").count(), 2);
+      assert.ok(await presets(page).inputValue());
+      await action(page, "reset");
+      assert.equal((await state(page)).a, 45);
+      assert.equal(await speed(page).inputValue(), "1");
+      await flush(page);
+      // Count submissions at the actual renderer boundary, not just dependency predictions.
+      const draws = await page.evaluate(() => {
+        const plot = window.StudyPlot, original = plot.mountPlot;
+        const host = document.body.appendChild(document.createElement("div"));
+        const calls = [[], []];
+        let next = 0, mounted;
+        plot.mountPlot = (...args) => {
+          const handle = original(...args), i = next++;
+          return { ...handle, setValues(values) { calls[i].push(values); handle.setValues(values); } };
+        };
+        try {
+          const doc = StudyBoard.parse("title 실험\n=== one 비교\nt = 0 in [0, 1] step 0.1 { play }\na = 1 in [0, 2]\nplot\n  y = t x\nplot\n  y = a x\n");
+          if (doc.errors.length) throw Error(JSON.stringify(doc.errors));
+          mounted = StudyBoard.mount(host, doc.steps[0], { quiet: true });
+          if (next !== 2) throw Error("Both plot handles must be instrumented");
+          for (let i = 1; i <= 30; i++) mounted.set({ t: i / 30 }, false);
+          mounted.flush();
+          return calls.map(frames => [frames.length, new Set(frames).size]);
+        } finally {
+          mounted?.destroy();
+          plot.mountPlot = original;
+          host.remove();
+        }
+      });
+      assert.deepEqual(draws, [[30, 2], [0, 0]]);
+      await page.close();
+    });
+    await serve(env, async url => {
+      const page = await open(url, 320);
+      const overflow = await page.locator(".bd-sliders").evaluate(el => el.scrollWidth - el.clientWidth);
+      assert.ok(overflow <= 2, "slider overflow " + overflow);
+      await presets(page).selectOption({ index: 1 });
+      await action(page, "load");
+      assert.deepEqual(await state(page), { a: 46, v: 20, g: 10, p: 0.5 });
+      assert.equal(await speed(page).inputValue(), "0.5");
+      assert.equal(await page.locator('[data-bt-action="toggle"]').getAttribute("data-bt-state"), "paused");
+      await action(page, "remove");
+      assert.equal(await presets(page).locator("option").count(), 1);
+      await flush(page);
+      await page.close();
+    });
+    assert.deepEqual(errors, []);
+    console.log("PASS workbook simulation and restart");
+  } finally {
+    await browser?.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });

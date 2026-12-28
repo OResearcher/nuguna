@@ -11,7 +11,7 @@
 
   /* state: idle · loading · empty（해설 없음） · making（해설 없이 만드는 중. 원고가 있으면 doc） · ready */
   let cur = blank(""), seq = 0, lastMode = "", peekTimer = 0;
-  const kept = new Map();  // "문제/단계" → {values, open, answers}: 앞뒤로 오가도 움직여 둔 그대로
+  const kept = new Map();  // Keep navigation state within the same version of a step.
   function blank(id) { return { id, state: "idle", lesson: null, doc: null, steps: [], idx: 0, photo: null, board: null, shown: "", menu: false, follow: true, peek: false }; }
 
   /* ---------- 자리 ---------- */
@@ -22,7 +22,12 @@
   function neighbor(d) { const l = order(), i = l.findIndex((p) => p.id === cur.id); return l[i + d] || null; }
   const live = () => S().jobFor("lesson", cur.id);
   const anchorOf = (step) => PR.studyAnchor.encode({ problem: cur.id, scene: step.id });
-  const keepOf = (step) => { const k = cur.id + "/" + step.id; if (!kept.has(k)) kept.set(k, { values: {}, open: 1, answers: {} }); return kept.get(k); };
+  function keepOf(step, draft) {
+    const key = cur.id + "/" + step.id, version = draft ? null : cur.lesson?.version;
+    if (!kept.has(key) || kept.get(key).version !== version)
+      kept.set(key, { version, values: {}, open: 1, answers: {} });
+    return kept.get(key);
+  }
 
   /* ---------- 위: 단계 이름, 몇 번째, 정답, ⋯, 단계마다 한 칸 ---------- */
   function routeHtml() {
@@ -54,8 +59,9 @@
   function drop() { if (cur.board) { cur.board.destroy(); cur.board = null; } cur.shown = ""; }
   const sourceOf = (step) => cur.doc.source.split("\n").slice(step.line - 1, step.end).join("\n");
   /* 같은 단계를 다시 그릴 까닭이 있는지: 그 단계의 글이나 모두가 쓰는 정의가 바뀌었나 */
+  const timed = step => step.env.params.some(p => p.play && step.uses.includes(p.name));
   const sigOf = step => JSON.stringify([step.id, sourceOf(step), step.env.defs, step.env.params,
-    cur.state === "ready" && !cur.peek]);
+    cur.state === "ready" && !cur.peek, timed(step) ? cur.lesson?.version : null]);
 
   function barHtml() {
     const job = live();
@@ -102,11 +108,12 @@
     const step = cur.steps[i], sig = sigOf(step), moved = cur.shown !== sig, same = cur.board && cur.board.step.id === step.id, top = scene.scrollTop;
     cur.idx = i;
     if (moved) {
-      const keep = keepOf(step), draft = cur.state !== "ready" || cur.peek;
+      const draft = cur.state !== "ready" || cur.peek, keep = keepOf(step, draft);
       drop();
       scene.innerHTML = '<h1 class="st-title" data-st-text aria-live="polite">' + rich(step.title) + '</h1><div class="st-board"></div>' + helpHtml();
       if (!draft) scene.setAttribute("data-st-anchor", anchorOf(step)); else scene.removeAttribute("data-st-anchor");
       cur.board = B().mount($(".st-board"), step, {
+        simulation: !draft && timed(step) ? S().simulation(cur.id, cur.lesson?.version, step.id) : null,
         values: keep.values, open: draft ? 99 : keep.open, answers: keep.answers, photo: (box) => window.StudyClip.image(cur.photo, box),
         onValues: (values) => { keep.values = values; cur.touched = true; },
         onOpen: (n, el) => { keep.open = n; paintFoot(); if (el) show(el); },
@@ -210,7 +217,6 @@
     if (token !== seq) return;
     cur.photo = (d && d.photo) || cur.photo;
     if (!d || !d.lesson) return d && d.draft && live() ? takeDraft(d.draft) : paintEmpty();
-    if (cur.lesson && cur.lesson.version !== d.lesson.version) [...kept.keys()].forEach((k) => { if (k.startsWith(id + "/")) { kept.get(k).open = 1; kept.get(k).answers = {}; kept.get(k).picked = null; } });
     cur.lesson = d.lesson; cur.peek = false; cur.state = "ready";
     if (!read(d.lesson)) return paintEmpty(t("读不出这个讲解"));
     renderStep(); watchDraft();
