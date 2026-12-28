@@ -88,7 +88,7 @@
     const weak = topics.slice(0, 3).map(({ topic, count, id }) =>
       '<button class="st-quiet" data-open="' + esc(id) + '">' + esc(t("再练习：{topic} · {n} 题", { topic, n: count })) + '</button>').join("");
     const html = '<div>' + resume + review + '<button class="sf-btn" data-st-answers aria-pressed="' + S.showAnswers + '">' +
-      esc(t(S.showAnswers ? "隐藏答案" : "显示答案")) + '</button></div>' + (weak ? '<div>' + weak + '</div>' : "");
+      esc(S.showAnswers ? t("隐藏答案") : t("显示答案")) + '</button></div>' + (weak ? '<div>' + weak + '</div>' : "");
     if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
   }
   PR.on("study-now", now => { if (now.mode === "find") quickStart(); });

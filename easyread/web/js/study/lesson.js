@@ -33,7 +33,7 @@
       "><b>" + (i + 1) + ". " + rich(s.title) + "</b></button></div>").join("");
     return '<div class="st-route-top"><button type="button" class="st-step-name" data-st-steps aria-haspopup="true" aria-expanded="' + cur.menu + '"><span>' + rich(now.title) + "</span>" + svg(ICON.down) + "</button>" +
       '<span class="st-route-n">' + (cur.idx + 1) + " / " + cur.steps.length + "</span>" +
-      '<span class="st-route-end">' + (goal ? '<button type="button" class="st-answer-toggle" data-st-answers aria-pressed="' + !!S().showAnswers + '" title="' + esc(t(S().showAnswers ? "隐藏答案" : "显示答案")) + '">' +
+      '<span class="st-route-end">' + (goal ? '<button type="button" class="st-answer-toggle" data-st-answers aria-pressed="' + !!S().showAnswers + '" title="' + esc(S().showAnswers ? t("隐藏答案") : t("显示答案")) + '">' +
         (S().showAnswers ? '<span class="st-goal-label">' + esc(t("正确答案")) + '</span><span class="st-goal">' + S().rich(goal) + "</span>" : esc(t("显示答案"))) + '</button>' : "") +
       (cur.state === "ready" ? '<button type="button" class="st-icon" data-st-more aria-haspopup="true" aria-expanded="false" aria-label="' + esc(t("讲解的更多操作")) + '" title="' + esc(t("讲解的更多操作")) + '">' + svg(ICON.more) + "</button>" : "") + "</span></div>" +
       '<div class="st-track"><span class="st-track-g" style="--n:1">' + track + "</span></div>" +
@@ -79,17 +79,17 @@
     S().tick();
   }
   const hints = [
-    ["给我提示", "请只给我下一步的提示，不要透露答案。"],
-    ["简单一点", "请用生活中的例子，更简单地解释这一步。"],
-    ["符号和单位", "请逐个解释这一步的符号、单位和它们在图中的位置。"],
-    ["为什么这样算？", "请解释这一步为什么用这个公式，并把中间的计算写出来。"],
-    ["哪里想错了？", "请根据我的选择和图中的数值，帮我找出容易混淆的地方。"],
+    { label: () => t("给我提示"), draft: () => t("请只给我下一步的提示，不要透露答案。") },
+    { label: () => t("简单一点"), draft: () => t("请用生活中的例子，更简单地解释这一步。") },
+    { label: () => t("符号和单位"), draft: () => t("请逐个解释这一步的符号、单位和它们在图中的位置。") },
+    { label: () => t("为什么这样算？"), draft: () => t("请解释这一步为什么用这个公式，并把中间的计算写出来。") },
+    { label: () => t("哪里想错了？"), draft: () => t("请根据我的选择和图中的数值，帮我找出容易混淆的地方。") },
   ];
   function helpHtml() {
     if (!PR.chatAsk || !PR.canChat?.()) return "";
-    return '<div class="st-help"><button class="st-quiet" data-guide="0">' + esc(t(hints[0][0])) +
+    return '<div class="st-help"><button class="st-quiet" data-guide="0">' + esc(hints[0].label()) +
       '</button><details><summary>' + esc(t("还不太明白")) + '</summary><div>' +
-      hints.slice(1).map(([label], i) => '<button class="st-quiet" data-guide="' + (i+1) + '">' + esc(t(label)) + '</button>').join("") +
+      hints.slice(1).map((hint, i) => '<button class="st-quiet" data-guide="' + (i+1) + '">' + esc(hint.label()) + '</button>').join("") +
       '</div></details></div>';
   }
   function renderStep() {
@@ -273,7 +273,7 @@
     const b = e.target.closest("button"); if (!b || !b.closest("#stLesson") || S().now.mode !== "learn") return;
     const d = b.dataset;
     if (d.guide !== undefined && hints[d.guide]) {
-      PR.chatAsk({ draft: t(hints[d.guide][1]), refs: [], study: cur.id,
+      PR.chatAsk({ draft: hints[d.guide].draft(), refs: [], study: cur.id,
         answerStyle: d.guide === "0" ? "hint" : "easy" });
       return;
     }

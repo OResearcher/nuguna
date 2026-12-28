@@ -28,7 +28,7 @@
     }
 
     function plot(box, cell) {
-      const button = element("button", "bd-link bd-compare", t(params.length ? "放大并对比" : "放大图表"));
+      const button = element("button", "bd-link bd-compare", params.length ? t("放大并对比") : t("放大图表"));
       button.type = "button";
       box.append(button);
       button.addEventListener("click", () => {
@@ -47,7 +47,7 @@
         const frames = changed.length ? [first, { ...values }] : [{ ...values }];
         const hosts = frames.map(v => {
           const figure = element("figure", "");
-          const label = t(v === first ? "初始值" : "当前值");
+          const label = v === first ? t("初始值") : t("当前值");
           const info = changed.map(p => (p.label || p.name) + " " + format(v[p.name])).join(" · ");
           const host = element("div", "bd-plot");
           figure.append(element("figcaption", "", info ? label + " · " + info : label), host);
