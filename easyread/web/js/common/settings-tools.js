@@ -1,0 +1,229 @@
+/* 设置 → 模型：桌面端代码权限（window.easyreadDesktop.studyTools）。
+   只在桌面桥存在时显示；策略由桌面主进程保存和确认，不写入 HTTP 配置。
+   每次修改都以桥返回的生效快照为准（包括取消授权后的原设置）。 */
+(function (PR) {
+  "use strict";
+  const MODES = ["off", "workspace", "full"];
+  const APPROVALS = ["always", "auto"];
+  const hasBridge = () => {
+    const desktop = window.easyreadDesktop;
+    return !!(desktop && typeof desktop.studyTools === "function");
+  };
+  const callTools = (payload) => window.easyreadDesktop.studyTools(payload);
+  const errorText = (err) => (err && err.message ? String(err.message) : String(err || ""));
+  const escape = (value) => PR.esc(String(value ?? ""));
+  const paint = (s) => {
+    if (typeof PR.settingsRender !== "function") return;
+    const current = PR.settingsState;
+    if (current && current !== s) return;
+    if (s && s.tab && s.tab !== "chat") return;
+    PR.settingsRender();
+  };
+
+  function normalize(raw) {
+    const r = raw && typeof raw === "object" ? raw : {};
+    const tools = Array.isArray(r.tools) ? r.tools.filter((t) => t && typeof t === "object").map((t) => ({
+      id: String(t.id ?? ""), name: String(t.name ?? ""), language: String(t.language ?? ""),
+    })) : [];
+    const history = Array.isArray(r.history) ? r.history.filter((h) => h && typeof h === "object").map((h) => ({
+      time: h.time ?? "", language: h.language ?? "", status: h.status ?? "", mode: h.mode ?? "",
+    })) : [];
+    const running = Number(r.running);
+    return {
+      mode: MODES.includes(r.mode) ? r.mode : "off",
+      python: !!r.python,
+      javascript: !!r.javascript,
+      approval: APPROVALS.includes(r.approval) ? r.approval : "always",
+      tools, history,
+      running: Number.isFinite(running) && running > 0 ? Math.floor(running) : 0,
+    };
+  }
+
+  async function load(s) {
+    if (!hasBridge() || s.codeToolsLoading) return false;
+    s.codeToolsLoading = true;
+    s.codeToolsError = "";
+    try {
+      s.codeTools = normalize(await callTools({ action: "get" }));
+      return true;
+    } catch (err) {
+      s.codeToolsError = PR.t("读取代码权限失败：{msg}", { msg: errorText(err) });
+      return false;
+    } finally {
+      s.codeToolsLoading = false;
+      paint(s);
+    }
+  }
+
+  async function mutate(s, payload, kind) {
+    if (!hasBridge()) return false;
+    if (s.codeToolsBusy) return true;
+    s.codeToolsBusy = true;
+    s.codeToolsError = "";
+    paint(s);
+    try {
+      s.codeTools = normalize(await callTools(payload));
+    } catch (err) {
+      const msg = errorText(err);
+      s.codeToolsError = kind === "get"
+        ? PR.t("读取代码权限失败：{msg}", { msg })
+        : PR.t("更新代码权限失败：{msg}", { msg });
+      if (typeof PR.toast === "function") PR.toast(s.codeToolsError);
+    } finally {
+      s.codeToolsBusy = false;
+      paint(s);
+    }
+    return true;
+  }
+
+  function languageLabel(value) {
+    const key = String(value ?? "").toLowerCase();
+    if (key === "python" || key === "py") return "Python";
+    if (key === "javascript" || key === "js" || key === "node") return "JavaScript";
+    return String(value ?? "");
+  }
+
+  function modeLabel(value) {
+    if (value === "workspace") return PR.t("工作区");
+    if (value === "full") return PR.t("完整系统");
+    if (value === "off") return PR.t("关闭");
+    return String(value ?? "");
+  }
+
+  function statusLabel(value) {
+    switch (String(value ?? "").toLowerCase()) {
+      case "ok": case "success": return PR.t("成功");
+      case "completed": case "done": return PR.t("完成");
+      case "error": case "failed": return PR.t("失败");
+      case "denied": return PR.t("已拒绝");
+      case "cancelled": case "canceled": return PR.t("已取消");
+      case "stopped": return PR.t("已停止");
+      case "running": return PR.t("运行中");
+      case "timeout": return PR.t("超时");
+      case "pending": return PR.t("等待中");
+      default: return String(value ?? "");
+    }
+  }
+
+  function modeOption(value, current, busy, title, desc) {
+    return '<label class="tool-card"><input type="radio" name="tool-mode" value="' + value + '" data-tool-policy="mode"' +
+      (current === value ? " checked" : "") + (busy ? " disabled" : "") + '>' +
+      '<span class="tool-card-body"><b>' + escape(title) + '</b><small>' + escape(desc) + '</small></span></label>';
+  }
+
+  function approvalOption(value, current, busy, title, desc) {
+    return '<label class="tool-card"><input type="radio" name="tool-approval" value="' + value + '" data-tool-policy="approval"' +
+      (current === value ? " checked" : "") + (busy ? " disabled" : "") + '>' +
+      '<span class="tool-card-body"><b>' + escape(title) + '</b><small>' + escape(desc) + '</small></span></label>';
+  }
+
+  function languageRow(field, checked, busy, title, desc) {
+    return '<label class="switch-row tool-lang-row"><span><b>' + escape(title) + '</b><small>' + escape(desc) + '</small></span>' +
+      '<input type="checkbox" class="switch" name="tool-' + field + '" data-tool-policy="' + field + '"' +
+      (checked ? " checked" : "") + (busy ? " disabled" : "") + '></label>';
+  }
+
+  function toolsHtml(snap, busy) {
+    if (!snap.tools.length) return '<p class="hint">' + PR.t("还没有可复用的工具。") + "</p>";
+    return '<ul class="tool-list">' + snap.tools.map((tool) => {
+      const label = tool.name || tool.id;
+      return '<li class="tool-row" data-tool-id="' + escape(tool.id) + '">' +
+        '<span class="tool-main"><b>' + escape(label) + '</b><small>' + escape(languageLabel(tool.language)) + '</small></span>' +
+        '<button type="button" class="btn sm line danger" data-tool-action="remove" data-tool-id="' + escape(tool.id) + '"' +
+        ' aria-label="' + escape(PR.t("移除 {name}", { name: label })) + '"' + (busy ? " disabled" : "") + '>' +
+        PR.t("移除") + '</button></li>';
+    }).join("") + "</ul>";
+  }
+
+  function historyHtml(snap) {
+    if (!snap.history.length) return '<p class="hint">' + PR.t("还没有运行记录。") + "</p>";
+    return '<ul class="tool-history">' + snap.history.map((row) => {
+      const lang = escape(row.language), status = escape(row.status), mode = escape(row.mode);
+      return '<li class="tool-history-row" data-language="' + lang + '" data-status="' + status + '" data-mode="' + mode + '">' +
+        '<time class="tool-time">' + escape(typeof row.time === "number" ? new Date(row.time).toLocaleString() : row.time) + '</time>' +
+        '<span class="tool-tag">' + escape(languageLabel(row.language)) + '</span>' +
+        '<span class="tool-tag tool-status" data-status="' + status + '">' + escape(statusLabel(row.status)) + '</span>' +
+        '<span class="tool-tag tool-mode-tag" data-mode="' + mode + '">' + escape(modeLabel(row.mode)) + '</span></li>';
+    }).join("") + "</ul>";
+  }
+
+  function html(s) {
+    if (!hasBridge()) return "";
+    if (!s.codeTools && !s.codeToolsLoading && !s.codeToolsError) load(s);
+    const snap = s.codeTools;
+    const busy = !!s.codeToolsBusy;
+    const loading = !snap && !!s.codeToolsLoading;
+    const error = s.codeToolsError || "";
+    let statusText = "";
+    if (loading) statusText = PR.t("正在读取代码权限…");
+    else if (busy) statusText = PR.t("正在更新…");
+    else if (snap) statusText = snap.running > 0 ? PR.t("正在运行 {n} 个任务", { n: snap.running }) : PR.t("没有任务在运行");
+    const head = '<div class="tool-heading"><h4 class="set-h" id="studyToolsTitle">' + PR.t("代码权限") + '</h4>' +
+      '<div class="tool-actions">' +
+      '<button type="button" class="btn sm line" data-tool-action="refresh"' + (busy || loading ? " disabled" : "") + '>' + PR.t("刷新") + '</button>' +
+      '<button type="button" class="btn sm line danger" data-tool-action="stop"' + (busy || !snap || snap.running <= 0 ? " disabled" : "") + '>' + PR.t("停止") + '</button>' +
+      '</div></div>';
+    const status = statusText ? '<p class="tool-running hint" role="status" aria-live="polite">' + escape(statusText) + '</p>' : "";
+    const alert = error ? '<p class="bad tool-error" role="alert">' + escape(error) + '</p>' : "";
+    const opening = '<section class="settings-sec tool-settings" aria-labelledby="studyToolsTitle" data-tool-settings' +
+      (busy || loading ? ' aria-busy="true"' : "") + '>' + head +
+      '<p class="hint tool-lead">' + PR.t("仅在这台电脑上生效。AI 可在制作或修改习题讲解时运行代码。") + '</p>';
+    if (!snap) return opening + status + alert + '</section>';
+    return opening + status + alert +
+      '<fieldset class="tool-fieldset"><legend>' + PR.t("运行模式") + '</legend><div class="tool-mode-grid">' +
+      modeOption("off", snap.mode, busy, PR.t("关闭"), PR.t("不运行任何代码。")) +
+      modeOption("workspace", snap.mode, busy, PR.t("工作区（离线临时）"), PR.t("使用 Pyodide 运行 Python 或浏览器 JavaScript；离线、临时，不能访问本机文件。")) +
+      modeOption("full", snap.mode, busy, PR.t("完整系统（本机）"), PR.t("调用本机 Python / Node，以你的用户权限运行；可安装包、访问网络，不受工作区限制。")) +
+      '</div><p class="hint tool-note">' + PR.t("切换到完整系统时由桌面应用原生确认授权；取消后保留当前生效的设置。") + '</p></fieldset>' +
+      '<fieldset class="tool-fieldset"><legend>' + PR.t("可用语言") + '</legend><div class="tool-lang-list">' +
+      languageRow("python", snap.python, busy, "Python", PR.t("工作区用 Pyodide，完整系统用本机 python。")) +
+      languageRow("javascript", snap.javascript, busy, "JavaScript", PR.t("工作区用浏览器 JavaScript，完整系统用本机 node。")) +
+      '</div></fieldset>' +
+      '<fieldset class="tool-fieldset"><legend>' + PR.t("执行确认") + '</legend><div class="tool-approval-grid">' +
+      approvalOption("always", snap.approval, busy, PR.t("每次执行前询问"), PR.t("每次运行代码前由桌面应用原生确认。")) +
+      approvalOption("auto", snap.approval, busy, PR.t("自动允许"), PR.t("不逐次确认，直接运行代码。")) +
+      '</div></fieldset>' +
+      '<div class="tool-subhead"><h5>' + PR.t("可复用工具") + '</h5></div>' + toolsHtml(snap, busy) +
+      '<div class="tool-subhead"><h5>' + PR.t("运行记录") + '</h5></div>' + historyHtml(snap) +
+      '</section>';
+  }
+
+  async function click(e, s) {
+    if (!hasBridge()) return false;
+    const button = e.target && e.target.closest ? e.target.closest("[data-tool-action]") : null;
+    if (!button) return false;
+    if (button.disabled || s.codeToolsBusy) return true;
+    const action = button.dataset.toolAction;
+    if (action === "refresh") return mutate(s, { action: "get" }, "get");
+    if (action === "stop") return mutate(s, { action: "stop" }, "update");
+    if (action === "remove") {
+      const id = button.dataset.toolId;
+      if (!id) return true;
+      return mutate(s, { action: "remove", id }, "update");
+    }
+    return false;
+  }
+
+  function change(e, s) {
+    if (!hasBridge()) return false;
+    const el = e.target;
+    const field = el && el.dataset ? el.dataset.toolPolicy : "";
+    if (!field) return false;
+    if (s.codeToolsBusy || !s.codeTools) return false;
+    const current = s.codeTools;
+    const policy = { mode: current.mode, python: current.python, javascript: current.javascript, approval: current.approval };
+    if (field === "mode" || field === "approval") {
+      if (el.type === "radio" && !el.checked) return false;
+      const valid = field === "mode" ? MODES.includes(el.value) : APPROVALS.includes(el.value);
+      if (!valid) return false;
+      policy[field] = el.value;
+    } else if (field === "python" || field === "javascript") {
+      policy[field] = !!el.checked;
+    } else {
+      return false;
+    }
+    return mutate(s, { action: "set", policy }, "update");
+  }
+
+  PR.studyToolSettings = { html, click, change, load, normalize };
+})(window.PR);

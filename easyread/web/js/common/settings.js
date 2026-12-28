@@ -26,6 +26,7 @@
 
   PR.openSettings = async function (tab) {
     await modelSaveQueue;
+    if (!st.codeToolsBusy) Object.assign(st, { codeTools: null, codeToolsError: "" });
     const [d, chat] = await Promise.all([PR.api("/api/config"), PR.api("/api/chat/models").catch(() => null)]);
     if (!PR.token) PR.token = (await PR.api("/api/library")).token;
     Object.assign(st, { tab: typeof tab === "string" && tab !== "engine" ? tab : "chat", cfg: d.config, presets: d.presets, groups: d.groups || [], chat,
