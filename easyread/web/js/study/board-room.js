@@ -37,7 +37,7 @@
 
   /* 원고 전체를 읽고, only（없으면 모두）단계를 실제로 그려 본다 */
   async function check(work) {
-    const doc = window.StudyBoard.parse(work.source), problems = doc.errors.slice(), tight = [];
+    const doc = window.StudyBoard.parse(work.source, work.results), problems = doc.errors.slice(), tight = [];
     for (const step of doc.steps) {
       if (work.only && !work.only.includes(step.id)) continue;
       try {
@@ -67,12 +67,13 @@
       crowded: tight.slice(0, 20),
       problems: problems.filter((p) => { const k = p.line + p.message; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => a.line - b.line).slice(0, 40),
       steps: doc.steps.map((s) => ({ id: s.id, title: window.StudyBoard.plainTitle(s.title), line: s.line, end: s.end, parts: s.parts.length, symbols: s.symbols, kinds: window.StudyBoardDoc.cellsOf(s).map((c) => c.kind),
+        resultIds: s.resultIds,
         sliders: s.uses.map((n) => { const p = s.env.params.find((q) => q.name === n); return { name: n, min: p.min, max: p.max, value: p.value }; }) })),
     };
   }
   /* 한 장면을 그려 놓고 창이 맞출 높이를 돌려준다. 창 크기가 바뀐 뒤 settle 을 부르고 찍는다 */
   async function show(work, shot) {
-    const doc = window.StudyBoard.parse(work.source), step = doc.steps.find((s) => s.id === shot.step) || doc.steps[0];
+    const doc = window.StudyBoard.parse(work.source, work.results), step = doc.steps.find((s) => s.id === shot.step) || doc.steps[0];
     if (!step) return null;
     await mount(step, shot, work);
     const empty = (await now.problems()).filter((p) => p.empty).map((p) => p.line);

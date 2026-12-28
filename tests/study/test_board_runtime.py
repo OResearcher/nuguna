@@ -1,4 +1,5 @@
 """Optional desktop study code tool (`program`): gate, work contract, limits, trace, cancellation."""
+import json
 import os
 import tempfile
 import threading
@@ -133,6 +134,26 @@ class GateTest(Base):
 
 
 class ProgramToolTest(Base):
+    @mock.patch.dict(os.environ, {runtime.ENV: "1"})
+    def test_structured_stdout_reaches_decoder_without_truncating_or_echoing_data(self):
+        s = self.open()
+        args = {"action": "run", "toolId": "tool-1", "output": "table"}
+        payload = {"title": "Data", "columns": ["A"], "rows": [[str(i) * 40] for i in range(300)]}
+        self.room.result = {"ok": True, "text": json.dumps(payload)}
+        self.assertGreater(len(self.room.result["text"]), runtime.MAX_OUTPUT)
+        summary = json.loads(self.call_ok(s, args))
+        key = summary["cell"].split()[1]
+        self.assertEqual(summary["rowCount"], 300)
+        self.assertNotIn("rows", summary)
+        self.assertEqual(s.results.items[key]["rows"], payload["rows"])
+        self.assertNotIn(payload["rows"][100][0], str(s.trace.rows()))
+        for action in ("save", "list"):
+            self.assertIn("output", self.call_bad(s, {**args, "action": action}))
+        for output in (None, "html", "code", [], {}):
+            self.assertIn("output", self.call_bad(s, {**args, "output": output}))
+        self.room.result = {"ok": False, "text": "declined"}
+        self.assertIn("declined", self.call_bad(s, args, room_called=True))
+
     def call_ok(self, s, args):
         res = s.call("program", args)
         self.assertFalse(res["error"], res["text"])
@@ -159,6 +180,93 @@ class ProgramToolTest(Base):
             row = s.trace.rows()[-1]
             self.assertEqual((row["do"], row["action"]), ("program", "list"))
             self.assertIn("took", row)
+
+    def test_list_accepts_search_and_pagination_fields(self):
+        with mock.patch.dict(os.environ, {runtime.ENV: "1"}):
+            s = self.open()
+            self.call_ok(s, {"action": "list", "query": "  area  ", "offset": 2, "limit": 5})
+            self.assertEqual(self.room.works[-1], {
+                "kind": "program", "paper": self.ws.id, "session": s.id,
+                "action": "list", "query": "area", "offset": 2, "limit": 5,
+            })
+            self.call_ok(s, {"action": "list", "query": "  "})
+            self.assertEqual(self.room.works[-1]["query"], "")
+            self.assertEqual(set(self.room.works[-1]), {"kind", "paper", "session", "action", "query"})
+            self.call_ok(s, {"action": "list", "query": "  " + "x" * runtime.MAX_QUERY + "  "})
+            self.assertEqual(self.room.works[-1]["query"], "x" * runtime.MAX_QUERY)
+            for patch in ({"offset": 0}, {"limit": 1}, {"limit": runtime.MAX_LIMIT}, {"offset": 10 ** 9}):
+                self.call_ok(s, {"action": "list", **patch})
+                work = self.room.works[-1]
+                for key, value in patch.items():
+                    self.assertEqual(work[key], value)
+                self.assertNotIn("query", work)
+                self.assertEqual(set(work), {"kind", "paper", "session", "action"} | set(patch))
+
+    def test_list_rejects_invalid_search_and_pagination_fields(self):
+        with mock.patch.dict(os.environ, {runtime.ENV: "1"}):
+            s = self.open()
+            bad = [
+                {"action": "list", "query": None},
+                {"action": "list", "query": 1},
+                {"action": "list", "query": True},
+                {"action": "list", "query": ["area"]},
+                {"action": "list", "query": "x" * (runtime.MAX_QUERY + 1)},
+                {"action": "list", "query": " " + "x" * (runtime.MAX_QUERY + 1)},
+                {"action": "list", "offset": None},
+                {"action": "list", "offset": -1},
+                {"action": "list", "offset": 0.5},
+                {"action": "list", "offset": 1.0},
+                {"action": "list", "offset": True},
+                {"action": "list", "offset": "0"},
+                {"action": "list", "limit": None},
+                {"action": "list", "limit": 0},
+                {"action": "list", "limit": runtime.MAX_LIMIT + 1},
+                {"action": "list", "limit": 2.0},
+                {"action": "list", "limit": True},
+                {"action": "list", "limit": "20"},
+            ]
+            for args in bad:
+                with self.subTest(args=str(args)[:80]):
+                    self.assertTrue(self.call_bad(s, args))
+            self.assertEqual(self.room.works, [])
+
+    def test_other_program_actions_reject_list_only_fields(self):
+        with mock.patch.dict(os.environ, {runtime.ENV: "1"}):
+            s = self.open()
+            run_args = {"action": "run", "language": "python", "source": "print(1)"}
+            save_args = {"action": "save", "language": "python", "source": "print(1)", "name": "x"}
+            for field, value in (("query", "area"), ("offset", 0), ("limit", 1)):
+                for base in (run_args, save_args):
+                    with self.subTest(action=base["action"], field=field):
+                        text = self.call_bad(s, {**base, field: value})
+                        self.assertIn("unexpected field", text)
+                        self.assertIn(field, text)
+            self.assertEqual(self.room.works, [])
+
+    def test_program_schema_documents_list_search_and_pagination(self):
+        with mock.patch.dict(os.environ, {runtime.ENV: "1"}):
+            program = next(d for d in mcp_server.defs() if d["name"] == "program")
+            schema = program["inputSchema"]
+            props = schema["properties"]
+            self.assertEqual(schema["required"], ["action"])
+            self.assertFalse(schema["additionalProperties"])
+            self.assertEqual((props["query"]["type"], props["query"]["maxLength"]), ("string", runtime.MAX_QUERY))
+            self.assertEqual((props["offset"]["type"], props["offset"]["minimum"]), ("integer", 0))
+            self.assertEqual((props["limit"]["type"], props["limit"]["minimum"], props["limit"]["maximum"], props["limit"]["default"]),
+                             ("integer", 1, runtime.MAX_LIMIT, runtime.DEFAULT_LIMIT))
+            for word in ("query", "offset", "limit", "total", "nextOffset", "prefix", "language"):
+                self.assertIn(word, program["description"])
+            asked = []
+
+            def request(name, args):
+                asked.append((name, args))
+                return {"text": "page"}
+
+            server = mcp_server.Server({runtime.ENV: "1"}, request)
+            args = {"action": "list", "query": " area ", "offset": 2, "limit": 5}
+            got = server.call("program", args)
+            self.assertFalse(got.get("isError"))
+            self.assertEqual(asked, [("program", args)])
 
     def test_run_by_source_and_language(self):
         with mock.patch.dict(os.environ, {runtime.ENV: "1"}):

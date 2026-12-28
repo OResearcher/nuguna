@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 import os
 
+from .results import KINDS
+
 ENV = "NUGUNA_STUDY_PROGRAMS"
 LIMIT = 70  # room.run 이 데스크톱 앱의 답을 기다리는 시간(초)
 
@@ -21,10 +23,13 @@ MAX_NAME = 80             # 저장할 도구 이름
 MAX_TOOL_ID = 80          # 저장된 도구 id
 MAX_INPUT = 32_000        # inputData 로 넘길 JSON 의 UTF-8 바이트
 MAX_OUTPUT = 20_000       # 모델에게 돌려줄 글자 수
+MAX_QUERY = 80            # 목록 검색어
+MAX_LIMIT = 25            # 목록 한 쪽 최대 개수
+DEFAULT_LIMIT = 20        # 목록 기본 쪽 크기
 
 _ALLOWED = {
-    "list": {"action"},
-    "run": {"action", "language", "source", "toolId", "input"},
+    "list": {"action", "query", "offset", "limit"},
+    "run": {"action", "language", "source", "toolId", "input", "output"},
     "save": {"action", "language", "source", "name"},
 }
 
@@ -82,6 +87,27 @@ def _tool_id(value) -> str:
     return tool_id
 
 
+def _query(value) -> str:
+    if not isinstance(value, str):
+        raise Error("query must be text")
+    query = value.strip()
+    if len(query) > MAX_QUERY:
+        raise Error(f"query is too long; at most {MAX_QUERY} characters")
+    return query
+
+
+def _offset(value) -> int:
+    if type(value) is not int or not 0 <= value <= 2**53 - 1:
+        raise Error("offset must be an integer of at least 0 within the safe range")
+    return value
+
+
+def _limit(value) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= MAX_LIMIT:
+        raise Error(f"limit must be an integer from 1 to {MAX_LIMIT}")
+    return value
+
+
 def _input(value):
     try:
         raw = json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
@@ -106,8 +132,18 @@ def work(args: dict, paper: str, session: str) -> dict:
         raise Error(f"unexpected field for {action}: {', '.join(extra)}")
     out = {"kind": "program", "paper": str(paper), "session": str(session), "action": action}
     if action == "list":
+        if "query" in args:
+            out["query"] = _query(args["query"])
+        if "offset" in args:
+            out["offset"] = _offset(args["offset"])
+        if "limit" in args:
+            out["limit"] = _limit(args["limit"])
         return out
     if action == "run":
+        if "output" in args:
+            if args["output"] not in KINDS:
+                raise Error("output must be table or series")
+            out["output"] = args["output"]
         has_source, has_tool = args.get("source") is not None, args.get("toolId") is not None
         if has_source and has_tool:
             raise Error("run takes either source and language, or toolId; not both")
@@ -126,12 +162,13 @@ def work(args: dict, paper: str, session: str) -> dict:
     return {**out, "language": _language(args.get("language")), "source": _source(args.get("source")), "name": _name(args.get("name"))}
 
 
-def result(res) -> str:
+def result(res, *, structured=False) -> str:
     """Electron 의 답 → 모델에게 줄 글. 실패는 오류로 올린다."""
     if not isinstance(res, dict) or not isinstance(res.get("ok"), bool) or not isinstance(res.get("text"), str):
         raise Error("the preview returned a bad program result")
     text = res["text"]
-    if len(text) > MAX_OUTPUT:
+    # Structured stdout goes directly to the bounded decoder, never into model context.
+    if (not structured or not res["ok"]) and len(text) > MAX_OUTPUT:
         text = text[:MAX_OUTPUT] + "\n… (output shortened)"
     if not res["ok"]:
         raise Error(text.strip() or "the program failed")

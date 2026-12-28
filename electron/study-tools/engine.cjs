@@ -4,6 +4,34 @@ const { validatePolicy } = require("./store.cjs");
 
 const limit = 64 * 1024;
 const languages = ["python", "javascript"];
+const listFields = ["query", "offset", "limit"];
+const listLimits = { query: 80, defaultLimit: 20, maxLimit: 25 };
+
+function listOptions(work) {
+  let query = "";
+  if (work.query !== undefined) {
+    if (typeof work.query !== "string") throw new Error("query must be text");
+    query = work.query.trim();
+    if ([...query].length > listLimits.query) throw new Error(`query is too long; at most ${listLimits.query} characters`);
+  }
+  const offset = work.offset === undefined ? 0 : work.offset;
+  if (!Number.isSafeInteger(offset) || offset < 0) throw new Error("offset must be an integer of at least 0 within the safe range");
+  const limit = work.limit === undefined ? listLimits.defaultLimit : work.limit;
+  if (!Number.isInteger(limit) || limit < 1 || limit > listLimits.maxLimit)
+    throw new Error(`limit must be an integer from 1 to ${listLimits.maxLimit}`);
+  return { query: query.toLowerCase(), offset, limit };
+}
+
+function listTools(tools, { query, offset, limit }) {
+  const found = query
+    ? tools.filter(tool => tool.name.toLowerCase().startsWith(query) || tool.id.toLowerCase().startsWith(query) ||
+        tool.language.toLowerCase().includes(query))
+    : tools;
+  const total = found.length;
+  const page = found.slice(offset, offset + limit);
+  const next = offset + page.length;
+  return { tools: page, total, offset, nextOffset: next < total ? next : null };
+}
 
 function elevates(old, next) {
   return next.mode !== "off" && (old.mode === "off" || (next.mode === "full" && old.mode !== "full") ||
@@ -60,12 +88,15 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
     try {
       if (!enabled() || changing || external.aborted || !work.session || !work.paper) throw new Error("Program unavailable");
       if (work.action === "list") {
+        const options = listOptions(work);
         const { tools, mode, approval, python, javascript } = await store.snapshot();
         if (version !== revision || changing || external.aborted) throw new Error("Program cancelled");
         const current = { mode, approval, python, javascript };
         const allowed = mode === "off" ? [] : tools.filter(t => current[t.language]);
-        return { ok: true, text: JSON.stringify({ ...current, tools: allowed }) };
+        return { ok: true, text: JSON.stringify({ ...current, ...listTools(allowed, options) }) };
       }
+      const extra = listFields.filter(field => work[field] !== undefined);
+      if (extra.length) throw new Error(`${extra.join(", ")} can only be used with action "list"`);
       policy = await store.getPolicy();
       if (policy.mode === "off") throw new Error("Programs disabled. Use built-in board tools.");
       if (!["run", "save"].includes(work.action)) throw new Error("Invalid action");

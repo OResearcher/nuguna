@@ -21,6 +21,27 @@ async function setup(t, options = {}) {
   return { calls, engine, set, run, dir };
 }
 
+async function listSetup(t, tools = [], policyPatch = {}) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "nuguna-test-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const store = createStore(dir);
+  await store.setPolicy({ ...policy, ...policyPatch });
+  const saved = [];
+  for (const tool of tools) saved.push(await store.save(tool));
+  const engine = createEngine({ store,
+    confirm: async () => { throw new Error("list must not ask for approval"); },
+    host: async () => { throw new Error("list must not execute on the host"); },
+    workspace: async () => { throw new Error("list must not execute in the workspace"); } });
+  const callList = (patch = {}) => engine.execute({ action: "list", session: "s1", paper: "p", ...patch },
+    new AbortController().signal);
+  const readList = async (patch = {}) => {
+    const result = await callList(patch);
+    assert.equal(result.ok, true, result.text);
+    return { text: result.text, ...JSON.parse(result.text) };
+  };
+  return { engine, store, saved, callList, readList };
+}
+
 test("off, denied escalation, language and execution approval are independent", async t => {
   let accept = false;
   const { run, set, calls } = await setup(t, { confirm: async () => accept });
@@ -60,6 +81,172 @@ test("saving requires the exact successful program and authoring session", async
   assert.equal(view.tools.length, 0);
   assert.equal(JSON.stringify(view.history).includes("print"), false);
   assert.deepEqual(calls, ["workspace", "workspace"]);
+});
+
+test("list search matches trimmed name and id prefixes and language case-insensitively", async t => {
+  const { saved, callList, readList } = await listSetup(t, [
+    { name: "Area circle", language: "python", source: "print(1)" },
+    { name: "area triangle", language: "python", source: "print(2)" },
+    { name: "Perimeter", language: "javascript", source: "console.log(3)" },
+    { name: "Area square", language: "javascript", source: "console.log(4)" },
+    { name: "Other", language: "python", source: "print(5)" },
+  ]);
+  const plain = await callList();
+  assert.equal(plain.ok, true, plain.text);
+  const all = JSON.parse(plain.text);
+  assert.deepEqual(Object.keys(all),
+    ["mode", "approval", "python", "javascript", "tools", "total", "offset", "nextOffset"]);
+  assert.deepEqual({ mode: all.mode, approval: all.approval, python: all.python, javascript: all.javascript },
+    { mode: "workspace", approval: "always", python: true, javascript: true });
+  assert.deepEqual(all.tools.map(tool => tool.name), ["Area circle", "area triangle", "Perimeter", "Area square", "Other"]);
+  assert.equal(all.total, 5);
+  assert.equal(all.offset, 0);
+  assert.equal(all.nextOffset, null);
+
+  let found = await readList({ query: "  AREA  " });
+  assert.deepEqual(found.tools.map(tool => tool.name), ["Area circle", "area triangle", "Area square"]);
+  assert.equal(found.total, 3);
+  found = await readList({ query: "rea" });
+  assert.deepEqual(found.tools, []);
+  assert.equal(found.total, 0);
+  found = await readList({ query: saved[0].id.slice(0, 12).toUpperCase() });
+  assert.deepEqual(found.tools.map(tool => tool.id), [saved[0].id]);
+  assert.equal(found.total, 1);
+  found = await readList({ query: "PyThOn" });
+  assert.deepEqual(found.tools.map(tool => tool.name), ["Area circle", "area triangle", "Other"]);
+  assert.equal(found.total, 3);
+  found = await readList({ query: "JAVAscript" });
+  assert.deepEqual(found.tools.map(tool => tool.name), ["Perimeter", "Area square"]);
+  assert.equal(found.total, 2);
+  found = await readList({ query: "   " });
+  assert.equal(found.total, 5);
+  found = await readList({ query: "missing" });
+  assert.deepEqual(found.tools, []);
+  assert.equal(found.total, 0);
+});
+
+test("list defaults to 20 items, pages by 25 at most, and keeps 200 tools below the 20k output limit", async t => {
+  const tool = (i) => {
+    const language = i % 2 ? "javascript" : "python";
+    const name = `${String(i).padStart(4, "0")}${'"\\'.repeat(38)}`;
+    return { name, language, source: `${language === "python" ? "print" : "console.log"}(${i})` };
+  };
+  const { readList } = await listSetup(t, Array.from({ length: 200 }, (_, i) => tool(i)));
+  const first = await readList();
+  assert.equal(first.total, 200);
+  assert.equal(first.offset, 0);
+  assert.equal(first.tools.length, 20);
+  assert.equal(first.nextOffset, 20);
+  assert.ok(first.text.length < 20_000, `default list JSON is ${first.text.length} characters`);
+  assert.ok(first.tools.every(entry => entry.name.length === 80));
+
+  const seen = new Set();
+  let offset = 0, pages = 0, last = null;
+  while (offset !== null) {
+    const page = await readList({ offset, limit: 25 });
+    assert.equal(page.total, 200);
+    assert.equal(page.offset, offset);
+    assert.ok(page.tools.length <= 25);
+    assert.ok(page.text.length < 20_000, `page ${pages + 1} JSON is ${page.text.length} characters`);
+    for (const entry of page.tools) {
+      assert.equal(seen.has(entry.id), false);
+      seen.add(entry.id);
+      assert.equal(entry.name.length, 80);
+    }
+    pages += 1;
+    offset = page.nextOffset;
+    last = page;
+  }
+  assert.equal(pages, 8);
+  assert.equal(seen.size, 200);
+  assert.equal(last.tools.length, 25);
+  assert.equal(last.nextOffset, null);
+
+  const tail = await readList({ offset: 195, limit: 25 });
+  assert.equal(tail.tools.length, 5);
+  assert.equal(tail.total, 200);
+  assert.equal(tail.offset, 195);
+  assert.equal(tail.nextOffset, null);
+  const beyond = await readList({ offset: 500, limit: 25 });
+  assert.deepEqual(beyond.tools, []);
+  assert.equal(beyond.total, 200);
+  assert.equal(beyond.offset, 500);
+  assert.equal(beyond.nextOffset, null);
+});
+
+test("list validates query, offset and limit", async t => {
+  const { callList } = await listSetup(t);
+  const bad = [
+    { query: null }, { query: 1 }, { query: ["x"] }, { query: "x".repeat(81) },
+    { query: " " + "x".repeat(81) },
+    { offset: null }, { offset: -1 }, { offset: 1.5 }, { offset: "0" }, { offset: true },
+    { limit: null }, { limit: 0 }, { limit: 26 }, { limit: 1.5 }, { limit: "20" }, { limit: false },
+  ];
+  for (const patch of bad) {
+    const result = await callList(patch);
+    assert.equal(result.ok, false, JSON.stringify(patch));
+    assert.match(result.text, /query|offset|limit/);
+  }
+  const accepted = [
+    { query: "  " + "x".repeat(80) + "  " }, { query: "" },
+    { offset: 0 }, { offset: 10 ** 9 }, { limit: 1 }, { limit: 25 },
+  ];
+  for (const patch of accepted) {
+    const result = await callList(patch);
+    assert.equal(result.ok, true, `${JSON.stringify(patch)}: ${result.text}`);
+  }
+});
+
+test("list search, totals and pages preserve permission filtering", async t => {
+  const { store, readList } = await listSetup(t, [
+    { name: "Python one", language: "python", source: "print(1)" },
+    { name: "Python two", language: "python", source: "print(2)" },
+    { name: "Script one", language: "javascript", source: "console.log(1)" },
+    { name: "Script two", language: "javascript", source: "console.log(2)" },
+    { name: "Script three", language: "javascript", source: "console.log(3)" },
+  ]);
+  await store.setPolicy({ ...policy, python: false });
+  let found = await readList({ limit: 2 });
+  assert.deepEqual(found.tools.map(tool => tool.name), ["Script one", "Script two"]);
+  assert.equal(found.total, 3);
+  assert.equal(found.nextOffset, 2);
+  found = await readList({ offset: 2, limit: 2 });
+  assert.deepEqual(found.tools.map(tool => tool.name), ["Script three"]);
+  assert.equal(found.total, 3);
+  assert.equal(found.nextOffset, null);
+  found = await readList({ query: "python" });
+  assert.deepEqual(found.tools, []);
+  assert.equal(found.total, 0);
+  found = await readList({ query: "script" });
+  assert.deepEqual(found.tools.map(tool => tool.name), ["Script one", "Script two", "Script three"]);
+  assert.equal(found.total, 3);
+  await store.setPolicy({ ...policy, mode: "off" });
+  found = await readList({ query: "script" });
+  assert.deepEqual(found.tools, []);
+  assert.equal(found.total, 0);
+  assert.equal(found.mode, "off");
+  await store.setPolicy({ ...policy, python: true, javascript: false });
+  found = await readList({ query: "script" });
+  assert.equal(found.total, 0);
+  found = await readList({ query: "python" });
+  assert.equal(found.total, 2);
+});
+
+test("list-only fields are rejected for run and save", async t => {
+  const { run, set, calls, engine } = await setup(t);
+  await set();
+  for (const [field, value] of [["query", "x"], ["offset", 0], ["limit", 5]]) {
+    const runResult = await run({ [field]: value });
+    assert.equal(runResult.ok, false);
+    assert.match(runResult.text, new RegExp(`${field}.*list`));
+    const saveResult = await run({ action: "save", name: "x", [field]: value });
+    assert.equal(saveResult.ok, false);
+    assert.match(saveResult.text, new RegExp(`${field}.*list`));
+  }
+  assert.deepEqual(calls, []);
+  const view = await engine.settings();
+  assert.deepEqual(view.tools, []);
+  assert.deepEqual(view.history, []);
 });
 
 test("stop cancels active work and invalidates approvals still pending", async t => {

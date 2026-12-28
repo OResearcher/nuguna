@@ -73,15 +73,56 @@ async function main() {
     assert.equal(prompts, 2);
     console.log("PASS desktop settings, denied full access, workspace approval");
     room = board.start({ BrowserWindow, base: () => url, roomKey, studyTools: tools, log: console.warn });
-    proc.stdin.end("ready\n");
-    const code = await finished;
-    assert.equal(code, 0);
+    const replay = new Promise(resolve => proc.stdout.on("data", () => {
+      if (output.includes("REPLAY")) resolve(true);
+    }));
+    proc.stdin.write("ready\n");
+    assert.equal(await Promise.race([replay, finished]), true, output);
     assert.match(output, /PASS MCP/);
     console.log(output.trim());
     const view = await tools.settings();
-    assert.equal(prompts, 5);
-    assert.equal(view.history.length, 3);
+    assert.equal(prompts, 7);
+    assert.equal(view.history.length, 5);
     assert.equal(view.tools.length, 1);
+    const search = await win.webContents.executeJavaScript(`(async () => {
+      const lib = document.querySelector("#panes iframe").contentWindow;
+      const doc = lib.document;
+      doc.querySelector('[data-tool-action="refresh"]').click();
+      for (let i = 0; i < 200 && !doc.querySelector("#studyToolsSearch"); i++)
+        await new Promise(done => setTimeout(done, 20));
+      const field = doc.querySelector("#studyToolsSearch");
+      field.focus();
+      const counts = ["없는 도구", "rl"].map(value => {
+        field.value = value;
+        field.dispatchEvent(new lib.InputEvent("input", { bubbles: true, isComposing: true }));
+        return doc.querySelectorAll("#studyToolsList .tool-row").length;
+      });
+      return [...counts, doc.activeElement === field, field.isConnected];
+    })()`);
+    assert.deepEqual(search, [0, 1, true, true]);
+    console.log("PASS search with an active IME");
+    await tools.settings({ action: "set", policy: { mode: "off", approval: "always", python: false, javascript: false } });
+    await win.loadURL(url + "/study/demo0study01");
+    const played = await win.webContents.executeJavaScript(`(async () => {
+      const until = async test => {
+        for (let i = 0; i < 300; i++) {
+          if (test()) return;
+          await new Promise(done => setTimeout(done, 20));
+        }
+        throw Error("Playback did not load: " + document.body.innerText.slice(0, 300));
+      };
+      await until(() => window.PR?.study?.data);
+      PR.study.go({ mode: "learn", problem: "p012-02", scene: "data" });
+      await until(() => document.querySelector(".st-board [data-result-id] polyline"));
+      const first = document.querySelector(".st-board [data-result-id] td");
+      return [first.textContent, first.childElementCount, document.querySelectorAll(".st-board [data-result-id]").length];
+    })()`);
+    assert.deepEqual(played, ["<b>raw</b>", 0, 2]);
+    assert.equal((await tools.settings()).history.length, 5);
+    assert.equal(prompts, 7);
+    console.log("PASS saved table and chart playback with execution disabled");
+    proc.stdin.end("done\n");
+    assert.equal(await finished, 0);
     const js = (source, timeoutMs = 5000) => runWorkspace({ language: "javascript", source,
       signal: new AbortController().signal, timeoutMs });
     assert.equal(await js("console.log(typeof process,typeof require)"), "undefined undefined");

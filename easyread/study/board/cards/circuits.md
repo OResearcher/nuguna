@@ -9,7 +9,7 @@ tau = R C
 v(q) = 1 - e^(-q / tau)
 
 === fill 처음엔 빨리, 갈수록 천천히
-t = 0 in [0, 12] step 0.05 { color: purple, play, label: "시간(초)" }
+t = 0 in [0, 15] step 0.05 { color: purple, play, label: "시간(초)" }
 row 2 3
   svg 380 280
     <battery x1="60" y1="230" x2="60" y2="60"/>
@@ -21,8 +21,8 @@ row 2 3
     <arrow x1="120" y1="95" x2="{{122 + 120 (1 - v(t))}}" y2="95" stroke="red"/>
     <text x="120" y="122">흐르는 전류</text>
   plot 280
-    y = v(x) for x in [0, 12] { color: blue }
+    y = v(x) for x in [0, 15] { color: blue }
     point (t, v(t)) { color: purple, label: "{{100 v(t):0}}% 찼어요" }
     segment (tau, 0) to (tau, v(tau)) { color: gray, dashed, label: "시정수 {{tau}}초" }
-    view x [0, 12] "시간(초)" y [0, 1] "찬 정도"
+    view x [0, 15] "시간(초)" y [0, 1] "찬 정도"
 ```

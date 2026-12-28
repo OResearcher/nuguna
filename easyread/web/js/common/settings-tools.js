@@ -1,10 +1,14 @@
 /* 设置 → 模型：桌面端代码权限（window.easyreadDesktop.studyTools）。
    只在桌面桥存在时显示；策略由桌面主进程保存和确认，不写入 HTTP 配置。
-   每次修改都以桥返回的生效快照为准（包括取消授权后的原设置）。 */
+   每次修改都以桥返回的生效快照为准（包括取消授权后的原设置）。
+   可复用工具只展示元数据，在本地搜索并分批显示；查询和已显示数量记在设置 state 上，
+   重画后由 settings.js 按稳定的 id / data-* 恢复焦点与滚动位置。 */
 (function (PR) {
   "use strict";
   const MODES = ["off", "workspace", "full"];
   const APPROVALS = ["always", "auto"];
+  const TOOL_BATCH = 20;
+  const TOOL_MAX = 200;
   const hasBridge = () => {
     const desktop = window.easyreadDesktop;
     return !!(desktop && typeof desktop.studyTools === "function");
@@ -19,6 +23,43 @@
     if (s && s.tab && s.tab !== "chat") return;
     PR.settingsRender();
   };
+  function ensureSearch(s) {
+    if (!s || typeof s !== "object") return;
+    if (typeof s.codeToolsQuery !== "string") s.codeToolsQuery = "";
+    const visible = Number(s.codeToolsVisible);
+    s.codeToolsVisible = Number.isFinite(visible) && visible >= TOOL_BATCH
+      ? Math.min(TOOL_MAX, Math.floor(visible)) : TOOL_BATCH;
+  }
+  function queryOf(s) {
+    return s && typeof s.codeToolsQuery === "string" ? s.codeToolsQuery : "";
+  }
+  function visibleCount(s) {
+    const visible = Number(s && s.codeToolsVisible);
+    return Number.isFinite(visible) && visible >= TOOL_BATCH
+      ? Math.min(TOOL_MAX, Math.floor(visible)) : TOOL_BATCH;
+  }
+  function focusSearch() {
+    if (typeof PR.$ !== "function") return null;
+    const el = PR.$("#studyToolsSearch");
+    if (el && typeof el.focus === "function") el.focus({ preventScroll: true });
+    return el || null;
+  }
+  function input(e, s) {
+    const el = e && e.target;
+    if (!el || !el.dataset || !Object.prototype.hasOwnProperty.call(el.dataset, "toolSearch") || !s) return false;
+    const next = String(el.value ?? "");
+    if (queryOf(s) === next) return false;
+    s.codeToolsQuery = next;
+    s.codeToolsVisible = TOOL_BATCH;
+    // Keep the live input and its IME composition, selection and focus intact.
+    const results = PR.$?.("#studyToolsResults");
+    if (results && s.codeTools) {
+      const page = toolPage(s, s.codeTools, s.codeToolsBusy);
+      PR.$("#studyToolsStatus").textContent = page.status;
+      results.innerHTML = page.html;
+    }
+    return true;
+  }
 
   function normalize(raw) {
     const r = raw && typeof raw === "object" ? raw : {};
@@ -83,6 +124,17 @@
     return String(value ?? "");
   }
 
+  function filterTools(tools, query) {
+    const list = Array.isArray(tools) ? tools : [];
+    const terms = String(query ?? "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (!terms.length) return list.slice();
+    return list.filter((tool) => {
+      const text = [tool.name, tool.language, languageLabel(tool.language), tool.id]
+        .filter(Boolean).join(" ").toLowerCase();
+      return terms.every((term) => text.includes(term));
+    });
+  }
+
   function modeLabel(value) {
     if (value === "workspace") return PR.t("工作区");
     if (value === "full") return PR.t("完整系统");
@@ -123,16 +175,55 @@
       (checked ? " checked" : "") + (busy ? " disabled" : "") + '></label>';
   }
 
-  function toolsHtml(snap, busy) {
-    if (!snap.tools.length) return '<p class="hint">' + PR.t("还没有可复用的工具。") + "</p>";
-    return '<ul class="tool-list">' + snap.tools.map((tool) => {
+  function toolsHtml(s, snap, busy) {
+    if (!snap.tools.length) {
+      return '<div class="tool-empty" data-tool-empty="none"><p class="hint">' + PR.t("还没有可复用的工具。") + "</p></div>";
+    }
+    ensureSearch(s);
+    const rawQuery = queryOf(s);
+    const page = toolPage(s, snap, busy);
+    return '<div class="tool-filter">' +
+      '<input type="search" class="input tool-search" id="studyToolsSearch" data-tool-search value="' + escape(rawQuery) + '"' +
+      ' placeholder="' + escape(PR.t("搜索工具")) + '" aria-label="' + escape(PR.t("按名称、语言或 ID 搜索工具")) + '"' +
+      ' aria-controls="studyToolsList" aria-describedby="studyToolsStatus" autocomplete="off" spellcheck="false">' +
+      '<p class="hint tool-filter-status" id="studyToolsStatus" role="status" aria-live="polite">' + escape(page.status) + "</p></div>" +
+      '<div id="studyToolsResults">' + page.html + "</div>";
+  }
+
+  function toolPage(s, snap, busy) {
+    const query = queryOf(s).trim();
+    const matched = filterTools(snap.tools, query);
+    const limit = Math.min(matched.length, TOOL_MAX);
+    const shown = Math.min(visibleCount(s), limit);
+    const visible = matched.slice(0, shown);
+    const remaining = limit - shown;
+    const status = query
+      ? PR.t("显示 {shown} / {n} 个匹配工具", { shown, n: matched.length })
+      : PR.t("显示 {shown} / {n} 个工具", { shown, n: snap.tools.length });
+    const cap = matched.length > TOOL_MAX
+      ? '<p class="hint tool-cap-note">' + escape(PR.t("最多显示前 {n} 个工具，可用搜索缩小范围。", { n: TOOL_MAX })) + "</p>"
+      : "";
+    if (!matched.length) {
+      return { status, html:
+        '<div class="tool-empty" id="studyToolsList" data-tool-empty="no-match">' +
+        '<p class="tool-empty-title">' + PR.t("没有找到匹配的工具。") + "</p>" +
+        '<p class="hint">' + PR.t("换个关键词，或清除搜索查看全部工具。") + "</p>" +
+        '<button type="button" class="btn sm line" data-tool-action="clear-search">' + PR.t("清除搜索") + "</button></div>" };
+    }
+    const rows = visible.map((tool) => {
       const label = tool.name || tool.id;
       return '<li class="tool-row" data-tool-id="' + escape(tool.id) + '">' +
         '<span class="tool-main"><b>' + escape(label) + '</b><small>' + escape(languageLabel(tool.language)) + '</small></span>' +
         '<button type="button" class="btn sm line danger" data-tool-action="remove" data-tool-id="' + escape(tool.id) + '"' +
         ' aria-label="' + escape(PR.t("移除 {name}", { name: label })) + '"' + (busy ? " disabled" : "") + '>' +
         PR.t("移除") + '</button></li>';
-    }).join("") + "</ul>";
+    }).join("");
+    const list = '<ul class="tool-list" id="studyToolsList" aria-label="' + escape(PR.t("可复用工具")) + '">' + rows + "</ul>";
+    const more = remaining > 0
+      ? '<div class="tool-more-row"><button type="button" class="btn sm line tool-more" data-tool-action="more" aria-controls="studyToolsList">' +
+        PR.t("显示更多（还有 {n} 个）", { n: remaining }) + "</button></div>"
+      : "";
+    return { status, html: cap + list + more };
   }
 
   function historyHtml(snap) {
@@ -149,6 +240,7 @@
 
   function html(s) {
     if (!hasBridge()) return "";
+    if (s) ensureSearch(s);
     if (!s.codeTools && !s.codeToolsLoading && !s.codeToolsError) load(s);
     const snap = s.codeTools;
     const busy = !!s.codeToolsBusy;
@@ -183,7 +275,7 @@
       approvalOption("always", snap.approval, busy, PR.t("每次执行前询问"), PR.t("每次运行代码前由桌面应用原生确认。")) +
       approvalOption("auto", snap.approval, busy, PR.t("自动允许"), PR.t("不逐次确认，直接运行代码。")) +
       '</div></fieldset>' +
-      '<div class="tool-subhead"><h5>' + PR.t("可复用工具") + '</h5></div>' + toolsHtml(snap, busy) +
+      '<div class="tool-subhead"><h5>' + PR.t("可复用工具") + '</h5></div>' + toolsHtml(s, snap, busy) +
       '<div class="tool-subhead"><h5>' + PR.t("运行记录") + '</h5></div>' + historyHtml(snap) +
       '</section>';
   }
@@ -192,8 +284,27 @@
     if (!hasBridge()) return false;
     const button = e.target && e.target.closest ? e.target.closest("[data-tool-action]") : null;
     if (!button) return false;
-    if (button.disabled || s.codeToolsBusy) return true;
+    if (button.disabled) return true;
     const action = button.dataset.toolAction;
+    if (action === "more") {
+      if (!s || !s.codeTools) return true;
+      ensureSearch(s);
+      s.codeToolsVisible = Math.min(TOOL_MAX, visibleCount(s) + TOOL_BATCH);
+      paint(s);
+      const matched = filterTools(s.codeTools.tools, queryOf(s)).length;
+      if (visibleCount(s) >= Math.min(matched, TOOL_MAX)) focusSearch();
+      return true;
+    }
+    if (action === "clear-search") {
+      if (!s) return false;
+      ensureSearch(s);
+      s.codeToolsQuery = "";
+      s.codeToolsVisible = TOOL_BATCH;
+      paint(s);
+      focusSearch();
+      return true;
+    }
+    if (s.codeToolsBusy) return true;
     if (action === "refresh") return mutate(s, { action: "get" }, "get");
     if (action === "stop") return mutate(s, { action: "stop" }, "update");
     if (action === "remove") {
@@ -225,5 +336,5 @@
     return mutate(s, { action: "set", policy }, "update");
   }
 
-  PR.studyToolSettings = { html, click, change, load, normalize };
+  PR.studyToolSettings = { html, click, change, input, load, normalize, filterTools, TOOL_BATCH, TOOL_MAX };
 })(window.PR);

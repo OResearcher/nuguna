@@ -61,6 +61,11 @@ def records(ws, pid: str) -> list[dict]:
              "steps": b.get("steps") or [], "request": b.get("request", ""), "usage": b.get("usage") or {}, "log": b.get("log")} for b in boards if isinstance(b, dict)]
 
 
+def _steps(steps):
+    return [{"id": s["id"], "title": s["title"], **({"resultIds": s["resultIds"]} if s.get("resultIds") else {})}
+            for s in steps]
+
+
 def save(ws, pid: str, source: str, title: str, steps: list[dict], by: dict, origin: str, **more) -> dict:
     """새 판을 쓴다. 지금 판은 이전 판으로 남긴다. origin 은 "make"（새로 만듦）, "chat"（채팅에서 고침）, "back"（되돌림）."""
     base = folder(ws, pid)
@@ -75,7 +80,7 @@ def save(ws, pid: str, source: str, title: str, steps: list[dict], by: dict, ori
             for _, path in _versions(base)[:-KEEP]:
                 path.unlink(missing_ok=True)
         board = {"schema": SCHEMA, "id": pid, "version": n, "at": store.now_iso(), "by": by, "from": origin, "title": title,
-                 "steps": [{"id": s["id"], "title": s["title"]} for s in steps], "source": source, **more}
+                 "steps": _steps(steps), "source": source, **more}
         store.write_json_atomic(base / "board.json", board)
     return board
 
@@ -87,7 +92,7 @@ def back(ws, pid: str, version: int = 0) -> dict | None:
     board = store.read_json(found) if found else None
     if not board:
         return None
-    more = {k: board[k] for k in ("usage", "seconds", "log", "request") if k in board}
+    more = {k: board[k] for k in ("usage", "seconds", "log", "request", "results") if k in board}
     return save(ws, pid, board["source"], board.get("title", ""), board.get("steps") or [], board.get("by") or {}, "back", **more)
 
 
@@ -97,10 +102,13 @@ def _draft(ws, pid: str) -> Path:
     return files.folder(ws) / "work" / f"board-{pid}" / "draft.json"
 
 
-def save_draft(ws, pid: str, source: str, title: str, steps: list[dict]) -> None:
+def save_draft(ws, pid: str, source: str, title: str, steps: list[dict], *, results=None) -> None:
     path = _draft(ws, pid)
     path.parent.mkdir(parents=True, exist_ok=True)
-    store.write_json_atomic(path, {"source": source, "title": title, "steps": [{"id": s["id"], "title": s["title"]} for s in steps], "at": store.now_iso()})
+    draft = {"source": source, "title": title, "steps": _steps(steps), "at": store.now_iso()}
+    if results:
+        draft["results"] = results
+    store.write_json_atomic(path, draft)
 
 
 def load_draft(ws, pid: str) -> dict | None:

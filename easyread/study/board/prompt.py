@@ -50,7 +50,9 @@ PROGRAM = """\
 - 허용된 언어만 사용합니다. 파이썬은 `language: "python"`, 자바스크립트는 `language: "javascript"` 입니다. 작업 공간은 매번 새로 열리며 오프라인입니다.
 - `action: "run"` 은 `language` 와 `source` 를 주거나 저장된 `toolId` 와 선택적인 `input` 을 줍니다. 데이터는 전역 변수 `inputData` 로 들어옵니다. 결과는 파이썬이면 `print(...)`, 자바스크립트면 `console.log(...)` 로 찍습니다.
 - `action: "save"` 는 성공한 실행 뒤에만 `source`, `language`, `name` 으로 저장합니다.
-- 도구는 글 결과만 돌려줍니다. 그 결과를 보드 원고(`edit`)에 옮겨 적고, 재생(playback)에는 실행 코드(executable code)를 넣지 않습니다."""
+- 저장된 도구가 많으면 `list` 에 `query` 로 이름이나 ID 앞부분 또는 언어를 지정합니다. 다음 쪽은 `nextOffset` 값을 `offset` 으로 보냅니다.
+- 표나 꺾은선 그래프는 `run` 에 `output: "table"` 또는 `"series"` 를 주고 JSON 객체 하나만 출력합니다. 예: {"title":"거리","columns":["시간 (초)","거리 (m)"],"rows":[[0,0],[1,3],[2,6]]}. 표는 숫자나 짧은 글로 1~8열, 최대 500행입니다. 그래프는 x가 증가하는 숫자 두 열로 2~500행입니다. 출력은 64 KiB 이내입니다.
+- 응답의 `cell` 값(`result …`)을 해당 단계에 한 줄로 넣고 `look` 으로 확인합니다. 일반 글 결과는 보드 원고(`edit`)에 직접 옮깁니다. 재생(playback)에는 실행 코드(executable code)를 넣지 않습니다."""
 
 
 def program_rules(prefix: str = "") -> str:

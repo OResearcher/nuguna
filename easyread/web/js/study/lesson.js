@@ -134,8 +134,8 @@
     });
   }
   /* 원고를 읽어 단계 목록으로. 읽을 수 있는 단계가 없으면 false */
-  function read(source) {
-    const doc = B().parse(source || "");
+  function read({ source, results }) {
+    const doc = B().parse(source || "", results);
     if (!doc.steps.length) return false;
     cur.doc = doc; cur.steps = doc.steps;
     return true;
@@ -212,7 +212,7 @@
     if (!d || !d.lesson) return d && d.draft && live() ? takeDraft(d.draft) : paintEmpty();
     if (cur.lesson && cur.lesson.version !== d.lesson.version) [...kept.keys()].forEach((k) => { if (k.startsWith(id + "/")) { kept.get(k).open = 1; kept.get(k).answers = {}; kept.get(k).picked = null; } });
     cur.lesson = d.lesson; cur.peek = false; cur.state = "ready";
-    if (!read(d.lesson.source)) return paintEmpty(t("读不出这个讲解"));
+    if (!read(d.lesson)) return paintEmpty(t("读不出这个讲解"));
     renderStep(); watchDraft();
   }
 
@@ -220,7 +220,7 @@
   function takeDraft(draft) {
     const before = new Map(cur.steps.map((s) => [s.id, cur.doc ? sourceOf(s) : ""]));
     if (cur.state === "loading" || cur.state === "empty") cur.state = "making";
-    if (!read(draft.source)) return paintEmpty();
+    if (!read(draft)) return paintEmpty();
     const fresh = cur.steps.filter((s) => before.get(s.id) !== sourceOf(s)).pop();
     if (cur.follow && fresh) cur.idx = cur.steps.indexOf(fresh);
     cur.idx = Math.min(cur.idx, cur.steps.length - 1);
@@ -244,10 +244,10 @@
   async function peek(on) {
     const token = ++seq;
     cur.peek = on; cur.follow = true; drop();
-    if (!on) { read(cur.lesson.source); S().now.scene = ""; return renderStep(); }
+    if (!on) { read(cur.lesson); S().now.scene = ""; return renderStep(); }
     const d = await S().api("lesson/" + encodeURIComponent(cur.id)).catch(() => null);
     if (token !== seq) return;
-    if (cur.peek && d && d.draft) takeDraft(d.draft); else { cur.peek = false; read(cur.lesson.source); PR.toast(esc(t("还没有写好的步骤"))); renderStep(); }
+    if (cur.peek && d && d.draft) takeDraft(d.draft); else { cur.peek = false; read(cur.lesson); PR.toast(esc(t("还没有写好的步骤"))); renderStep(); }
     watchDraft();
   }
 
