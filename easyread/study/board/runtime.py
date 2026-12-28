@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 
 from .results import KINDS
@@ -15,7 +16,7 @@ from .results import KINDS
 ENV = "NUGUNA_STUDY_PROGRAMS"
 LIMIT = 70  # room.run 이 데스크톱 앱의 답을 기다리는 시간(초)
 
-ACTIONS = ("list", "run", "save")
+ACTIONS = ("list", "run", "save", "verify")
 LANGUAGES = ("python", "javascript")
 
 MAX_SOURCE = 20_000       # 글자 수
@@ -26,11 +27,16 @@ MAX_OUTPUT = 20_000       # 모델에게 돌려줄 글자 수
 MAX_QUERY = 80            # 목록 검색어
 MAX_LIMIT = 25            # 목록 한 쪽 최대 개수
 DEFAULT_LIMIT = 20        # 목록 기본 쪽 크기
+MAX_CASES = 5             # verify 할 경우 수
+MAX_CASE_DEPTH = 16       # 뿌리 값이 0 인 JSON 중첩 깊이
+MAX_CASES_BYTES = 24_000  # cases 전체의 압축 JSON UTF-8 바이트
+MAX_SAFE_INT = 2**53 - 1  # JS 에서 정확히 다루는 정수 범위
 
 _ALLOWED = {
     "list": {"action", "query", "offset", "limit"},
     "run": {"action", "language", "source", "toolId", "input", "output"},
-    "save": {"action", "language", "source", "name"},
+    "save": {"action", "language", "source", "name", "baseId", "requireVerified"},
+    "verify": {"action", "language", "source", "toolId", "cases"},
 }
 
 
@@ -74,16 +80,16 @@ def _name(value) -> str:
     return name
 
 
-def _tool_id(value) -> str:
+def _tool_id(value, field: str = "toolId") -> str:
     if not isinstance(value, str):
-        raise Error("toolId must be text")
+        raise Error(f"{field} must be text")
     tool_id = value.strip()
     if not tool_id:
-        raise Error("toolId is empty")
+        raise Error(f"{field} is empty")
     if len(tool_id) > MAX_TOOL_ID:
-        raise Error(f"toolId is too long; at most {MAX_TOOL_ID} characters")
+        raise Error(f"{field} is too long; at most {MAX_TOOL_ID} characters")
     if any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in tool_id):
-        raise Error("toolId must not contain spaces or control characters")
+        raise Error(f"{field} must not contain spaces or control characters")
     return tool_id
 
 
@@ -120,13 +126,75 @@ def _input(value):
         raise Error(f"input must be JSON data: {e}") from None
 
 
+def _case_value(value, where: str, depth: int = 0) -> None:
+    if depth > MAX_CASE_DEPTH:
+        raise Error(f"{where} is nested too deeply; at most {MAX_CASE_DEPTH} levels from the root value (root depth is 0)")
+    if value is None or isinstance(value, (str, bool)):
+        return
+    if isinstance(value, int):
+        if abs(value) > MAX_SAFE_INT:
+            raise Error(f"{where} has a number outside the finite range +/- {MAX_SAFE_INT}")
+        return
+    if isinstance(value, float):
+        if not math.isfinite(value) or abs(value) > MAX_SAFE_INT:
+            raise Error(f"{where} has a number outside the finite range +/- {MAX_SAFE_INT}")
+        return
+    if isinstance(value, list):
+        for child in value:
+            _case_value(child, where, depth + 1)
+        return
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if not isinstance(key, str):
+                raise Error(f"{where} must use text keys in JSON objects")
+            _case_value(child, where, depth + 1)
+        return
+    raise Error(f"{where} must be JSON data")
+
+
+def _cases(value) -> list:
+    if not isinstance(value, list) or not 1 <= len(value) <= MAX_CASES:
+        raise Error(f"cases must be a list of 1 to {MAX_CASES} objects with input and expected")
+    normalized = []
+    for i, case in enumerate(value, 1):
+        if not isinstance(case, dict) or set(case) != {"input", "expected"}:
+            raise Error(f"cases[{i}] must be an object with exactly input and expected")
+        for field in ("input", "expected"):
+            _case_value(case[field], f"cases[{i}].{field}")
+        normalized.append({"input": case["input"], "expected": case["expected"]})
+    try:
+        raw = json.dumps(normalized, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        if len(raw.encode("utf-8")) > MAX_CASES_BYTES:
+            raise Error(f"cases is too large; at most {MAX_CASES_BYTES} UTF-8 bytes of compact JSON")
+        return json.loads(raw)
+    except Error:
+        raise
+    except (TypeError, ValueError, OverflowError, UnicodeError, RecursionError) as e:
+        raise Error(f"cases must be JSON data: {e}") from None
+
+
+def _target(args: dict, out: dict, action: str) -> None:
+    has_source, has_tool = args.get("source") is not None, args.get("toolId") is not None
+    if has_source and has_tool:
+        raise Error(f"{action} takes either source and language, or toolId; not both")
+    if not has_source and not has_tool:
+        raise Error(f"{action} needs source and language, or toolId")
+    if has_tool:
+        if args.get("language") is not None or args.get("source") is not None:
+            raise Error(f"{action} with toolId cannot also give language or source")
+        out["toolId"] = _tool_id(args.get("toolId"))
+    else:
+        out["language"] = _language(args.get("language"))
+        out["source"] = _source(args.get("source"))
+
+
 def work(args: dict, paper: str, session: str) -> dict:
     """도구 인자 → Electron 이 실행할 일. 해당하지 않는 칸은 넣지 않는다."""
     if not isinstance(args, dict):
         raise Error("arguments must be a JSON object")
     action = args.get("action")
     if not isinstance(action, str) or action not in ACTIONS:
-        raise Error("action must be \"list\", \"run\", or \"save\"")
+        raise Error("action must be \"list\", \"run\", \"save\", or \"verify\"")
     extra = sorted(set(args) - _ALLOWED[action])
     if extra:
         raise Error(f"unexpected field for {action}: {', '.join(extra)}")
@@ -144,22 +212,22 @@ def work(args: dict, paper: str, session: str) -> dict:
             if args["output"] not in KINDS:
                 raise Error("output must be table or series")
             out["output"] = args["output"]
-        has_source, has_tool = args.get("source") is not None, args.get("toolId") is not None
-        if has_source and has_tool:
-            raise Error("run takes either source and language, or toolId; not both")
-        if not has_source and not has_tool:
-            raise Error("run needs source and language, or toolId")
-        if has_tool:
-            if args.get("language") is not None or args.get("source") is not None:
-                raise Error("run with toolId cannot also give language or source")
-            out["toolId"] = _tool_id(args.get("toolId"))
-        else:
-            out["language"] = _language(args.get("language"))
-            out["source"] = _source(args.get("source"))
+        _target(args, out, "run")
         if "input" in args and args["input"] is not None:
             out["input"] = _input(args["input"])
         return out
-    return {**out, "language": _language(args.get("language")), "source": _source(args.get("source")), "name": _name(args.get("name"))}
+    if action == "verify":
+        _target(args, out, "verify")
+        out["cases"] = _cases(args.get("cases"))
+        return out
+    out.update(language=_language(args.get("language")), source=_source(args.get("source")), name=_name(args.get("name")))
+    if "baseId" in args:
+        out["baseId"] = _tool_id(args["baseId"], "baseId")
+    if "requireVerified" in args:
+        if type(args["requireVerified"]) is not bool:
+            raise Error("requireVerified must be a boolean")
+        out["requireVerified"] = args["requireVerified"]
+    return out
 
 
 def result(res, *, structured=False) -> str:

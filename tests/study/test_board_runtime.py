@@ -95,8 +95,9 @@ class GateTest(Base):
             program = next(d for d in defs if d["name"] == "program")
             self.assertEqual(set(program), {"name", "description", "inputSchema"})
             self.assertEqual(program["inputSchema"]["required"], ["action"])
-            self.assertEqual(program["inputSchema"]["properties"]["action"]["enum"], ["list", "run", "save"])
-            for word in ("list", "inputData", "print", "console.log", "executable code", "playback"):
+            self.assertEqual(program["inputSchema"]["properties"]["action"]["enum"], ["list", "run", "save", "verify"])
+            for word in ("list", "inputData", "print", "console.log", "executable code", "playback",
+                         "verify", "cases", "expected", "failedCase", "requireVerified", "baseId"):
                 self.assertIn(word, program["description"])
             s = self.open()
             kit = mcp_server.kit("http://127.0.0.1:1", "tok", self.ws.id, s)
@@ -127,7 +128,8 @@ class GateTest(Base):
     def test_prompt_explains_the_program_workflow_only_when_enabled(self):
         with mock.patch.dict(os.environ, {runtime.ENV: "1"}):
             for text in (prompt.make("ko"), prompt.chat_rules(True, True)):
-                for word in ("program", "list", "inputData", "print", "console.log", "executable code", "playback"):
+                for word in ("program", "list", "inputData", "print", "console.log", "executable code", "playback",
+                             "verify", "cases", "expected", "passed", "failedCase", "reason", "requireVerified", "baseId"):
                     self.assertIn(word, text)
             self.assertNotIn("program", prompt.chat_rules(True, False))
             self.assertNotIn("program", prompt.chat_rules(False, True))
@@ -235,8 +237,10 @@ class ProgramToolTest(Base):
             s = self.open()
             run_args = {"action": "run", "language": "python", "source": "print(1)"}
             save_args = {"action": "save", "language": "python", "source": "print(1)", "name": "x"}
+            verify_args = {"action": "verify", "language": "python", "source": "print(1)",
+                           "cases": [{"input": None, "expected": None}]}
             for field, value in (("query", "area"), ("offset", 0), ("limit", 1)):
-                for base in (run_args, save_args):
+                for base in (run_args, save_args, verify_args):
                     with self.subTest(action=base["action"], field=field):
                         text = self.call_bad(s, {**base, field: value})
                         self.assertIn("unexpected field", text)
@@ -304,6 +308,193 @@ class ProgramToolTest(Base):
             self.assertEqual(work, {"kind": "program", "paper": self.ws.id, "session": s.id, "action": "save",
                                     "language": "javascript", "source": "console.log(1)", "name": "add two"})
             self.assertEqual(tuple(work), ("kind", "paper", "session", "action", "language", "source", "name"))
+            self.call_ok(s, {"action": "save", "language": "javascript", "source": "console.log(1)", "name": "add two",
+                             "baseId": " tool-7 ", "requireVerified": True})
+            work = self.room.works[-1]
+            self.assertEqual(work["baseId"], "tool-7")
+            self.assertIs(work["requireVerified"], True)
+            self.assertEqual(tuple(work), ("kind", "paper", "session", "action", "language", "source", "name",
+                                           "baseId", "requireVerified"))
+
+    def test_save_validates_optional_base_id_and_require_verified(self):
+        with mock.patch.dict(os.environ, {runtime.ENV: "1"}):
+            s = self.open()
+            base = {"action": "save", "language": "python", "source": "print(1)", "name": "tool"}
+            self.call_ok(s, {**base, "requireVerified": False})
+            work = self.room.works[-1]
+            self.assertIs(work["requireVerified"], False)
+            self.assertNotIn("baseId", work)
+            self.call_ok(s, {**base, "baseId": "tool-9"})
+            work = self.room.works[-1]
+            self.assertEqual(work["baseId"], "tool-9")
+            self.assertNotIn("requireVerified", work)
+            for bad in (
+                {"baseId": None}, {"baseId": ""}, {"baseId": "  "}, {"baseId": "bad id"},
+                {"baseId": 1}, {"baseId": True}, {"baseId": ["tool-1"]},
+                {"baseId": "t" * (runtime.MAX_TOOL_ID + 1)},
+                {"requireVerified": None}, {"requireVerified": 1}, {"requireVerified": 0},
+                {"requireVerified": "true"}, {"requireVerified": []}, {"requireVerified": {}},
+            ):
+                with self.subTest(bad=bad):
+                    self.assertTrue(self.call_bad(s, {**base, **bad}))
+            self.assertEqual(self.room.works[-1]["action"], "save")
+
+    def test_verify_by_source_or_tool_id_returns_report_without_adding_cells(self):
+        with mock.patch.dict(os.environ, {runtime.ENV: "1"}):
+            s = self.open()
+            report = {"passed": 2, "total": 2, "failedCase": None, "reason": ""}
+            self.room.result = {"ok": True, "text": json.dumps(report, ensure_ascii=False)}
+            cases = [
+                {"input": None, "expected": None},
+                {"input": {"values": [1, True, "한글"]}, "expected": {"sum": 2}},
+            ]
+            text = self.call_ok(s, {"action": "verify", "language": "python", "source": "print(1)", "cases": cases})
+            self.assertEqual(json.loads(text), report)
+            work = self.room.works[-1]
+            self.assertEqual(work, {"kind": "program", "paper": self.ws.id, "session": s.id,
+                                    "action": "verify", "language": "python", "source": "print(1)", "cases": cases})
+            self.assertEqual(set(work), {"kind", "paper", "session", "action", "language", "source", "cases"})
+            self.assertIs(self.room.calls[-1][1], s.cancel)
+            self.assertEqual(self.room.calls[-1][2], 70)
+            self.assertEqual(s.results.items, {})
+            row = s.trace.rows()[-1]
+            self.assertEqual((row["do"], row["action"], row["language"]), ("program", "verify", "python"))
+            report = {"passed": 1, "total": 2, "failedCase": 1, "reason": "expected 2, got 3"}
+            self.room.result = {"ok": True, "text": json.dumps(report)}
+            text = self.call_ok(s, {"action": "verify", "toolId": " tool-1 ",
+                                    "cases": [{"input": 1, "expected": 2}]})
+            self.assertEqual(json.loads(text), report)
+            work = self.room.works[-1]
+            self.assertEqual(work, {"kind": "program", "paper": self.ws.id, "session": s.id,
+                                    "action": "verify", "toolId": "tool-1", "cases": [{"input": 1, "expected": 2}]})
+            self.assertEqual(s.results.items, {})
+            row = s.trace.rows()[-1]
+            self.assertEqual((row["do"], row["action"], row["toolId"]), ("program", "verify", "tool-1"))
+
+    def test_verify_rejects_bad_fields_and_cases(self):
+        with mock.patch.dict(os.environ, {runtime.ENV: "1"}):
+            s = self.open()
+            base = {"action": "verify", "language": "python", "source": "print(1)"}
+            one = [{"input": 1, "expected": 1}]
+            bad = [
+                {"action": "verify"},
+                {"action": "verify", "language": "python", "source": "print(1)"},
+                {**base, "cases": None},
+                {**base, "cases": {}},
+                {**base, "cases": "[]"},
+                {**base, "cases": []},
+                {**base, "cases": [{"input": 1, "expected": 1}] * (runtime.MAX_CASES + 1)},
+                {**base, "cases": [1]},
+                {**base, "cases": [None]},
+                {**base, "cases": [["input", "expected"]]},
+                {**base, "cases": [{"input": 1}]},
+                {**base, "cases": [{"expected": 1}]},
+                {**base, "cases": [{"input": 1, "expected": 1, "extra": 2}]},
+                {**base, "cases": [{"input": 1, "expected": 1, "output": 1}]},
+                {**base, "cases": one, "output": "table"},
+                {**base, "cases": one, "input": 1},
+                {**base, "cases": one, "name": "x"},
+                {**base, "cases": one, "requireVerified": True},
+                {**base, "cases": one, "baseId": "tool-1"},
+                {"action": "verify", "cases": one},
+                {"action": "verify", "source": "print(1)", "cases": one},
+                {"action": "verify", "language": "python", "cases": one},
+                {"action": "verify", "language": "ruby", "source": "puts 1", "cases": one},
+                {"action": "verify", "language": "python", "source": "   ", "cases": one},
+                {"action": "verify", "language": "python", "source": 1, "cases": one},
+                {"action": "verify", "language": "python", "source": "x" * (runtime.MAX_SOURCE + 1), "cases": one},
+                {"action": "verify", "language": "python", "source": "print(1)", "toolId": "t1", "cases": one},
+                {"action": "verify", "toolId": "", "cases": one},
+                {"action": "verify", "toolId": "bad id", "cases": one},
+                {"action": "verify", "toolId": "t" * (runtime.MAX_TOOL_ID + 1), "cases": one},
+                {"action": "verify", "toolId": "t1", "language": "python", "cases": one},
+                {"action": "verify", "toolId": "t1", "source": "print(1)", "cases": one},
+                {"action": "verify", "toolId": "t1", "cases": one, "output": "table"},
+                {"action": "verify", "toolId": "t1", "cases": one, "input": {}},
+            ]
+            for args in bad:
+                with self.subTest(args=str(args)[:90]):
+                    self.assertTrue(self.call_bad(s, args))
+            self.assertEqual(self.room.works, [])
+
+    def test_verify_enforces_case_value_depth_number_and_byte_limits(self):
+        with mock.patch.dict(os.environ, {runtime.ENV: "1"}):
+            s = self.open()
+            base = {"action": "verify", "language": "python", "source": "print(1)"}
+
+            def nested(depth):
+                value = 0
+                for _ in range(depth):
+                    value = [value]
+                return value
+
+            for cases in (
+                [{"input": None, "expected": None}],
+                [{"input": "text", "expected": True}],
+                [{"input": 2**53 - 1, "expected": -(2**53 - 1)}],
+                [{"input": 0.5, "expected": [1, None, {"k": "v"}]}],
+                [{"input": nested(16), "expected": {"a": nested(15)}}],
+                [{"input": 1, "expected": None}] * runtime.MAX_CASES,
+            ):
+                with self.subTest(valid=str(cases)[:80]):
+                    self.call_ok(s, {**base, "cases": cases})
+
+            bad_cases = [
+                [{"input": nested(17), "expected": None}],
+                [{"input": None, "expected": nested(17)}],
+                [{"input": {"a": {"b": nested(16)}}, "expected": None}],
+                [{"input": 2**53, "expected": None}],
+                [{"input": -(2**53), "expected": None}],
+                [{"input": float(2**53), "expected": None}],
+                [{"input": float("nan"), "expected": None}],
+                [{"input": float("inf"), "expected": None}],
+                [{"input": None, "expected": float("-inf")}],
+                [{"input": 10**30, "expected": None}],
+                [{"input": object(), "expected": None}],
+                [{"input": {1: 2}, "expected": None}],
+                [{"input": (1, 2), "expected": None}],
+            ]
+            cyclic = []
+            cyclic.append(cyclic)
+            bad_cases.append([{"input": cyclic, "expected": None}])
+            for cases in bad_cases:
+                with self.subTest(invalid=str(cases)[:90]):
+                    self.assertTrue(self.call_bad(s, {**base, "cases": cases}))
+
+            empty = [{"input": "", "expected": None}]
+            overhead = len(json.dumps(empty, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+            room = runtime.MAX_CASES_BYTES - overhead
+            self.call_ok(s, {**base, "cases": [{"input": "x" * room, "expected": None}]})
+            self.assertTrue(self.call_bad(s, {**base, "cases": [{"input": "x" * (room + 1), "expected": None}]}))
+            korean = "한" * (room // 3)
+            self.assertLessEqual(overhead + len(korean.encode("utf-8")), runtime.MAX_CASES_BYTES)
+            self.call_ok(s, {**base, "cases": [{"input": korean, "expected": None}]})
+            korean_over = "한" * (room // 3 + 1)
+            self.assertGreater(overhead + len(korean_over.encode("utf-8")), runtime.MAX_CASES_BYTES)
+            self.assertTrue(self.call_bad(s, {**base, "cases": [{"input": korean_over, "expected": None}]}))
+
+    def test_program_schema_documents_verify_and_save_guards(self):
+        with mock.patch.dict(os.environ, {runtime.ENV: "1"}):
+            program = next(d for d in mcp_server.defs() if d["name"] == "program")
+            props = program["inputSchema"]["properties"]
+            self.assertEqual(props["action"]["enum"], ["list", "run", "save", "verify"])
+            cases = props["cases"]
+            self.assertEqual((cases["type"], cases["minItems"], cases["maxItems"]),
+                             ("array", 1, runtime.MAX_CASES))
+            self.assertEqual(cases["items"]["required"], ["input", "expected"])
+            self.assertFalse(cases["items"]["additionalProperties"])
+            self.assertEqual(set(cases["items"]["properties"]), {"input", "expected"})
+            self.assertEqual(props["baseId"]["type"], "string")
+            self.assertEqual(props["requireVerified"]["type"], "boolean")
+            for word in ("verify", "independent", "workspace", "inputData", "null", "16",
+                         "9007199254740991", "24000", "ensure_ascii=False", "passed", "total",
+                         "failedCase", "reason", "twice", "denied", "disabled", "escalation",
+                         "requireVerified", "baseId", "cells", "run"):
+                self.assertIn(word, program["description"])
+            for text in (prompt.make("en"), prompt.chat_rules(True, True)):
+                for word in ("verify", "cases", "{input, expected}", "failedCase", "reason",
+                             "passed", "requireVerified", "baseId", "24000", "16", "run", "list"):
+                    self.assertIn(word, text)
 
     def test_rejects_bad_requests_before_reaching_the_room(self):
         with mock.patch.dict(os.environ, {runtime.ENV: "1"}):
@@ -340,6 +531,14 @@ class ProgramToolTest(Base):
                 {"action": "save", "language": "python", "source": "", "name": "x"},
                 {"action": "save", "language": "python", "source": "print(1)", "name": "x", "toolId": "t1"},
                 {"action": "save", "language": "python", "source": "print(1)", "name": "x", "input": {}},
+                {"action": "save", "language": "python", "source": "print(1)", "name": "x", "baseId": "bad id"},
+                {"action": "save", "language": "python", "source": "print(1)", "name": "x", "baseId": None},
+                {"action": "save", "language": "python", "source": "print(1)", "name": "x", "requireVerified": 1},
+                {"action": "save", "language": "python", "source": "print(1)", "name": "x", "requireVerified": None},
+                {"action": "verify", "language": "python", "source": "print(1)",
+                 "cases": [{"input": 1, "expected": 1}], "output": "table"},
+                {"action": "verify", "language": "python", "source": "print(1)",
+                 "cases": [{"input": 1, "expected": 1}], "input": None},
             ]
             for args in bad:
                 with self.subTest(args=str(args)[:80]):
