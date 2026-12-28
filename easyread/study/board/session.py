@@ -1,4 +1,4 @@
-"""AI 가 보드 하나를 보고 고치는 자리. 도구 여섯 개의 뜻이 여기 있다.
+"""AI 가 보드 하나를 보고 고치는 자리. 도구 여섯 개와 선택 도구 `program` 의 뜻이 여기 있다.
 
 두 가지 쓰임이 있다.
 - make: 해설을 새로 만든다. 원고는 초안으로 쌓이고 finish 가 받아들여야 저장된다.
@@ -15,8 +15,8 @@ import threading
 
 from ...app.i18n import tr
 from ...app.log import log
-from .. import files
-from . import calc, prompt, store
+from .. import files, mcp_server
+from . import calc, prompt, runtime, store
 from .room import RoomError
 from .trace import Trace
 
@@ -62,7 +62,7 @@ class Session:
 
     def call(self, name: str, args: dict) -> dict:
         """{"text", "images": [base64 JPEG], "error"}"""
-        fn = getattr(self, "tool_" + name, None) if name in TOOLS else None
+        fn = getattr(self, "tool_" + name, None) if name in mcp_server.tools() else None
         if not fn or (name == "finish" and self.mode != "make"):
             return _bad(f"unknown tool: {name}")
         with self._busy:
@@ -221,6 +221,13 @@ class Session:
             rows.append(f"{r['line']}\n  " + (f"ERROR {r['error']}" if r.get("error") else r["value"] + (f"  ≈ {r['number']}" if r.get("number") else "") + (f"  TeX: {r['tex']}" if r.get("tex") else "")))
         return "\n".join(rows)
 
+    def tool_program(self, args: dict) -> str:
+        """선택 도구: 코드 실행은 Electron 이 한다. 앱이 준 권한·결과 글만 다룬다."""
+        work = runtime.work(args, self.ws.id, self.id)
+        self.trace.note(self._row, action=work["action"], language=work.get("language"), name=work.get("name"), toolId=work.get("toolId"))
+        res = self.room.run(work, cancel=self.cancel, limit=runtime.LIMIT)
+        return runtime.result(res)
+
     def tool_finish(self, args: dict) -> str:
         if not self.source:
             raise ToolError("the board is empty")
@@ -293,7 +300,7 @@ class Session:
 
 
 CROWDED = "\n\nText in the pictures that may be hard to read (move it unless you meant it; the drawing itself is up to you):"
-TOOLS = ("problem", "help", "edit", "look", "calc", "finish")
+TOOLS = mcp_server.TOOLS
 
 
 def _bad(text: str) -> dict:

@@ -65,7 +65,9 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 | POST | `/api/p/{id}/study/tool` | AI 做讲解时用的工具（`easyread/study/mcp_server.py` 转发）：`{"session", "tool", "args"}` |
 | GET | `/api/study/lessons` | 整个文献库里每本书的讲解数和大小 |
 | POST | `/api/study/drop`、`/api/study/restore`、`/api/study/clean` | 对所有书一起删除、恢复（`{"books": [{"id", "batch"}]}`）、清理旧讲解文件 |
-| GET | `/api/board-room/next` | 桌面版的隐藏窗口（`electron/board-room.cjs`）来取要画的讲解；画好后用 POST `/api/board-room/done` 送回图片和错误 |
+| GET | `/api/board-room/next` | 桌面主进程取预览或 `kind=program` 的任务。仅将预览交给隐藏窗口。桌面启动时，next、pending、done 都要求 `X-Nuguna-Room` |
+| GET | `/api/board-room/pending?id=…&watch=1` | 返回 `{"pending":true}` 或 false。watch 可选，长轮询最多 10 秒，用于取消失效的请求 |
+| POST | `/api/board-room/done` | 提交任务 id、result 或 error。代码任务返回 `{ok,text}`。桌面端的 MCP 工具 `program` 支持 list、run、save，只有同一会话中成功运行的源码可保存。授权通过主窗口 IPC 管理，HTTP 不提供修改权限的接口 |
 | POST | `/api/p/{id}/study/cancel` | `{"job": "j3"}`，返回 `{"jobs": […]}` |
 | POST | `/api/p/{id}/study/clear` | 从列表里去掉结束的任务：`{"job": "j3"}` 只去掉这一个（进行中的不动），不传则去掉所有完成、取消的（出错的留着）。返回 `{"jobs": […]}` |
 | GET | `/open?sha256=<完整 SHA-256>&block=<段落 id>` | 按指纹打开论文；也可用 `id=<论文 id>`。找到就跳到阅读页，找不到回文献库 |

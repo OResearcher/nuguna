@@ -1,6 +1,7 @@
 // The desktop shell owns reader tabs; native IPC remains in its main frame.
+const shellPath = '/web/tabs.html';
 function shellUrl(base, target) {
-  const url = new URL('/web/tabs.html', base);
+  const url = new URL(shellPath, base);
   if (target) url.searchParams.set('open', target);
   return url.href;
 }
@@ -36,4 +37,4 @@ function bindShortcuts(window) {
   });
 }
 
-module.exports = { shellUrl, openPaper, bindShortcuts, windowZoom };
+module.exports = { shellPath, shellUrl, openPaper, bindShortcuts, windowZoom };

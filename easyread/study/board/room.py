@@ -48,10 +48,18 @@ class Room:
                 self._asking -= 1
                 self._seen = time.monotonic()
 
+    def pending(self, work_id: str, wait: float = 0) -> bool:
+        """Long poll for cancellation without holding up the preview queue."""
+        with self._lock:
+            def ended():
+                slot = self._waiting.get(work_id)
+                return slot is None or "result" in slot
+            return not self._lock.wait_for(ended, timeout=wait)
+
     def done(self, work_id: str, result: dict | None, error: str = "") -> bool:
         with self._lock:
             slot = self._waiting.get(str(work_id))
-            if slot is None:
+            if slot is None or "result" in slot:
                 return False
             slot["result"], slot["error"] = result, error
             self._seen = time.monotonic()
@@ -77,6 +85,7 @@ class Room:
                     self._lock.wait(min(left, 0.5))
             finally:
                 self._waiting.pop(work["id"], None)
+                self._lock.notify_all()
                 if work in self._line:
                     self._line.remove(work)
         if slot["error"] or not isinstance(slot["result"], dict):

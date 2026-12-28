@@ -357,7 +357,7 @@ def _stream_claude(c: dict, text: str, cwd: Path, cancel, on_model=None, meter=N
     allowed = chat_tools.READ_TOOLS
     cfg_file = None
     if mcp:  # 문제집 MCP 도구: --tools 는 내장 도구만 좁히므로 MCP 도구는 --allowedTools 로 연다
-        allowed += "," + ",".join("mcp__nuguna__" + t for t in chat_tools.MCP_TOOLS)
+        allowed += "," + ",".join("mcp__nuguna__" + t for t in chat_tools.mcp_names(mcp))
         fd, cfg_file = tempfile.mkstemp(suffix=".json", prefix="nuguna-mcp-")
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump({"mcpServers": {"nuguna": {k: mcp[k] for k in ("command", "args", "env")}}}, f, ensure_ascii=False)

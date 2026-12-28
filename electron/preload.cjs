@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld("easyreadDesktop", {
   platform: process.platform,
   windowZoom: (percent) => ipcRenderer.invoke("easyread:window-zoom", percent),
   pickFolder: () => ipcRenderer.invoke("easyread:pick-folder"),
+  studyTools: (request) => ipcRenderer.invoke("nuguna:study-tools", request),
   saveExport: (payload) => ipcRenderer.invoke("easyread:save-export", payload),
   exportDirectory: () => ipcRenderer.invoke("easyread:export-directory"),
   relaunch: () => ipcRenderer.invoke("easyread:relaunch"),

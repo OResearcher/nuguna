@@ -9,10 +9,11 @@ const LIMIT = 80000;  // 일 하나의 시간
 const TALL = 1500;  // 사진 한 장의 높이. 더 길면 나눈다: 한 장으로 보내면 글자가 작아져 읽지 못한다
 const FULL = 4500;
 
-function request(base, method, path, token, body, signal) {
+function request(base, method, path, token, body, signal, roomKey) {
   return new Promise((resolve, reject) => {
     const data = body ? Buffer.from(JSON.stringify(body)) : null;
-    const req = http.request(new URL(path, base), { method, signal, headers: { ...(token ? { "X-Token": token } : {}), ...(data ? { "Content-Type": "application/json", "Content-Length": data.length } : {}) } }, (res) => {
+    const req = http.request(new URL(path, base), { method, signal, headers: { "X-Nuguna-Room": roomKey, ...(token ? { "X-Token": token } : {}), ...(data ? { "Content-Type": "application/json", "Content-Length": data.length } : {}) } }, (res) => {
+      if (res.statusCode !== 200) { res.resume(); reject(new Error("Board room HTTP " + res.statusCode)); return; }
       const parts = [];
       res.on("data", (d) => parts.push(d));
       res.on("end", () => { try { resolve(JSON.parse(Buffer.concat(parts).toString("utf8"))); } catch (e) { reject(e); } });
@@ -24,8 +25,28 @@ function request(base, method, path, token, body, signal) {
 }
 
 /* base() 는 지금 서버 주소（아직 없으면 ""）. 돌려주는 stop() 은 창과 기다림을 모두 끝낸다 */
-function start({ BrowserWindow, base, log = () => {} }) {
+function start({ BrowserWindow, base, roomKey, studyTools, log = () => {} }) {
   let win = null, loaded = "", closing = null, stopped = false, ask = null;
+  const call = (url, method, path, token, data, signal) => request(url, method, path, token, data, signal, roomKey);
+
+  async function program(url, { work, token }) {
+    const monitor = new AbortController();
+    const pending = async (watch = false) => {
+      const path = "/api/board-room/pending?id=" + encodeURIComponent(work.id) + (watch ? "&watch=1" : "");
+      const state = await call(url, "GET", path, "", null, monitor.signal);
+      return state.pending === true && !stopped && base() === url;
+    };
+    const watch = async () => {
+      try { while (await pending(true)) { /* long poll */ } }
+      finally { monitor.abort(); }
+    };
+    try {
+      if (!await pending()) return;
+      watch().catch(() => monitor.abort());
+      const result = await studyTools.execute(work, monitor.signal, pending);
+      if (!monitor.signal.aborted) await call(url, "POST", "/api/board-room/done", token, { id: work.id, result });
+    } finally { monitor.abort(); }
+  }
 
   const shut = () => { clearTimeout(closing); if (win && !win.isDestroyed()) win.destroy(); win = null; loaded = ""; };
   async function room(url) {
@@ -73,9 +94,14 @@ function start({ BrowserWindow, base, log = () => {} }) {
       try {
         if (!url) throw new Error("no server yet");
         ask = new AbortController();
-        next = await request(url, "GET", "/api/board-room/next?wait=25", "", null, ask.signal);
+        next = await call(url, "GET", "/api/board-room/next?wait=25", "", null, ask.signal);
       } catch (e) { if (!stopped) await new Promise((ok) => setTimeout(ok, 1500)); continue; }
       if (!next.work || stopped) continue;
+      // Never send program source to the preview renderer or stall rendering for approval.
+      if (next.work.kind === "program") {
+        program(url, next).catch(e => { if (e.name !== "AbortError") log("program queue: " + e.message); });
+        continue;
+      }
       clearTimeout(closing);
       let timer, done;
       try {
@@ -83,7 +109,7 @@ function start({ BrowserWindow, base, log = () => {} }) {
         done = { id: next.work.id, result: await Promise.race([run(url, next.work), late]) };
       } catch (e) { log("board room: " + e.message); done = { id: next.work.id, error: e.message || "failed" }; shut(); }
       clearTimeout(timer);
-      try { await request(url, "POST", "/api/board-room/done", next.token, done); } catch (e) { log("board room: " + e.message); }
+      try { await call(url, "POST", "/api/board-room/done", next.token, done); } catch (e) { log("board room: " + e.message); }
       closing = setTimeout(shut, IDLE);
     }
   })();

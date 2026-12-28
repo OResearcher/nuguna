@@ -17,6 +17,8 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import quote
 
+from .board import runtime
+
 PROTOCOL = "2025-06-18"
 TIMEOUT = 150  # 그려 보기와 계산을 기다린다
 
@@ -24,6 +26,8 @@ TIMEOUT = 150  # 그려 보기와 계산을 기다린다
 def launch_spec(base: str, token: str, paper: str, session: str) -> dict:
     """엔진에 넘길 MCP 서버 실행 정보."""
     env = {"NUGUNA_BASE": base, "NUGUNA_TOKEN": token, "NUGUNA_PAPER": paper, "NUGUNA_SESSION": session, "PYTHONIOENCODING": "utf-8"}
+    if runtime.enabled():
+        env[runtime.ENV] = "1"
     if getattr(sys, "frozen", False):
         return {"name": "nuguna", "command": sys.executable, "args": ["--study-mcp"], "env": env}
     env["PYTHONPATH"] = str(Path(__file__).resolve().parents[2])  # easyread 가 들어 있는 폴더
@@ -33,7 +37,7 @@ def launch_spec(base: str, token: str, paper: str, session: str) -> dict:
 def kit(base: str, token: str, paper: str, session, go_on=None) -> dict:
     """엔진에 넘기는 도구 한 벌: MCP 로 붙일 곳은 실행 정보를, API 모델（tool_loop）은 defs 와 call 을 쓴다.
     go_on(): AI 가 멈췄을 때 이어 시킬 말, 끝났으면 ""."""
-    return {**launch_spec(base, token, paper, session.id), "defs": DEFS, "call": session.call, "go_on": go_on}
+    return {**launch_spec(base, token, paper, session.id), "defs": defs(), "call": session.call, "go_on": go_on}
 
 
 def _obj(props: dict, required: list[str] | None = None) -> dict:
@@ -47,7 +51,7 @@ _SHOT = {
     "dark": {"type": "boolean", "description": "Draw it in the dark theme."},
     "phone": {"type": "boolean", "description": "Draw it 420 px wide."},
 }
-DEFS = [
+_DEFS = [
     {"name": "problem", "description": "Read the problem (statement, choices, the book's answer), see its picture from the book, and read the current board source with line numbers. Call this first.",
      "inputSchema": _obj({})},
     {"name": "help", "description": "Read a card: \"board\" is the full syntax of the board source; the others show how to make an area of maths or science visible, with examples that work as they are. Without `card` it lists them.",
@@ -74,6 +78,38 @@ DEFS = [
         "If the book shows no answer, give yours in `answer` (no: the number of the right choice, or 0)."),
      "inputSchema": _obj({"answer": _obj({"no": {"type": "integer"}, "text": {"type": "string"}})})},
 ]
+_PROGRAM = {
+    "name": "program",
+    "description": (
+        "Run a small Python or JavaScript program when you need numbers or data for the board. "
+        "Use action \"list\" first when you need the available permissions or saved tools. "
+        "action \"run\" takes either language and source, or a saved toolId with optional input; "
+        "input is passed to the program as the global variable inputData. "
+        "Print the result with print(...) or console.log(...). "
+        "action \"save\" stores source and language under name after a successful run. "
+        "The tool returns plain text; put only the result into the board with edit and never embed executable code in playback."),
+    "inputSchema": _obj({
+        "action": {"type": "string", "enum": list(runtime.ACTIONS), "description": "\"list\" permissions and saved tools; \"run\" a program; \"save\" a successful program."},
+        "language": {"type": "string", "enum": list(runtime.LANGUAGES), "description": "Program language for source."},
+        "source": {"type": "string", "description": "Program source for run or save."},
+        "name": {"type": "string", "description": "Saved tool name for save."},
+        "toolId": {"type": "string", "description": "Saved tool id for run."},
+        "input": {"description": "JSON data passed to the program as the global variable inputData."},
+    }, ["action"]),
+}
+
+
+def defs(env: dict | None = None) -> list[dict]:
+    return [*_DEFS, _PROGRAM] if runtime.enabled(env) else list(_DEFS)
+
+
+def tools(env: dict | None = None) -> tuple[str, ...]:
+    return tuple(d["name"] for d in defs(env))
+
+
+# Stable base tools for existing clients. Per-launch adapters use defs(env)
+# and tools(env) so one session cannot add capabilities to another.
+DEFS = _DEFS
 TOOLS = tuple(d["name"] for d in DEFS)
 
 
@@ -101,6 +137,7 @@ def _http(base: str, token: str, paper: str, session: str):
 class Server:
     def __init__(self, env: dict | None = None, request=None):
         env = dict(os.environ if env is None else env)
+        self.env = env
         self.pictures, self._count = env.get("NUGUNA_PICTURES") or "", itertools.count(1)
         self.request = request or _http(*(env.get("NUGUNA_" + k, "") for k in ("BASE", "TOKEN", "PAPER", "SESSION")))
 
@@ -118,7 +155,7 @@ class Server:
         if method == "ping":
             return self._ok(mid, {})
         if method == "tools/list":
-            return self._ok(mid, {"tools": DEFS})
+            return self._ok(mid, {"tools": defs(self.env)})
         if method == "tools/call":
             return self._ok(mid, self.call(str(params.get("name") or ""), params.get("arguments")))
         return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"method not found: {method}"}}
@@ -129,7 +166,7 @@ class Server:
 
     def call(self, name: str, args) -> dict:
         try:
-            res = self.request(name, args if isinstance(args, dict) else {}) if name in TOOLS else {"text": f"unknown tool: {name}", "error": True}
+            res = self.request(name, args if isinstance(args, dict) else {}) if name in tools(self.env) else {"text": f"unknown tool: {name}", "error": True}
         except Exception as e:  # noqa: BLE001 —— 서버가 죽지 않게
             res = {"text": f"internal error: {e}", "error": True}
         text, images = str(res.get("text") or ""), res.get("images") or []
