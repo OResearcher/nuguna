@@ -19,7 +19,7 @@
   };
   if (PR.mode !== "study") return;
   const S = PR.study, t = PR.t;
-  const MODES = [["find", PR.t("题目"), PR.t("选题和找题")], ["skim", PR.t("过一遍"), PR.t("只看题和答案，看几遍混个眼熟")], ["learn", PR.t("学懂"), PR.t("弄懂走到答案的每一步和理由")], ["recall", PR.t("回想"), PR.t("遮住讲解，在白纸上自己写出来")]];
+  const MODES = [["find", PR.t("题目列表"), PR.t("选题和找题")], ["skim", PR.t("速览"), PR.t("只看题和答案，看几遍混个眼熟")], ["learn", PR.t("看讲解"), PR.t("弄懂走到答案的每一步和理由")], ["recall", PR.t("自己做"), PR.t("遮住讲解，在白纸上自己写出来")]];
 
   function bar() {
     const seg = document.getElementById("stModes");

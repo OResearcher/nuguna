@@ -64,6 +64,7 @@
     '<div class="sf-row"><div class="sf-chips" aria-label="' + t("选好的页") + '"></div><button type="button" class="sf-go st-btn" disabled>' + t("找题") + '</button></div><p class="sf-scan" hidden></p></div>' +
     '<button type="button" class="sf-btn sf-openbook" hidden>' + t("打开原书") + "</button>" +
     '<p class="sf-msg" id="sfMsg" role="status" aria-live="polite"></p></div>' +
+    '<div class="sf-start" hidden></div>' +
     '<section class="sf-work" aria-label="' + t("进行中的工作") + '" hidden></section>' +
     '<section class="sf-reads" aria-label="' + t("重新识别的结果") + '" hidden></section>' +
     '<div class="sf-empty" hidden><b>' + t("选好要学的页，找出里面的题") + "</b><p>" + t("在右边的原书里选几页有题的页，再点“找题”。先找几页就够了，不用整本书。") + "</p><ol><li>" + t("过一遍：只看题和答案") + "</li><li>" + t("学懂：弄懂每一步和理由") + "</li><li>" + t("回想：遮住讲解，自己写出来") + "</li></ol></div>" +
@@ -74,6 +75,29 @@
   const say = (text, bad) => { msg.textContent = text || ""; msg.classList.toggle("bad", !!bad); };
   const smooth = () => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth");
 
+  function quickStart() {
+    const box = $(".sf-start");
+    if (!box) return;
+    const { problems, state } = data();
+    box.hidden = !problems.length;
+    if (box.hidden) return;
+    const at = S.resume(), p = at && S.problem(at.problem);
+    const { queue, topics } = PR.studySchedule.progress(problems, state.marks);
+    const resume = p ? '<button class="sf-btn" data-resume>' + esc(t("继续学习 · 第 {page} 页 {no} 题", p)) + '</button>' : "";
+    const review = queue.due.length ? '<button class="sf-btn" data-st-mode="recall">' + esc(t("今日复习 {n} 题", { n: queue.due.length })) + '</button>' : "";
+    const weak = topics.slice(0, 3).map(({ topic, count, id }) =>
+      '<button class="st-quiet" data-open="' + esc(id) + '">' + esc(t("再练习：{topic} · {n} 题", { topic, n: count })) + '</button>').join("");
+    const html = '<div>' + resume + review + '<button class="sf-btn" data-st-answers aria-pressed="' + S.showAnswers + '">' +
+      esc(S.showAnswers ? t("隐藏答案") : t("显示答案")) + '</button></div>' + (weak ? '<div>' + weak + '</div>' : "");
+    if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
+  }
+  PR.on("study-now", now => { if (now.mode === "find") quickStart(); });
+  PR.on("study-data", () => { if (S.now.mode === "find") quickStart(); });
+  PR.on("study-answers", () => {
+    quickStart();
+    F.paint("list", true);
+    if (S.now.mode === "find") $(".sf-start [data-st-answers]")?.focus({ preventScroll: true });
+  });
   F.say = say;
   F.smooth = smooth;
 
@@ -226,6 +250,11 @@
     if (d.retry) return retry(d.retry);
     if (d.clear) return clear(d.clear);
     if (d.fold !== undefined && b.closest(".sf-work")) { doneOpen = !doneOpen; return keep($(".sf-work"), jobs); }
+    if ("resume" in d) {
+      const at = S.resume();
+      if (at) S.go({ mode: "learn", problem: at.problem, scene: at.scene || "" });
+      return;
+    }
     if (d.open) return S.go({ mode: "learn", problem: d.open });
   });
 

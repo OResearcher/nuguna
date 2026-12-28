@@ -11,19 +11,20 @@
   /* 화면 없이도 돌려 볼 수 있는 판단들 */
   const util = {
     /* 지금 문제의 쪽에 그릴 것. cover 면 그 쪽의 답 덮개만 */
+    cover(answer) {
+      return { cover: true, box: answer.box.map((v, k) => v + (k < 2 ? -0.004 : 0.004)) };
+    },
     marks(p, detail, problems, t) {
-      if (detail.cover) {
-        return problems.filter((q) => q.page === p.page && q.answer && q.answer.box)
-          .map((q) => ({ cover: true, box: q.answer.box.map((v, k) => v + (k < 2 ? -0.004 : 0.004)) }));
-      }
+      const covers = detail.cover ? problems.filter(q => q.page === p.page && q.answer?.box).map(q => util.cover(q.answer)) : [];
+      if (detail.cover && !detail.keepStem) return covers;
       const keys = detail.keys || [], spots = detail.spots || [];
       const hit = (key) => spots.find((s) => s.key === key);
       const mark = (box, key, label, scene, cls) => ({ box, key, label, scene, cls: "k-" + (key || "x") + (keys.includes(key) ? " on" : "") + cls });
       const out = (p.boxes || []).map((b) => mark(b, "stem", t("题目"), hit("stem") && hit("stem").scene, " stem"));
-      if (keys.includes("answer") && p.answer && p.answer.box) out.push(mark(p.answer.box, "answer", t("书上的答案"), hit("answer") && hit("answer").scene, " ans"));
+      if (!detail.cover && keys.includes("answer") && p.answer && p.answer.box) out.push(mark(p.answer.box, "answer", t("书上的答案"), hit("answer") && hit("answer").scene, " ans"));
       spots.filter((s) => s.key !== "stem" && s.key !== "answer" && s.box).forEach((s) => out.push(mark(s.box, s.key,
         (detail.terms || []).map((x) => x.key === s.key ? x.name : "").join("") || t("这里的讲解"), s.scene || "", "")));
-      return out;
+      return out.concat(covers);
     },
     /* 따라갈 상자: 지금 장면의 짚은 곳, 없으면 문제 */
     frame(p, detail) {
@@ -99,7 +100,11 @@
     PR.pageview.clearMarks();
     if (S.now.mode === "find" && S.data) {
       const { needs } = PR.studyCheck.check(S.data.problems);
-      util.found(S.data.problems, needs, spot).forEach((list, n) => PR.pageview.marks(n, list.map((m) => '<button type="button" class="pv-m ' + m.cls + '" style="' + pct(m.box) + '" data-found="' + esc(m.id) + '" aria-label="' + esc(t("{no} 题", { no: m.no || "?" })) + '">' + (m.no ? "<b>" + esc(m.no) + "</b>" : "") + "</button>").join("")));
+      const found = util.found(S.data.problems, needs, spot);
+      if (!S.showAnswers) for (const p of S.data.problems) {
+        if (p.answer?.box && found.has(p.page)) found.get(p.page).push(util.cover(p.answer));
+      }
+      found.forEach((list, n) => PR.pageview.marks(n, list.map((m) => m.cover ? markHtml(m) : '<button type="button" class="pv-m ' + m.cls + '" style="' + pct(m.box) + '" data-found="' + esc(m.id) + '" aria-label="' + esc(t("{no} 题", { no: m.no || "?" })) + '">' + (m.no ? "<b>" + esc(m.no) + "</b>" : "") + "</button>").join("")));
       return;
     }
     const p = S.now.mode !== "find" && detail && S.problem(detail.problem);
@@ -125,6 +130,7 @@
 
   PR.on("study-data", () => { input.checked = S.setting("follow", true) !== false; draw(); });
   PR.on("study-jobs", tags);
+  PR.on("study-answers", () => { if (S.now.mode === "find") marks(); });
   /* 목록에서 번호를 눌렀다: 그 문제의 상자를 가운데로 옮기고 잠깐 짚는다 */
   PR.on("study-locate", ({ problem, quiet }) => {
     const p = S.problem(problem) || (S.data.hidden || []).find((x) => x.id === problem);

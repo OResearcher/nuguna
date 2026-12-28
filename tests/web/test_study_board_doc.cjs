@@ -69,3 +69,18 @@ test("슬라이더는 단계에 두고, 안 쓰는 것은 보이지 않는다", 
   const step = parse("title 제목\nk = 1 in [0, 2]\nm = 1 in [0, 2]\n=== a 하나\nplot\n  y = k x\n").steps[0];
   assert.deepEqual(Array.from(step.uses), ["k"]);
 });
+
+test("audit checks slider corners and incomplete targets without changing old lessons", () => {
+  vm.runInContext(read("easyread/web/js/study/board-audit.js"), ctx);
+  const { audit } = ctx.StudyBoardAudit, { goalTarget } = ctx.StudyBoardDoc;
+  const fixed = read("tests/study/fixtures/rl.board");
+  const doc = parse(fixed);
+  assert.equal(doc.steps.flatMap(audit).length, 0);
+  const old = parse(fixed.replaceAll("[0, 45]", "[0, 20]").replace("right R = 100, L = 200", "right R = 100"));
+  const warnings = old.steps.flatMap(audit);
+  assert.ok(warnings.some(p => p.message.includes("Point leaves")));
+  assert.ok(warnings.some(p => p.message.includes("misses the goal")));
+  const goal = old.steps.at(-1).parts.flat().find(c => c.kind === "goal");
+  assert.equal(goal.done(goalTarget(goal, { L: 300, R: 50 }, { L: 200, R: 50 })), true);
+  assert.equal(goalTarget(goal, { L: 200, R: 50 }, {}), goal.right);
+});

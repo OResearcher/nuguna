@@ -24,7 +24,7 @@ function load() {
   context.window = context;
   vm.createContext(context);
   vm.runInContext(fs.readFileSync(file, "utf8"), context, { filename: "core.js" });
-  return { S: PR.study, calls };
+  return { S: PR.study, calls, PR, context };
 }
 
 test("작업 목록의 서명은 id와 상태만 본다", () => {
@@ -151,4 +151,71 @@ test("작업을 보낼 때 역할의 값을 싣고, body 의 값이 이긴다", 
   await S.run("why", { id: "w1", model: "c" });
   assert.deepEqual(sent, [["scan", "a", "low"], ["lesson", "b", ""], ["why", "c", ""]]);
   assert.equal(calls.length, 0);
+});
+
+test("overlapping saves drain each mark once and retain the pending tail", async () => {
+  const { S, PR } = load();
+  PR.token = "test";
+  let n = 0;
+  PR.nowIso = () => String(++n);
+  S.data = { state: {} };
+  const writes = [];
+  S.api = (_, body) => new Promise(resolve => writes.push({ ops: body.ops, resolve }));
+  S.op({ op:"mark", problem:"p1", mark:"o" });
+  const a = S.flush();
+  S.op({ op:"mark", problem:"p2", mark:"tri" });
+  const b = S.flush();
+  assert.equal(writes.length, 1);
+  writes[0].resolve({ state:{ marks:{ p1:[writes[0].ops[0]] } } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(writes.length, 2);
+  assert.equal(writes[1].ops.length, 1);
+  assert.equal(writes[1].ops[0].problem, "p2");
+  assert.equal(S.data.state.marks.p2[0].mark, "tri");
+  writes[1].resolve({});
+  assert.deepEqual(await Promise.all([a,b]), [true,true]);
+});
+
+test("prefetch drops stale plans and shares requests with foreground reads", async () => {
+  const { S, context, calls } = load();
+  const idle = [];
+  context.requestIdleCallback = f => idle.push(f);
+  S.prefetch(["stale"]);
+  S.prefetch(["p2", "p3", "p4"]);
+  idle.shift()();
+  const req = S.lesson("p2");
+  assert.equal(calls.length, 2);
+  assert.ok(calls[0].url.endsWith("/p2"));
+  calls.forEach(c => c.resolve({ lesson:{ steps:[] } }));
+  await req;
+});
+
+test("a superseded refresh cannot publish obsolete lesson metadata", async () => {
+  const { S, PR, calls } = load();
+  S.data = { problems: [{ id:"p1", lesson:false }] };
+  const events = [];
+  PR.emit = (_, e) => events.push(e);
+  const older = S.refresh("p1"), newer = S.refresh("p1");
+  calls[1].resolve({ lesson:{ version:2 } });
+  await newer;
+  calls[0].resolve({ lesson:null });
+  await older;
+  assert.equal(events.length, 1);
+  assert.equal(S.problem("p1").lesson, true);
+  assert.equal((await S.lesson("p1")).lesson.version, 2);
+});
+
+test("an index response started before a successful save cannot drop the grade", async () => {
+  const { S, PR, calls } = load();
+  PR.token = "test";
+  PR.nowIso = () => "2026-12-01T00:00:00Z";
+  S.data = { state: {} };
+  const index = S.load();
+  S.op({ op:"mark", problem:"p1", mark:"o" });
+  const saved = S.flush();
+  calls[1].resolve({ state: S.data.state });
+  await saved;
+  calls[0].resolve({ jobs:[], state:{ marks:{} } });
+  await index;
+  assert.equal(S.data.state.marks.p1[0].mark, "o");
 });

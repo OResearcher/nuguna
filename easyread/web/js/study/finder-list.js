@@ -30,6 +30,7 @@
   if (!box) return;
   const S = PR.study, P = PR.pick, esc = PR.esc, t = PR.t;
   const MARK = { o: "O", tri: "△", x: "X" }, CIRC = "①②③④⑤⑥⑦⑧⑨⑩";
+  let expandedHistory = "";
   let query = "", kind = "all", picked = new Set(), last = "", menu = "", asking = "", askVal = "", why = "", page = 0, flash = "", flashTimer = 0, shift = false;
   let opened = new Map(), shown = [], state = { needs: new Map(), gaps: new Map() };
   const data = () => S.data || { problems: [], hidden: [], state: {} };
@@ -58,6 +59,7 @@
   function answerHtml(p) {
     const a = p.answer || {}, from = { book: t("书上的答案"), user: t("你填的答案"), ai: t("AI 解出的答案，需要确认") }[a.from] || "";
     if (!a.from) return '<button type="button" class="sf-ans none" data-form="' + esc(p.id) + '" data-focus="answer" title="' + esc(t("填写答案")) + '">' + t("答案？") + "</button>";
+    if (!S.showAnswers) return "";
     return '<span class="sf-ans" data-from="' + esc(a.from) + '" title="' + esc(from + ": " + S.plain(S.answerText(p))) + '">' + (a.no ? "<i>" + (CIRC[a.no - 1] || a.no) + "</i>" : '<span class="sf-at">' + S.rich(U.brief(a.text)) + "</span>") + "</span>";
   }
   const item = (attr, text, more) => '<button type="button" role="menuitem" ' + attr + (more || "") + ">" + esc(text) + "</button>";
@@ -71,6 +73,15 @@
     const id = esc(p.id);
     if (asking === p.id) return '<form class="sf-under" data-askform="' + id + '"><label for="sfAsk">' + t("哪里读错了？告诉 AI 会读得更准（可以不写）") + '</label><input id="sfAsk" class="sf-input" maxlength="300" autocomplete="off" placeholder="' + esc(t("例：第 3 个选项的指数错了")) + '" value="' + esc(askVal) + '">' +
       '<button type="submit" class="sf-btn sf-strong">' + t("重新识别") + '</button><button type="button" class="sf-btn" data-closeunder="' + id + '">' + t("取消") + "</button></form>";
+    if (expandedHistory === p.id) {
+      const list = data().state.marks?.[p.id] || [];
+      const due = PR.studySchedule.recall([p], { [p.id]: list });
+      const next = due.later[0]?.next;
+      const when = next ? t("下次复习 · {date}", { date: next.toLocaleDateString() }) : due.due.length ? t("今天复习") : "";
+      return '<div class="sf-under sf-history">' + list.map((m, i) =>
+        '<span>' + esc((i + 1) + " · " + new Date(m.at).toLocaleDateString() + " " + MARK[m.mark]) + '</span>'
+      ).join("") + '<b>' + esc(when) + '</b></div>';
+    }
     if (why !== p.id) return "";
     const list = (state.needs.get(p.id) || []).map((k) => WHY[k](p));
     if (p.stale) list.push(t("做完讲解以后，这道题改过了。"));
@@ -80,13 +91,15 @@
   }
   function row(p, how) {
     const marks = (data().state.marks || {})[p.id] || [], mark = marks.length ? marks[marks.length - 1].mark : "", id = esc(p.id), name = esc(labelOf(p)), on = picked.has(p.id);
+    const recent = marks.slice(-3).map(m => MARK[m.mark]).join(" ");
+    const history = t("最近的复习：{marks}", { marks: recent });
     const need = (state.needs.has(p.id) || p.stale) && kind !== "hidden";
     return '<div class="sf-prob' + (on ? " is-on" : "") + (flash === p.id ? " sf-flash" : "") + '" data-id="' + id + '">' +
       '<label class="sf-check"><input type="checkbox" data-pickone="' + id + '"' + (on ? " checked" : "") + ' aria-label="' + name + '"></label>' +
       '<button type="button" class="sf-no" data-locate="' + id + '" title="' + esc(t("在原书里看这道题")) + '">' + (how === "book" ? esc(t("{no} 题", { no: p.no || "?" })) : name) + "</button>" +
       '<button type="button" class="sf-main" data-learn="' + id + '"><span class="sf-q">' + S.rich(U.brief(p.text)) + "</span></button>" +
       '<div class="sf-side">' + (need ? '<button type="button" class="sf-need" data-why="' + id + '" aria-expanded="' + (why === p.id) + '">' + (state.needs.has(p.id) ? t("待确认") : t("题目改过")) + "</button>" : "") + answerHtml(p) +
-      (mark ? '<span class="sf-mark" data-m="' + mark + '" aria-label="' + esc(t("最近一次：{m}", { m: MARK[mark] })) + '">' + MARK[mark] + "</span>" : "") + lessonHtml(p) +
+      (mark ? '<button type="button" class="sf-mark" data-history="' + id + '" aria-expanded="' + (expandedHistory === p.id) + '" data-m="' + mark + '" aria-label="' + esc(history) + '" title="' + esc(history) + '">' + recent + "</button>" : "") + lessonHtml(p) +
       (kind === "hidden" ? "" : '<button type="button" class="sf-more" data-more="' + id + '" aria-haspopup="true" aria-expanded="' + (menu === p.id) + '" aria-label="' + esc(t("这道题的选项")) + '" title="' + esc(t("这道题的选项")) + '">' + PR.icon("more") + "</button>") + "</div>" +
       (menu === p.id ? menuHtml(p) : "") + underHtml(p) + "</div>";
   }
@@ -123,7 +136,7 @@
   /* 묶음마다 견주어 달라진 것만 갈아 끼운다. 누르던 단추·쓰던 칸의 초점은 지킨다 */
   function patch(groups, how, open) {
     const host = $(".sf-groups"), a = document.activeElement, inside = a && host.contains(a), old = new Map([...host.children].map((el) => [el.dataset.g, el]));
-    const attr = inside && ["pickone", "pickall", "locate", "learn", "more", "lesson", "unhide", "why", "fold", "rescan", "form", "ask"].find((k) => a.dataset[k] !== undefined);
+    const attr = inside && ["pickone", "pickall", "locate", "learn", "history", "more", "lesson", "unhide", "why", "fold", "rescan", "form", "ask"].find((k) => a.dataset[k] !== undefined);
     const sel = attr ? "[data-" + attr + '="' + CSS.escape(a.dataset[attr]) + '"]' : a && a.id === "sfAsk" ? "#sfAsk" : "", caret = sel === "#sfAsk" ? a.selectionStart : 0;
     const rowOf = inside && a.closest(".sf-prob") ? a.closest(".sf-prob").dataset.id : "";
     let prev = null;
@@ -212,6 +225,12 @@
     if (d.rescan) return PR.studyReread.page(+d.rescan);
     if (d.addon) return PR.studyRange.open({ page: +d.addon });
     if (d.more) { menu = menu === d.more ? "" : d.more; why = ""; redraw(true); const first = box.querySelector(".sf-menu button"); return first ? first.focus({ preventScroll: true }) : focus("more", d.more); }
+    if (d.history) {
+      expandedHistory = expandedHistory === d.history ? "" : d.history;
+      why = asking = "";
+      return redraw(true);
+    }
+    if (d.why || d.ask) expandedHistory = "";
     if (d.why) { why = why === d.why ? "" : d.why; asking = ""; return redraw(true); }
     if (d.closeunder) { why = asking = askVal = ""; redraw(true); return focus("more", d.closeunder); }
     if (d.ask) { shut(); asking = d.ask; askVal = why = ""; redraw(true); const el = $("#sfAsk"); return el && el.focus(); }
