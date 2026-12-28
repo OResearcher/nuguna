@@ -137,7 +137,9 @@ test("verification enforces policy, cancellation between examples, and strict ar
   const { run, set, engine, calls } = await setup(t, { confirm: async r => !r.source });
   assert.equal((await run(verify)).ok, false);
   await set();
-  assert.match((await run(verify)).text, /declined/);
+  const denied = await run(verify);
+  assert.match(denied.text, /declined/);
+  assert.equal(denied.blocked, true);
   await set({ approval: "auto", python: false });
   assert.equal((await run(verify)).ok, false);
   await set({ approval: "auto" });
@@ -173,6 +175,25 @@ test("one proof cannot authorize two concurrent saves, and workspace exceptions 
   release(true);
   assert.equal((await first).ok, true);
   assert.equal((await run(checkedSave)).ok, false);
+});
+
+test("suggest ranks only allowed metadata without approval, execution or recording", async t => {
+  const { saved, store, callList } = await listSetup(t, [
+    { name: "Area", source: "print(42)", language: "python", checks: 2 },
+    { name: "Area JS", source: "console.log(42)", language: "javascript" },
+  ], { javascript: false });
+  const suggest = patch => callList({ action: "suggest", task: "Area", ...patch });
+  const response = JSON.parse((await suggest()).text);
+  assert.deepEqual(response.tools, [saved[0]]);
+  assert.equal(response.mode, "workspace");
+  assert.equal(response.javascript, false);
+  for (const patch of [{ task: null }, { task: " " }, { task: "가".repeat(161) }, { query: "x" },
+    { limit: 1 }, { source: "code" }, { toolId: saved[0].id }, { cases: [] }]) {
+    assert.equal((await suggest(patch)).ok, false);
+  }
+  await store.setPolicy({ ...policy, mode: "off" });
+  assert.deepEqual(JSON.parse((await suggest()).text).tools, []);
+  assert.deepEqual(await store.history(), []);
 });
 
 test("list search matches trimmed name and id prefixes and language case-insensitively", async t => {

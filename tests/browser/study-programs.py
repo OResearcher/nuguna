@@ -50,21 +50,26 @@ with ThreadingHTTPServer(("127.0.0.1", 0), TestHandler) as httpd:
         examples = [{"input": {"L": 200, "R": 50}, "expected": 4}, {"input": {"L": 0, "R": 20}, "expected": 0}]
         wrong = source.replace("/", "*")
         report = json.loads(call("verify", language="python", source=wrong, cases=examples))
-        assert report["failedCase"] == 1 and report["passed"] == 0
+        assert report["failedCase"] == 1 and report["passed"] == 0 and report["repairsLeft"] == 2
         assert client.call("program", dict(action="save", language="python", source=wrong,
                                            name="Wrong", requireVerified=True))["isError"]
-        report = json.loads(call("verify", language="python", source=source, cases=examples))
+        assert client.call("program", dict(action="verify", language="python", source=wrong,
+                                           cases=[{"input": {"L": 1, "R": 2}, "expected": 2}]))["isError"]
+        report = json.loads(call("repair", language="python", source=source))
         assert report == dict(passed=2, total=2, failedCase=None, reason="")
         saved = json.loads(call("save", language="python", source=source, name="RL", requireVerified=True))
         assert saved["checks"] == 2 and saved["revision"] == 1
         page = json.loads(call("list", query="rl", limit=1))
         assert page["total"] == 1 and page["tools"][0]["id"] == saved["id"]
         revised = "print(round(inputData['L'] / inputData['R'], 2))"
-        assert json.loads(call("verify", language="python", source=revised,
-                               cases=[{"input": {"L": 1, "R": 3}, "expected": 0.33}]))["passed"] == 1
-        child = json.loads(call("save", language="python", source=revised, name="Rounded",
-                                baseId=saved["id"], requireVerified=True))
+        rounding = json.loads(call("verify", toolId=saved["id"],
+                                   cases=[{"input": {"L": 1, "R": 3}, "expected": 0.33}]))
+        assert rounding["language"] == "python" and rounding["nextAction"] == "repair"
+        assert json.loads(call("repair", language="python", source=revised))["passed"] == 1
+        child = json.loads(call("save", language="python", source=revised, name="Rounded", requireVerified=True))
         assert child["revision"] == 2 and child["baseId"] == saved["id"]
+        matches = json.loads(call("suggest", task="Rounded"))
+        assert matches["tools"] == [child] and matches["mode"] == "workspace"
         assert json.loads(call("verify", toolId=child["id"], cases=examples))["passed"] == 2
         assert not session.results.items
         print("PASS mismatch, correction, checked save and revision reuse", flush=True)
@@ -77,7 +82,9 @@ with ThreadingHTTPServer(("127.0.0.1", 0), TestHandler) as httpd:
                                 source='import json; print(json.dumps(dict(title="Data", columns=["Label"], rows=[["<b>raw</b>"]])))'))
         series = json.loads(call("run", language="javascript", output="series",
                                  source='console.log(JSON.stringify({title:"Distance",columns:["s","m"],rows:[[0,0],[1,3],[2,6]]}))'))
-        board = f"title Test\n=== data Results\n{table['cell']}\n{series['cell']}\n"
+        chart = ('=== graph View\np = 1 in [0, 3] step 0.1\n\ntext Before\n---\nplot\n'
+                 '  point (p, 1)\n  view x [0, 2] y [0, 2]\n')
+        board = f"title Test\n=== data Results\n{table['cell']}\n{series['cell']}\n" + chart
         with Session(app.board_room, session.ws, session.pid, "chat", {}) as edit:
             # A reference cannot import data from another session.
             bad = edit.call("edit", {"source": board})
@@ -86,8 +93,15 @@ with ThreadingHTTPServer(("127.0.0.1", 0), TestHandler) as httpd:
         assert not session.problems and not written["error"], written
         draft = store.load_draft(session.ws, session.pid)
         assert len(draft["results"]) == 2
-        shots = session.call("look", {"shots": [{"step": "data"}, {"step": "data", "phone": True, "dark": True}]})
-        assert not shots["error"] and len(shots["images"]) >= 2, shots["text"]
+        shots = session.call("look", {"shots": [{"step": "data"}, {"step": "graph", "values": {"p": 2.3}},
+                                               {"step": "data", "phone": True, "dark": True},
+                                               {"step": "graph", "parts": 1, "values": {"p": 2.3}}]})
+        assert not shots["error"] and len(shots["images"]) >= 4, shots["text"]
+        rows = [line.split(":")[0] for line in shots["text"].splitlines() if ": height " in line]
+        assert rows == ["data", "graph", "data", "graph"], shots["text"]
+        assert shots["text"].count("check the plot at these values") == 1, shots["text"]
+        assert any(item["kind"] == "visual" for item in session.trace.rows()[-1]["found"])
+        print("PASS ordered previews and exact slider feedback", flush=True)
         store.save(session.ws, session.pid, session.source, session.title, session.steps, {}, "make",
                    **session.results.attached(session.steps))
         store.drop_draft(session.ws, session.pid)

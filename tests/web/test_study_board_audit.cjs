@@ -112,6 +112,143 @@ plot
   assert.ok(issues.every((i) => i.once === true));
 });
 
+test("polygon vertices, label anchors, circle extent and arc extent report the first clipped axis", () => {
+  const issues = audit(`plot
+  polygon (0, 0) (3, 0) (0, 1)
+  label "edge" at (1, 4)
+  circle (0, 1) radius 0.5
+  arc (1, 1) radius 2 from 0 to pi / 2
+  polygon (9, 9) (9, 9) (9, 9) { hidden }
+  y = 1 / x
+  view x [0, 2] y [0, 2]
+`);
+  assert.deepEqual(Array.from(issues, (i) => i.line), [5, 6, 7, 8]);
+  assert.ok(issues.every((i) => i.once === true && i.message.includes("leaves the plot")));
+  assert.match(issues[0].message, /^Polygon vertex leaves the plot at \{\}: x = 3 is outside the view range \[0, 2\]/);
+  assert.match(issues[1].message, /^Label anchor leaves the plot at \{\}: y = 4 is outside the view range \[0, 2\]/);
+  assert.match(issues[2].message, /^Circle leaves the plot at \{\}: x = -0\.5 is outside the view range \[0, 2\]/);
+  assert.match(issues[3].message, /^Arc leaves the plot at \{\}: x = 3 is outside the view range \[0, 2\]/);
+});
+
+test("3D supported primitives check all three axes and degenerate finite geometry", () => {
+  const issues = audit(`plot3d
+  polygon (0, 0, 0) (0, 0, 0) (0, 0, 0)
+  label "top" at (0, 0, 4)
+  circle (0, 0, 1) radius 2
+  circle (0, 0, 3) radius 0.5
+  segment (1, 1, 1) to (1, 1, 1)
+  vector (0, 0, 0) to (0, 0, 0)
+  point (9, 9, 9) { hidden }
+  view x [-1, 1] y [-1, 1] z [0, 2]
+`);
+  assert.deepEqual(Array.from(issues, (i) => i.line), [5, 6, 7, 8, 9, 10]);
+  assert.ok(issues.every((i) => i.once === true));
+  assert.match(issues[0].message, /^Polygon is degenerate: all vertices coincide/);
+  assert.match(issues[1].message, /^Label anchor leaves the plot at \{\}: z = 4 is outside the view range \[0, 2\]/);
+  assert.match(issues[2].message, /^Circle leaves the plot at \{\}: x = -2 is outside the view range \[-1, 1\]/);
+  assert.match(issues[3].message, /^Circle leaves the plot at \{\}: z = 3 is outside the view range \[0, 2\]/);
+  assert.match(issues[4].message, /^Segment is degenerate: its endpoints coincide.*zero length/);
+  assert.match(issues[5].message, /^Vector is degenerate: its endpoints coincide.*zero length/);
+});
+
+test("a valid zero slider endpoint does not mask later clipping or warn for a healthy sweep", () => {
+  const doc = parse(`p = 0 in [0, 2] step 1
+plot
+  vector (0, 0) to (p, 0)
+  segment (0, 0) to (0, p)
+  view x [0, 1] y [0, 2]
+`);
+  const [step] = doc.steps;
+  const issues = ctx.StudyBoardAudit.audit(step);
+  assert.equal(issues.length, 1);
+  assert.match(issues[0].message, /x = 2 is outside/);
+  assert.equal(ctx.StudyBoardAudit.auditAt(step, { p: 0 }).length, 2);
+});
+
+test("degenerate finite shapes warn once while duplicate points stay valid", () => {
+  const issues = audit(`plot
+  segment (1, 1) to (1, 1)
+  vector (2, 2) to (2, 2)
+  circle (0, 0) radius 0
+  arc (0, 0) radius 0 from 0 to pi
+  polygon (0, 0) (0, 0) (0, 0)
+  points (0, 0) (0, 0)
+`);
+  assert.deepEqual(Array.from(issues, (i) => i.line), [5, 6, 7, 8, 9]);
+  assert.ok(issues.every((i) => i.once === true && i.message.includes("degenerate")));
+  assert.match(issues[0].message, /^Segment is degenerate: its endpoints coincide.*zero length/);
+  assert.match(issues[1].message, /^Vector is degenerate: its endpoints coincide.*zero length/);
+  assert.match(issues[2].message, /^Circle is degenerate: radius = 0/);
+  assert.match(issues[3].message, /^Arc is degenerate: radius = 0/);
+  assert.match(issues[4].message, /^Polygon is degenerate: all vertices coincide.*zero area/);
+});
+
+test("clipping details name the first offending axis, value and range in English", () => {
+  const issues = audit(`plot
+  point (3, 4)
+  segment (0, 0) to (1, 3)
+  view x [0, 2] y [0, 2]
+`);
+  assert.equal(issues.length, 2);
+  assert.equal(issues[0].message,
+    'Point leaves the plot at {}: x = 3 is outside the view range [0, 2]. Check view ranges and units.');
+  assert.equal(issues[1].message,
+    'Segment endpoint leaves the plot at {}: y = 3 is outside the view range [0, 2]. Check view ranges and units.');
+  const nonfinite = audit(`plot
+  point (1 / 0, 0)
+  view x [0, 1] y [0, 1]
+`);
+  assert.equal(nonfinite.length, 1);
+  assert.match(nonfinite[0].message, /x = Infinity is not finite/);
+});
+
+test("infinite curves and duplicate points do not warn", () => {
+  const clean = audit(`plot
+  y = 1 / x
+  y < x^2
+  points (0, 0) (0, 0)
+`);
+  assert.deepEqual(Array.from(clean), []);
+});
+
+test("an unrevealed plot cannot generate a warning on a partial preview", () => {
+  const [step] = parse(`text First
+---
+plot
+  point (3, 0)
+  view x [0, 1] y [-1, 1]
+`).steps;
+  assert.equal(ctx.StudyBoardAudit.auditAt(step, {}, 1).length, 0);
+  assert.equal(ctx.StudyBoardAudit.auditAt(step, {}, 2).length, 1);
+});
+
+test("auditAt evaluates only the exact slider setting and omits goal warnings", () => {
+  const doc = parse(`p = 0 in [0, 2] step 1
+q = 2 in [0, 2] step 1
+goal Make the point fit
+  done p > 1 and q > 1
+  right p = 2
+  wrong p = 0 | wrong
+
+plot
+  point (p, 0)
+  segment (0, 0.5) to (p + 1, 0.5)
+  view x [0, 1] y [-1, 1]
+`);
+  const step = doc.steps[0];
+  const all = ctx.StudyBoardAudit.audit(step);
+  assert.ok(all.some((i) => i.message.includes("misses the goal")));
+  assert.equal(all.filter((i) => i.line === 12 || i.line === 13).length, 2);
+  assert.deepEqual(Array.from(ctx.StudyBoardAudit.auditAt(step, { p: 0, q: 2 })), []);
+  assert.deepEqual(Array.from(ctx.StudyBoardAudit.auditAt(step, { p: 0, q: 0 })), []);
+  const exact = Array.from(ctx.StudyBoardAudit.auditAt(step, { p: 2, q: 2 }));
+  assert.deepEqual(Array.from(exact, (i) => i.line), [12, 13]);
+  assert.ok(exact.every((i) => i.once === true && i.message.includes('{"p":2,"q":2}')));
+  assert.match(exact[0].message, /^Point leaves the plot.*x = 2 is outside the view range \[0, 1\]/);
+  assert.match(exact[1].message, /^Segment endpoint leaves the plot.*x = 3 is outside the view range \[0, 1\]/);
+  assert.deepEqual(Array.from(ctx.StudyBoardAudit.auditAt(step, { p: 2 })), exact);
+});
+
 test("RC card keeps the full tau range on the time slider, curve domain and view", () => {
   const block = Array.from(read("easyread/study/board/cards/circuits.md").matchAll(/```board\r?\n([\s\S]*?)```/g))[0][1];
   const doc = parseSource(block);

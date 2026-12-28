@@ -14,6 +14,9 @@ const R = PR.studyRecord, plain = (x) => JSON.parse(JSON.stringify(x));
 test("권한 조회와 코드 실행, 도구 저장을 구분한다", () => {
   const label = action => R.doing({ do: "program", action, language: "python" }, []).text;
   assert.equal(label("list"), "查看可用工具");
+  assert.equal(label("suggest"), "查找适合这道题的工具");
+  assert.equal(R.doing({ do: "program", action: "repair", attempt: 1, failedCase: 2 }, []).text,
+    "第 1 次修正并复查 · 第 2 个样例与预期不符");
   assert.equal(label("run"), "运行代码 · Python");
   assert.equal(label("save"), "保存工具");
   const check = { do: "program", action: "verify", caseCount: 3 };

@@ -28,6 +28,7 @@
     return { rows, think, tools, edits: rows.filter((r) => r.do === "edit").length, backs: rows.filter((r) => r.back).length };
   }
   const FOUND = {
+    visual: (n) => t("图形需要检查的地方 {n} 处", { n }),
     problem: (n) => t("要改的地方 {n} 处", { n }), crowded: (n) => t("文字重叠或被切掉 {n} 处", { n }), doubt: (n) => t("要再想想 {n} 处", { n }),
     unseen: () => t("有步骤还没看"), error: (n) => t("出错 {n} 处", { n }),
   };
@@ -36,6 +37,12 @@
     const text = {
       program: () => {
         if (r.action === "list") return t("查看可用工具");
+        if (r.action === "suggest") return t("查找适合这道题的工具");
+        if (r.action === "repair") {
+          if (!r.attempt) return t("检查修正后的代码");
+          const title = t("第 {n} 次修正并复查", { n: r.attempt });
+          return r.failedCase ? title + " · " + t("第 {n} 个样例与预期不符", { n: r.failedCase }) : title;
+        }
         if (r.action === "save") return t("保存工具");
         if (r.action === "verify") {
           if (r.failedCase) return t("第 {n} 个样例与预期不符", { n: r.failedCase });

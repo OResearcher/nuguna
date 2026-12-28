@@ -35,7 +35,7 @@ async function main() {
         EASYREAD_HOME: home, EASYREAD_LIBRARY: path.join(home, "library") }
     });
   let output = "";
-  const timer = setTimeout(() => proc.kill(), 90000);
+  const timer = setTimeout(() => proc.kill(), 150000);
   try {
     const finished = new Promise((resolve, reject) => { proc.once("error", reject); proc.once("close", resolve); });
     const ready = new Promise(resolve => {
@@ -81,10 +81,10 @@ async function main() {
     assert.match(output, /PASS MCP/);
     console.log(output.trim());
     const view = await tools.settings();
-    assert.equal(prompts, 12);
-    assert.equal(view.history.length, 10);
+    assert.equal(prompts, 13);
+    assert.equal(view.history.length, 11);
     assert.equal(view.history.filter(r => r.status === "verified").length, 4);
-    assert.equal(view.history.filter(r => r.status === "mismatch").length, 1);
+    assert.equal(view.history.filter(r => r.status === "mismatch").length, 2);
     assert.equal(view.tools.length, 2);
     const search = await win.webContents.executeJavaScript(`(async () => {
       const lib = document.querySelector("#panes iframe").contentWindow;
@@ -125,7 +125,7 @@ async function main() {
     })()`);
     assert.deepEqual(played, ["<b>raw</b>", 0, 2]);
     assert.equal((await tools.settings()).history.length, view.history.length);
-    assert.equal(prompts, 12);
+    assert.equal(prompts, 13);
     console.log("PASS saved table and chart playback with execution disabled");
     proc.stdin.end("done\n");
     assert.equal(await finished, 0);
