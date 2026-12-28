@@ -1,0 +1,307 @@
+"""Optional desktop study code tool (`program`): gate, work contract, limits, trace, cancellation."""
+import os
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from easyread.engines import chat_tools
+from easyread.library.store import Workspace
+from easyread.study import mcp_server
+from easyread.study.board import prompt, runtime, session
+from easyread.study.board.room import RoomError
+from tests.study import sample
+
+BY = {"model": "Claude Sonnet", "engine": "claude", "effort": ""}
+
+
+class ProgramRoom:
+    def __init__(self, result=None):
+        self.works, self.calls = [], []
+        self.result = {"ok": True, "text": "42\n"} if result is None else result
+        self.opened = True
+
+    def open(self) -> bool:
+        return self.opened
+
+    def run(self, work: dict, cancel=None, limit: float = 90) -> dict:
+        if not self.opened:
+            raise RoomError("no room")
+        self.works.append(work)
+        self.calls.append((work, cancel, limit))
+        if isinstance(self.result, BaseException):
+            raise self.result
+        if callable(self.result):
+            return self.result(work, cancel)
+        return self.result
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ws = Workspace(sample.make(Path(tmp.name)))
+        self.room = ProgramRoom()
+
+    def open(self, **more):
+        s = session.Session(self.room, self.ws, "p012-02", "make", BY, **more)
+        s.__enter__()
+        self.addCleanup(s.__exit__)
+        return s
+
+
+class GateTest(Base):
+    def test_default_off_keeps_every_existing_surface_unchanged(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(runtime.ENV, None)
+            self.assertFalse(runtime.enabled())
+            self.assertEqual(mcp_server.TOOLS, ("problem", "help", "edit", "look", "calc", "finish"))
+            self.assertEqual(session.TOOLS, chat_tools.MCP_TOOLS)
+            self.assertNotIn("program", mcp_server.TOOLS)
+            self.assertNotIn("program", [d["name"] for d in mcp_server.DEFS])
+            s = self.open()
+            kit = mcp_server.kit("http://127.0.0.1:1", "tok", self.ws.id, s)
+            self.assertEqual([d["name"] for d in kit["defs"]], list(chat_tools.MCP_TOOLS))
+            spec = mcp_server.launch_spec("http://127.0.0.1:1", "tok", self.ws.id, s.id)
+            self.assertNotIn(runtime.ENV, spec["env"])
+            self.assertNotIn("program", prompt.make("ko"))
+            self.assertNotIn("program", prompt.chat_rules(True, True))
+            asked = []
+
+            def request(name, args):
+                asked.append((name, args))
+                return {"text": "ok"}
+
+            server = mcp_server.Server({}, request)
+            self.assertEqual(len(server.handle({"id": 1, "method": "tools/list"})["result"]["tools"]), 6)
+            self.assertTrue(server.call("program", {"action": "list"})["isError"])
+            self.assertEqual(asked, [])
+            self.assertIn("unknown tool", s.call("program", {"action": "list"})["text"])
+            self.assertEqual(self.room.works, [])
+
+    def test_only_exact_one_enables(self):
+        for value in ("0", "true", "yes", " 1", "", "2"):
+            with mock.patch.dict(os.environ, {runtime.ENV: value}):
+                self.assertFalse(runtime.enabled(), value)
+                self.assertNotIn("program", mcp_server.TOOLS)
+                self.assertNotIn("program", session.TOOLS)
+
+    def test_enabled_adds_the_tool_to_mcp_direct_api_and_session(self):
+        with mock.patch.dict(os.environ, {runtime.ENV: "1"}):
+            self.assertTrue(runtime.enabled())
+            self.assertEqual(mcp_server.TOOLS[-1], "program")
+            self.assertEqual(mcp_server.TOOLS, session.TOOLS)
+            defs = mcp_server.DEFS
+            program = next(d for d in defs if d["name"] == "program")
+            self.assertEqual(set(program), {"name", "description", "inputSchema"})
+            self.assertEqual(program["inputSchema"]["required"], ["action"])
+            self.assertEqual(program["inputSchema"]["properties"]["action"]["enum"], ["list", "run", "save"])
+            for word in ("list", "inputData", "print", "console.log", "executable code", "playback"):
+                self.assertIn(word, program["description"])
+            s = self.open()
+            kit = mcp_server.kit("http://127.0.0.1:1", "tok", self.ws.id, s)
+            self.assertIn("program", [d["name"] for d in kit["defs"]])
+            spec = mcp_server.launch_spec("http://127.0.0.1:1", "tok", self.ws.id, s.id)
+            self.assertEqual(spec["env"][runtime.ENV], "1")
+            self.assertEqual(spec["env"]["NUGUNA_SESSION"], s.id)
+            asked = []
+
+            def request(name, args):
+                asked.append((name, args))
+                return {"text": "plain"}
+            server = mcp_server.Server({}, request)
+            tools = server.handle({"id": 1, "method": "tools/list"})["result"]["tools"]
+            self.assertEqual(len(tools), 7)
+            self.assertEqual(tools[-1]["name"], "program")
+            got = server.call("program", {"action": "list"})
+            self.assertFalse(got.get("isError"))
+            self.assertEqual(asked, [("program", {"action": "list"})])
+            explicit = mcp_server.Server({runtime.ENV: "1"}, request)
+            self.assertEqual(len(explicit.handle({"id": 2, "method": "tools/list"})["result"]["tools"]), 7)
+            off = mcp_server.Server({runtime.ENV: "0"}, request)
+            self.assertEqual(len(off.handle({"id": 3, "method": "tools/list"})["result"]["tools"]), 6)
+            self.assertTrue(off.call("program", {"action": "list"})["isError"])
+
+    def test_prompt_explains_the_program_workflow_only_when_enabled(self):
+        with mock.patch.dict(os.environ, {runtime.ENV: "1"}):
+            for text in (prompt.make("ko"), prompt.chat_rules(True, True)):
+                for word in ("program", "list", "inputData", "print", "console.log", "executable code", "playback"):
+                    self.assertIn(word, text)
+            self.assertNotIn("program", prompt.chat_rules(True, False))
+            self.assertNotIn("program", prompt.chat_rules(False, True))
+
+
+class ProgramToolTest(Base):
+    def call_ok(self, s, args):
+        res = s.call("program", args)
+        self.assertFalse(res["error"], res["text"])
+        self.assertEqual(res["images"], [])
+        return res["text"]
+
+    def call_bad(self, s, args, room_called: bool = False):
+        before = len(self.room.works)
+        res = s.call("program", args)
+        self.assertTrue(res["error"], res["text"])
+        self.assertEqual(len(self.room.works), before + (1 if room_called else 0))
+        return res["text"]
+
+    def test_list_sends_only_list_fields_and_returns_plain_text(self):
+        self.room.result = {"ok": True, "text": "permissions: ...\nsaved: ..."}
+        with mock.patch.dict(os.environ, {runtime.ENV: "1"}):
+            s = self.open()
+            text = self.call_ok(s, {"action": "list"})
+            self.assertEqual(text, "permissions: ...\nsaved: ...")
+            self.assertEqual(self.room.works, [{"kind": "program", "paper": self.ws.id, "session": s.id, "action": "list"}])
+            work, cancel, limit = self.room.calls[-1]
+            self.assertIs(cancel, s.cancel)
+            self.assertEqual(limit, 70)
+            row = s.trace.rows()[-1]
+            self.assertEqual((row["do"], row["action"]), ("program", "list"))
+            self.assertIn("took", row)
+
+    def test_run_by_source_and_language(self):
+        with mock.patch.dict(os.environ, {runtime.ENV: "1"}):
+            s = self.open()
+            text = self.call_ok(s, {"action": "run", "language": "python", "source": "print(inputData)"})
+            self.assertEqual(text, "42\n")
+            self.assertEqual(self.room.works[-1], {"kind": "program", "paper": self.ws.id, "session": s.id,
+                                                   "action": "run", "language": "python", "source": "print(inputData)"})
+            row = s.trace.rows()[-1]
+            self.assertEqual((row["do"], row["action"], row["language"]), ("program", "run", "python"))
+            self.assertIs(self.room.calls[-1][1], s.cancel)
+            self.assertEqual(self.room.calls[-1][2], 70)
+            self.call_ok(s, {"action": "run", "language": "javascript", "source": "console.log(1)", "input": {"a": 2}})
+            self.assertEqual(self.room.works[-1]["input"], {"a": 2})
+
+    def test_run_by_tool_id_with_optional_input(self):
+        with mock.patch.dict(os.environ, {runtime.ENV: "1"}):
+            s = self.open()
+            self.call_ok(s, {"action": "run", "toolId": "tool-1"})
+            self.assertEqual(self.room.works[-1], {"kind": "program", "paper": self.ws.id, "session": s.id,
+                                                   "action": "run", "toolId": "tool-1"})
+            self.assertNotIn("input", self.room.works[-1])
+            self.call_ok(s, {"action": "run", "toolId": "tool-1", "input": [1, {"k": True}]})
+            self.assertEqual(self.room.works[-1]["input"], [1, {"k": True}])
+            self.call_ok(s, {"action": "run", "toolId": "tool-1", "input": None})
+            self.assertNotIn("input", self.room.works[-1])
+            row = s.trace.rows()[-2]
+            self.assertEqual((row["do"], row["toolId"]), ("program", "tool-1"))
+
+    def test_save_sends_only_save_fields(self):
+        with mock.patch.dict(os.environ, {runtime.ENV: "1"}):
+            s = self.open()
+            self.call_ok(s, {"action": "save", "language": "javascript", "source": "console.log(1)", "name": "  add two  "})
+            work = self.room.works[-1]
+            self.assertEqual(work, {"kind": "program", "paper": self.ws.id, "session": s.id, "action": "save",
+                                    "language": "javascript", "source": "console.log(1)", "name": "add two"})
+            self.assertEqual(tuple(work), ("kind", "paper", "session", "action", "language", "source", "name"))
+
+    def test_rejects_bad_requests_before_reaching_the_room(self):
+        with mock.patch.dict(os.environ, {runtime.ENV: "1"}):
+            s = self.open()
+            bad = [
+                {},
+                {"action": "nope"},
+                {"action": 1},
+                {"action": "list", "language": "python"},
+                {"action": "list", "source": "print(1)"},
+                {"action": "run"},
+                {"action": "run", "source": "print(1)"},
+                {"action": "run", "language": "python"},
+                {"action": "run", "language": "ruby", "source": "puts 1"},
+                {"action": "run", "language": "python", "source": "   "},
+                {"action": "run", "language": "python", "source": 1},
+                {"action": "run", "language": "python", "source": "x" * (runtime.MAX_SOURCE + 1)},
+                {"action": "run", "language": "python", "source": "print(1)", "toolId": "t1"},
+                {"action": "run", "toolId": ""},
+                {"action": "run", "toolId": "bad id"},
+                {"action": "run", "toolId": "t" * (runtime.MAX_TOOL_ID + 1)},
+                {"action": "run", "toolId": "t1", "language": "python"},
+                {"action": "run", "toolId": "t1", "source": "print(1)"},
+                {"action": "run", "toolId": "t1", "name": "x"},
+                {"action": "run", "toolId": "t1", "input": float("nan")},
+                {"action": "run", "toolId": "t1", "input": object()},
+                {"action": "run", "toolId": "t1", "input": "x" * (runtime.MAX_INPUT + 1)},
+                {"action": "run", "language": "python", "source": "print(1)", "name": "x"},
+                {"action": "save", "language": "python", "source": "print(1)"},
+                {"action": "save", "language": "python", "source": "print(1)", "name": "  "},
+                {"action": "save", "language": "python", "source": "print(1)", "name": "n" * (runtime.MAX_NAME + 1)},
+                {"action": "save", "language": "python", "source": "print(1)", "name": "one\ntwo"},
+                {"action": "save", "language": "ruby", "source": "puts 1", "name": "x"},
+                {"action": "save", "language": "python", "source": "", "name": "x"},
+                {"action": "save", "language": "python", "source": "print(1)", "name": "x", "toolId": "t1"},
+                {"action": "save", "language": "python", "source": "print(1)", "name": "x", "input": {}},
+            ]
+            for args in bad:
+                with self.subTest(args=str(args)[:80]):
+                    self.assertTrue(self.call_bad(s, args))
+            self.assertTrue(self.call_bad(s, None))
+            rows = s.trace.rows()
+            self.assertTrue(any(r["do"] == "program" and any(f["kind"] == "error" for f in r.get("found") or []) for r in rows))
+
+    def test_bad_direct_arguments_are_rejected(self):
+        with self.assertRaises(runtime.Error):
+            runtime.work(None, "p", "s")
+
+    def test_failed_or_malformed_preview_results_are_tool_errors(self):
+        with mock.patch.dict(os.environ, {runtime.ENV: "1"}):
+            s = self.open()
+            for result, word in (
+                ({"ok": False, "text": "permission denied"}, "permission denied"),
+                ({"ok": False, "text": ""}, "failed"),
+                (None, "bad program result"),
+                ([], "bad program result"),
+                ({}, "bad program result"),
+                ({"ok": 1, "text": "x"}, "bad program result"),
+                ({"ok": True}, "bad program result"),
+                ({"ok": True, "text": 2}, "bad program result"),
+                (RoomError("no answer"), "no answer"),
+            ):
+                self.room.result = result
+                with self.subTest(result=result):
+                    text = self.call_bad(s, {"action": "list"}, room_called=True)
+                    self.assertIn(word, text)
+            self.assertTrue(any(f["kind"] == "error" for r in s.trace.rows() for f in r.get("found") or []))
+
+    def test_cancellation_is_passed_to_the_room_and_recorded(self):
+        cancel = threading.Event()
+        with mock.patch.dict(os.environ, {runtime.ENV: "1"}):
+            s = self.open(cancel=cancel)
+
+            def run(work, stop):
+                if stop.is_set():
+                    raise RoomError("the preview did not answer in time; try once more")
+                return {"ok": True, "text": "should not run"}
+            self.room.result = run
+            cancel.set()
+            text = self.call_bad(s, {"action": "run", "language": "python", "source": "print(1)"}, room_called=True)
+            self.assertIn("did not answer", text)
+            work, got_cancel, limit = self.room.calls[-1]
+            self.assertIs(got_cancel, cancel)
+            self.assertEqual(limit, 70)
+            row = s.trace.rows()[-1]
+            self.assertEqual(row["do"], "program")
+            self.assertTrue(any(f["kind"] == "error" for f in row.get("found") or []))
+            self.assertIn("took", row)
+
+    def test_long_output_is_shortened_for_the_model(self):
+        with mock.patch.dict(os.environ, {runtime.ENV: "1"}):
+            s = self.open()
+            self.room.result = {"ok": True, "text": "x" * (runtime.MAX_OUTPUT + 50)}
+            text = self.call_ok(s, {"action": "list"})
+            self.assertEqual(len(text), runtime.MAX_OUTPUT + len("\n… (output shortened)"))
+            self.assertTrue(text.endswith("(output shortened)"))
+
+    def test_off_does_not_dispatch_even_if_called_directly(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(runtime.ENV, None)
+            s = self.open()
+            res = s.call("program", {"action": "list"})
+            self.assertTrue(res["error"])
+            self.assertIn("unknown tool", res["text"])
+            self.assertEqual(self.room.works, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
