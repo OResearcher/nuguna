@@ -21,6 +21,35 @@ class FsRetryTest(unittest.TestCase):
                 fs_retry.retry_write(operation)
         self.assertEqual(operation.call_count, 5)
 
+    def test_lock_creation_waits_for_pending_windows_delete(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            real_open = os.open
+            calls = []
+
+            def opening(path, flags):
+                calls.append(flags)
+                if len(calls) == 1:
+                    raise PermissionError(errno.EACCES, 'delete pending')
+                return real_open(path, flags)
+
+            with patch.object(fs_retry, 'os', Mock(name='windows', spec=os)) as windows, \
+                    patch.object(store.os, 'open', opening), patch.object(fs_retry.time, 'sleep'):
+                windows.name = 'nt'
+                with store.dir_lock(root):
+                    self.assertTrue((root / '.write.lock').exists())
+            self.assertEqual(len(calls), 2)
+            self.assertTrue(all(flags & os.O_EXCL for flags in calls))
+            self.assertFalse((root / '.write.lock').exists())
+
+    def test_permission_denied_stays_bounded_and_scoped_to_lock_creation(self):
+        for creating_lock, attempts in [(False, 1), (True, 5)]:
+            operation = Mock(side_effect=PermissionError(errno.EACCES, 'denied'))
+            with patch.object(fs_retry.os, 'name', 'nt'), patch.object(fs_retry.time, 'sleep'):
+                with self.assertRaises(PermissionError):
+                    fs_retry.retry_write(operation, creating_lock=creating_lock)
+            self.assertEqual(operation.call_count, attempts)
+
     def test_existing_lock_is_never_bypassed(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

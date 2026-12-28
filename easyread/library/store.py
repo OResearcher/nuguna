@@ -80,7 +80,8 @@ def dir_lock(folder: Path, name: str = ".write.lock", timeout: float = 15.0):
     start = time.time()
     while True:
         try:
-            fd = retry_write(lambda: os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            fd = retry_write(lambda: os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY),
+                             creating_lock=True)
             try:
                 retry_write(lambda: os.write(fd, str(os.getpid()).encode()))
             except OSError:
