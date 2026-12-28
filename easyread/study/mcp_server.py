@@ -82,28 +82,52 @@ _PROGRAM = {
     "name": "program",
     "description": (
         "Run a small Python or JavaScript program when you need numbers or data for the board. "
-        "Use action \"list\" first when you need the available permissions or saved tools. "
+        "You lead the work: when you need available permissions or saved tools, use action \"list\" first. "
         "list accepts optional query, offset and limit: query is trimmed to at most 80 characters and matches name or id prefixes or a language, ignoring case; "
         "offset is at least 0 and limit is 1-25 (default 20). Its result includes total, offset and nextOffset (null on the last page). "
+        "Search saved tools with list, reuse a matching tool by toolId, and author new source only when no saved tool fits. "
         "action \"run\" takes either language and source, or a saved toolId with optional input; "
         "input is passed to the program as the global variable inputData. "
         "Print the result with print(...) or console.log(...). "
-        "action \"save\" stores source and language under name after a successful run. "
+        "action \"verify\" checks a new or revised reusable tool against independent expected JSON in the workspace only: "
+        "give language and source, or a saved toolId, plus required cases, an array of 1-5 exact {input, expected} objects. "
+        "Each case receives input as inputData and must print one JSON value equal to expected; null is a valid value. "
+        "Cases may nest at most 16 levels from the root input or expected value (root depth is 0), "
+        "use finite numbers within +/- 9007199254740991, and fit in at most 24000 UTF-8 bytes of compact ensure_ascii=False JSON. "
+        "Read the report {passed,total,failedCase,reason}. "
+        "On a mismatch, fix the source and verify again at most twice, only for mismatches; never retry when denied or disabled. "
+        "Do not attempt any implicit escalation of permissions. "
+        "verify does not add result cells; use run for actual results. "
+        "action \"save\" stores source and language under name after verification, with requireVerified: true for verified source, "
+        "and optional baseId (the saved tool id) when saving a revised version. "
         "By default the tool returns plain text. For a table or series, copy the returned cell line into a step with edit. "
         "Never embed executable code in playback."),
     "inputSchema": _obj({
-        "action": {"type": "string", "enum": list(runtime.ACTIONS), "description": "\"list\" permissions, saved tools, search and pagination; \"run\" a program; \"save\" a successful program."},
+        "action": {"type": "string", "enum": list(runtime.ACTIONS), "description": "\"list\" permissions, saved tools, search and pagination; \"run\" a program; \"verify\" cases against expected JSON; \"save\" a verified program."},
         "query": {"type": "string", "maxLength": runtime.MAX_QUERY, "description": "For list: case-insensitive name or id prefix, or language."},
         "offset": {"type": "integer", "minimum": 0, "maximum": 2**53 - 1, "description": "For list: number of matching tools to skip. Defaults to 0."},
         "limit": {"type": "integer", "minimum": 1, "maximum": runtime.MAX_LIMIT, "default": runtime.DEFAULT_LIMIT, "description": "For list: tools per page, 1-25. Defaults to 20."},
         "output": {"type": "string", "enum": list(runtime.KINDS), "description": (
             "For run only. Print one JSON object with title, columns (1-8 labels), rows (1-500 arrays of numbers or short text). "
             "For series print two numeric columns, at least two rows, strictly increasing x. Max 64 KiB stdout.")},
-        "language": {"type": "string", "enum": list(runtime.LANGUAGES), "description": "Program language for source."},
-        "source": {"type": "string", "description": "Program source for run or save."},
+        "language": {"type": "string", "enum": list(runtime.LANGUAGES), "description": "Program language for source: run, verify or save."},
+        "source": {"type": "string", "description": "Program source for run, verify or save."},
         "name": {"type": "string", "description": "Saved tool name for save."},
-        "toolId": {"type": "string", "description": "Saved tool id for run."},
-        "input": {"description": "JSON data passed to the program as the global variable inputData."},
+        "toolId": {"type": "string", "description": "Saved tool id for run or verify."},
+        "baseId": {"type": "string", "description": "For save: saved tool id of the earlier version being revised."},
+        "requireVerified": {"type": "boolean", "description": "For save: require this source to have passed verify in this session before saving."},
+        "input": {"description": "For run only: JSON data passed to the program as the global variable inputData."},
+        "cases": {
+            "type": "array", "minItems": 1, "maxItems": runtime.MAX_CASES,
+            "description": (
+                "For verify only: 1-5 cases. Each is exactly {input, expected}, both any JSON value including null. "
+                "Depth starts at 0 for the root input or expected value and may be at most 16; numbers must be finite within +/- (2**53-1); "
+                "the compact ensure_ascii=False JSON of all cases must be at most 24000 UTF-8 bytes."),
+            "items": _obj({
+                "input": {"description": "Any JSON value, including null, passed to the program as inputData."},
+                "expected": {"description": "The independent expected JSON value, including null, that the program prints for input."},
+            }, ["input", "expected"]),
+        },
     }, ["action"]),
 }
 
