@@ -41,7 +41,16 @@
     load().then(() => {
       if (opts.text) return send(opts.text, opts.note, [{ anchor: opts.anchor, quote: opts.quote || "" }]);
       const added = (opts.refs || [opts]).map(ref => addRef(ref.anchor, ref.quote)).some(Boolean);
-      if (opts.draft) composer.write(opts.draft);
+      if (opts.study && PR.chatContext?.()?.study.problem !== opts.study) return;
+      if (opts.study) {
+        st.studyOff = null;
+        st.listOpen = false;
+        if (opts.answerStyle && !st.streaming) st.answerStyle = styles.resolve(opts.answerStyle);
+      }
+      if (opts.draft) {
+        const draft = opts.study && composer.read();
+        composer.write(draft ? draft + "\n" + opts.draft : opts.draft);
+      }
       render(); focusInput();
       if (added && st.refs.length > 1) PR.toast(PR.t("已引用 {n} 段", { n: st.refs.length }), null, 1000);
     });

@@ -56,6 +56,7 @@
         const wide = [...room.querySelectorAll(".bd-cell")].find((c) => c.scrollWidth > c.clientWidth + 6 && !c.classList.contains("bd-plot") && !c.classList.contains("bd-row"));
         if (wide) problems.push({ line: +wide.dataset.line, message: "This cell is wider than its place and gets cut; shorten it or give it its own line" });
         tight.push(...crowded(board, step, first));
+        if (!doc.errors.length) doc.unclear.push(...window.StudyBoardAudit.audit(step));
       } catch (e) { problems.push({ line: step.line, message: "This step could not be drawn: " + (e.message || e) }); }
     }
     clear();

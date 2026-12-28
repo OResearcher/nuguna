@@ -172,6 +172,7 @@
     return { cells, defs };
   }
 
+  const plotDocs = new WeakMap();
   function readCell(cell, env, ctx) {
     const fail = ctx.fail;
     if (cell.kind === "symbols") { fail(cell.line, "symbols stands above the first step or directly in a step, not inside a row"); return cell; }
@@ -190,6 +191,7 @@
       cell.source = env.defs.map((d) => d.text).concat(cell.lines.map((l) => l.text)).join("\n");
       cell.defines = env.defs.length;
       const doc = Plot.parsePlot(cell.source);
+      plotDocs.set(cell, doc);
       doc.errors.filter((e) => e.line > cell.defines).forEach((e) => fail(cell.lines[e.line - 1 - cell.defines].n, e.message));
       const drawn = doc.statements.filter((s) => s.line > cell.defines);
       drawn.forEach((s) => {
@@ -411,5 +413,14 @@
     return env.params.filter((p) => used.has(p.name)).map((p) => p.name);
   }
 
-  return { parse, condition, holes: REF, colorOf, texRefs, COLORS, CELLS, cellsOf, MAX_STEPS };
+  // A partial answer is valid only under the assumptions used to author it.
+  // Preserve unrelated user choices. Restore defaults if the goal no longer holds.
+  function goalTarget(cell, values, defaults) {
+    if (!cell.done || !cell.right) return null;
+    if (cell.done({ ...values, ...cell.right })) return cell.right;
+    const target = { ...defaults, ...cell.right };
+    return cell.done(target) ? target : null;
+  }
+
+  return { parse, condition, plotOf: cell => plotDocs.get(cell), goalTarget, holes: REF, colorOf, texRefs, COLORS, CELLS, cellsOf, MAX_STEPS };
 });

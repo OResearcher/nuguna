@@ -12,6 +12,21 @@
     pid, base, data: null, lessons: {}, now: { mode: "find", problem: "", scene: "", page: 1 },
   };
 
+  const answerKey = "easyread-study-show-answers:" + pid;
+  S.showAnswers = PR.ls.get(answerKey, false) === true;
+  S.toggleAnswers = () => {
+    S.showAnswers = !S.showAnswers;
+    PR.ls.set(answerKey, S.showAnswers);
+    PR.emit("study-answers", S.showAnswers);
+  };
+  // Keep the last lesson independent of visits to the finder and review queue.
+  const bookmark = "easyread-study-lesson:" + pid;
+  S.resume = () => {
+    const at = S.data?.state?.at;
+    const saved = at?.mode === "learn" ? at : PR.ls.get(bookmark, null);
+    return saved?.problem && S.problem(saved.problem) ? saved : null;
+  };
+
   /* ---------- 글과 수식 ---------- */
   const macros = {
     "\\ca": "\\htmlClass{st-ca}{#1}", "\\cb": "\\htmlClass{st-cb}{#1}",
@@ -69,8 +84,13 @@
   /* 공부하는 차례. 처음에는 책 순서이고 "같은 개념끼리"는 고른 사람만 */
   S.order = () => S.setting("order", "book");
   S.ordered = () => PR.studySchedule.order((S.data && S.data.problems) || [], S.order());
+  let loadVersion = 0, savedVersion = 0;
   S.load = async function () {
+    const version = ++loadVersion, saved = savedVersion;
     const d = await S.api("");
+    if (version !== loadVersion && S.data) return S.data;
+    // A slower index response must not erase marks acknowledged during its flight.
+    if (saved !== savedVersion && S.data?.state) d.state = S.data.state;
     if (d.token) PR.token = d.token;
     S.data = d;
     applyPending();
@@ -80,7 +100,7 @@
     return d;
   };
   /* 설명은 한 번 받으면 기억한다. again이면 새로 받는다. 같은 것을 받는 중이면 그 요청을 같이 쓴다. → {lesson, draft, photo} */
-  const inflight = new Map();
+  const inflight = new Map(), refreshing = new Map();
   S.lesson = function (id, again) {
     if (!again && S.lessons[id]) return Promise.resolve(S.lessons[id]);
     if (inflight.has(id)) return inflight.get(id);
@@ -92,11 +112,20 @@
     return p;
   };
 
-  S.forget = (id) => { delete S.lessons[id]; inflight.delete(id); };
+  S.forget = (id) => { delete S.lessons[id]; inflight.delete(id); refreshing.delete(id); };
   /* 저장된 해설이 바뀌었을 때（새로 만듦, 고침, 되돌림）: 다시 받아 study-lesson 으로 알린다 */
-  S.refresh = async function (id) {
-    S.forget(id);
-    const d = await S.lesson(id, true), p = S.problem(id);
+  S.refresh = async function (id, invalidated = false) {
+    if (!invalidated) S.forget(id);
+    const request = S.lesson(id, true);
+    refreshing.set(id, request);
+    let d;
+    try {
+      d = await request;
+      if (refreshing.get(id) !== request) return d;
+    } finally {
+      if (refreshing.get(id) === request) refreshing.delete(id);
+    }
+    const p = S.problem(id);
     if (p) p.lesson = !!d.lesson;
     PR.emit("study-lesson", { problem: id, lesson: d.lesson });
     return d;
@@ -108,17 +137,24 @@
     return i < 0 ? [] : list.slice(i + 1, i + 1 + k).filter((p) => p.lesson).map((p) => p.id);
   };
   const idle = (fn) => (window.requestIdleCallback ? window.requestIdleCallback(fn) : setTimeout(fn, 300));
-  let aheadOf = "";
-  PR.on("study-now", (now) => {
-    if (!["skim", "learn", "recall"].includes(now.mode) || !now.problem || now.problem === aheadOf) return;
-    aheadOf = now.problem;
-    idle(() => {
-      if (!S.data || !PR.studySchedule) return; // schedule.js는 이 파일 뒤에 실린다
-      const list = S.ordered();
-      S.nextIds(list, S.now.problem, 2).forEach((id) => {
-        if (!S.lessons[id] && !inflight.has(id)) S.lesson(id).catch(() => {});
-      });
-    });
+  // At most two speculative requests. Replace stale plans on navigation.
+  let plan = [], scheduled = false, running = 0;
+  function pump() {
+    scheduled = false;
+    while (running < 2 && plan.length) {
+      const id = plan.shift();
+      if (S.lessons[id] || inflight.has(id)) continue;
+      running++;
+      S.lesson(id).catch(() => {}).finally(() => { running--; pump(); });
+    }
+  }
+  S.prefetch = ids => {
+    plan = [...new Set(ids)].slice(0, 2);
+    if (!scheduled && plan.length) { scheduled = true; idle(pump); }
+  };
+  PR.on("study-now", now => {
+    if (now.mode === "recall") { plan = []; return; } // recall supplies its own mixed order
+    S.prefetch(now.mode === "learn" && now.problem && S.data ? S.nextIds(S.ordered(), now.problem, 2) : []);
   });
 
   /* ---------- 기록（ops）: 화면에 바로 반영하고, 모아서 보낸다. 실패하면 브라우저에 남겨 두고 다시 보낸다 ---------- */
@@ -155,23 +191,34 @@
     clearTimeout(timer); timer = setTimeout(() => S.flush(), 500);
     return op;
   };
-  S.flush = async function (leaving) {
-    clearTimeout(timer);
-    if (!pending.length || !PR.token) return true;
-    const ops = pending.slice();
+  // One writer. The immutable outgoing batch and the live tail share a durable
+  // outbox until acknowledgement, including when the tab is closed mid-request.
+  let saving = null;
+  async function drain() {
     try {
-      if (leaving) {
-        fetch(base + "/state", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json", "X-Token": PR.token }, body: JSON.stringify({ ops, client: "study" }) }).catch(() => {});
-        return true;
+      while (pending.length) {
+        const ops = pending.slice();
+        const r = await S.api("state", { ops, client: "study" });
+        savedVersion++;
+        pending = pending.slice(ops.length);
+        PR.ls.set(KEY, pending);
+        if (S.data && r.state) { S.data.state = r.state; applyPending(); }
       }
-      const r = await S.api("state", { ops, client: "study" });
-      pending = pending.slice(ops.length); PR.ls.set(KEY, pending);
-      if (S.data && r.state) { S.data.state = r.state; applyPending(); }
       return true;
     } catch (e) {
       clearTimeout(timer); timer = setTimeout(() => S.flush(), 5000);
       return false;
     }
+  }
+  S.flush = async function (leaving) {
+    clearTimeout(timer);
+    if (!pending.length || !PR.token) return true;
+    if (leaving) {
+      fetch(base + "/state", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json", "X-Token": PR.token }, body: JSON.stringify({ ops: pending, client: "study" }) }).catch(() => {});
+      return true;
+    }
+    if (!saving) saving = drain().finally(() => { saving = null; });
+    return saving;
   };
   /* 탭을 닫을 때 tabs.js가 부른다. 다 보냈으면 true */
   PR.flushProgress = () => S.flush();
@@ -196,6 +243,7 @@
     if (to && to.problem && !("page" in to)) { const p = S.problem(to.problem); if (p) next.page = p.page; }
     S.now = next;
     document.body.dataset.mode = next.mode;
+    if (next.mode === "learn" && next.problem) PR.ls.set(bookmark, { problem: next.problem, scene: next.scene });
     S.op({ op: "at", mode: next.mode, problem: next.problem, scene: next.scene, page: next.page }, true);
     PR.emit("study-now", S.now);
   };
@@ -231,8 +279,14 @@
         const { jobs } = await S.api("jobs").catch(() => ({ jobs: S.data.jobs }));
         const changed = S.jobsSig(jobs) !== S.jobsSig(S.data.jobs), done = jobs.filter((j) => before.get(j.id) !== j.state && j.state === "done");
         S.data.jobs = jobs;
-        done.forEach((j) => { if (j.kind === "lesson") S.forget(j.key); });
-        for (const j of done) if (j.kind === "lesson") await S.refresh(j.key).catch(() => {});
+        const ready = [...new Set(done.filter(j => j.kind === "lesson").map(j => j.key))];
+        // Jobs can finish together. Invalidate all first, and prioritize the open page.
+        ready.forEach(S.forget);
+        ready.sort((a, b) => Number(b === S.now.problem) - Number(a === S.now.problem));
+        const worker = async () => {
+          while (ready.length) await S.refresh(ready.shift(), true).catch(() => {});
+        };
+        await Promise.all([worker(), worker()]);
         if (changed) PR.emit("study-jobs", jobs);
         finished = done.length > 0;
       }
@@ -324,7 +378,11 @@
   /* 모드 버튼과 책 이름 버튼은 공통부가 맡는다 */
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-st-mode]");
-    if (b) S.go({ mode: b.dataset.stMode });
+    if (b) {
+      // In the single-pane layout the dock covers the destination of a tab tap.
+      if (PR.side && matchMedia("(max-width: 760px)").matches) PR.openSide(null);
+      S.go({ mode: b.dataset.stMode });
+    } else if (e.target.closest("[data-st-answers]")) S.toggleAnswers();
   });
   PR.on("study-now", (now) => {
     const find = now.mode === "find", f = document.getElementById("stFind"), l = document.getElementById("stLesson");

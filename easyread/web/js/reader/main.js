@@ -48,7 +48,7 @@
 
   /* ---------- 快捷键 ---------- */
   document.addEventListener("keydown", (e) => {
-    if (e.target.closest("textarea, input, [contenteditable]") || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target.closest("dialog[open], textarea, input, [contenteditable]") || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
     if (PR.keysOn) {
       // An active IME can report "Process" outside editors. Resolve physical

@@ -232,16 +232,17 @@
     const sliders = Object.fromEntries(step.uses.map((n) => [n, params.get(n)]).map(([n, p]) => [n, { min: p.min, max: p.max, step: p.step }]));
     const live = (up) => { if (up) updates.push(up); };
     const ctx = { step, el, all, report, set };
-    let playing = new Map(), dead = false, frame = 0;
+    let playing = new Map(), dead = false, frame = 0, glideFrame = 0;
+    const tools = opts.quiet ? null : root.StudyPractice?.controls({ first, values, step, live, t, Plot });
 
     function clamp(p, v) { return Math.min(p.max, Math.max(p.min, v)); }
     const snap = (p, v) => Number(clamp(p, p.min + Math.round((v - p.min) / p.step) * p.step).toPrecision(12));
-    function refresh() { frame = 0; if (!dead) { updates.forEach((up) => up(values)); } }
+    function refresh() { if (frame) cancelAnimationFrame(frame); frame = 0; if (!dead) { updates.forEach((up) => up(values)); } }
     /* 값이 여러 번 바뀌어도 한 장면에 한 번만 다시 그린다. now 면 바로 */
     function set(next, done, now) {
       let changed = false;
       for (const [k, v] of Object.entries(next || {})) if (params.has(k) && Number.isFinite(v) && values[k] !== clamp(params.get(k), v)) { values[k] = clamp(params.get(k), v); changed = true; }
-      if (changed) { if (now) { cancelAnimationFrame(frame); refresh(); } else if (!frame) frame = requestAnimationFrame(refresh); }
+      if (changed) { if (now) { refresh(); } else if (!frame) frame = requestAnimationFrame(refresh); }
       if (changed || done) goals.forEach((g) => g.check(!!done));
       if ((changed || done) && opts.onValues) opts.onValues(Object.assign({}, values), !!done);
     }
@@ -294,6 +295,7 @@
         later.push(() => {
           const plot = Plot.mountPlot(box, { source: cell.source, defines: cell.defines, values, height: cell.height || (inRow ? 300 : 360), sliders, onPull: (v, done) => { stop(Object.keys(v)); set(v, done); } });
           plots.push({ plot, cell });
+          tools?.plot(box, cell);
           pictures.push({ box, cell, redraw: () => plot.resize() });
           live(() => plot.setValues(Object.assign({}, values)));
         });
@@ -356,6 +358,7 @@
         const c = cell.choices[k];
         [...list.children].forEach((b, i) => {
           b.setAttribute("aria-pressed", String(i === k));
+          b.classList.remove("is-wrong", "is-right");
           if (i === k) b.classList.add(c.right ? "is-right" : "is-wrong");
           if (c.right && cell.choices[i].right) b.classList.add("is-right");
         });
@@ -371,7 +374,14 @@
         b.addEventListener("click", () => pick(k));
         list.append(b);
       });
-      box.append(q, list, why);
+      const unsure = node("button", "bd-link", esc(t("还不确定")));
+      unsure.type = "button";
+      unsure.addEventListener("click", () => {
+        why.className = "bd-ask-why"; why.hidden = false;
+        why.textContent = t("先看看下面的变化，再选一次。");
+        if (open < step.parts.length) reveal(open + 1);
+      });
+      box.append(q, list, unsure, why);
       const old = (opts.answers || {})[cell.line];
       if (old != null && cell.choices[old]) pick(old, true);
       return box;
@@ -388,13 +398,25 @@
       const near = () => cell.wrong.find((w) => Object.entries(w.set).every(([k, v]) => { const p = params.get(k); return Math.abs(values[k] - v) <= Math.max(p.step * 1.01, (p.max - p.min) * 0.05); }));
       const tell = (kind, words) => { const key = kind + words; if (was === key) return; was = key; box.className = "bd-goal bd-cell" + (kind ? " is-" + kind : ""); writeRich(say, words, env); };
       const check = (done) => {
-        if (cell.done && cell.done(values)) { tell("done", shown ? t("这就是答案的位置。再自己动一动看看。") : cell.praise || t("做到了！")); if (!shown && opts.onAnswer) opts.onAnswer(cell.line, 1, true); if (open < step.parts.length) reveal(open + 1); return; }
+        if (cell.done?.(values)) {
+          tell("done", shown ? t("这就是答案的位置。再自己动一动看看。") : cell.praise || t("做到了！"));
+          if (!shown && opts.onAnswer) opts.onAnswer(cell.line, 1, true);
+          if (open < step.parts.length) reveal(open + 1);
+          return;
+        }
         if (!done) { if (box.classList.contains("is-done")) tell("", t("还没到")); return; }
+        if (!shown && cell.done && cell.right && !cell.done({ ...values, ...cell.right })) {
+          tell("wrong", t("其他数值改变了，先恢复初始值再试。"));
+          return;
+        }
         const w = near();
         tell(w && w.note ? "wrong" : "", (w && w.note) || t("还没到"));
       };
       tell("", t("拖动滑块或图上的大圆点"));
-      show.addEventListener("click", () => { if (cell.right) { shown = true; glide(cell.right); } });
+      show.addEventListener("click", () => {
+        const target = Doc.goalTarget(cell, values, first);
+        if (target) { shown = true; glide(target); }
+      });
       goals.push({ cell, check, show: () => show.click() });
       return box;
     }
@@ -407,9 +429,9 @@
         if (dead) return;
         const k = Math.min(1, (now - start) / 900), e = 1 - Math.pow(1 - k, 3);
         set(Object.fromEntries(Object.entries(to).map(([n, v]) => [n, from[n] + (v - from[n]) * e])), k === 1);
-        if (k < 1) requestAnimationFrame(tick);
+        glideFrame = k < 1 ? requestAnimationFrame(tick) : 0;
       };
-      requestAnimationFrame(tick);
+      glideFrame = requestAnimationFrame(tick);
     }
 
     /* ---------- 슬라이더 ---------- */
@@ -443,6 +465,7 @@
       const reset = node("button", "bd-link bd-reset", icon(ICON.reset) + esc(t("恢复初始值")));
       reset.type = "button"; reset.addEventListener("click", () => { stop(); set(first, true); });
       bar.append(reset); live(() => { reset.hidden = step.uses.every((n) => values[n] === first[n]); }); reset.hidden = step.uses.every((n) => values[n] === first[n]);
+      tools?.changes(bar);
       return bar;
     }
     function paintPlay(name) {
@@ -463,6 +486,7 @@
       playing.set(name, requestAnimationFrame(tick)); paintPlay(name);
     }
     function stop(names) {
+      cancelAnimationFrame(glideFrame); glideFrame = 0;
       (names || [...playing.keys()]).forEach((name) => { if (!playing.has(name)) return; cancelAnimationFrame(playing.get(name)); playing.delete(name); set({ [name]: snap(params.get(name), values[name]) }, true); paintPlay(name); });
     }
 
@@ -509,7 +533,7 @@
         return seen;
       },
       flush: () => { refresh(); plots.forEach(({ plot }) => plot.flush()); },
-      destroy() { dead = true; playing.forEach((id) => cancelAnimationFrame(id)); cancelAnimationFrame(frame); plots.forEach(({ plot }) => plot.destroy()); codes.forEach((c) => c.destroy()); el.remove(); },
+      destroy() { dead = true; tools?.destroy(); cancelAnimationFrame(glideFrame); playing.forEach((id) => cancelAnimationFrame(id)); cancelAnimationFrame(frame); plots.forEach(({ plot }) => plot.destroy()); codes.forEach((c) => c.destroy()); el.remove(); },
     };
   }
 

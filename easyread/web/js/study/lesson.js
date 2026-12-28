@@ -18,6 +18,7 @@
   const title = (step) => B().plainTitle(step.title);
   const rich = (text) => S().rich(String(text || "").replace(/@\{(?:[^|}]+\|)?([^}]*)\}/g, "$1"));
   const order = () => S().ordered();
+  const showProblem = problem => S().spots({ problem, keys: ["stem"], cover: !S().showAnswers, keepStem: true, terms: [], spots: [] });
   function neighbor(d) { const l = order(), i = l.findIndex((p) => p.id === cur.id); return l[i + d] || null; }
   const live = () => S().jobFor("lesson", cur.id);
   const anchorOf = (step) => PR.studyAnchor.encode({ problem: cur.id, scene: step.id });
@@ -32,7 +33,8 @@
       "><b>" + (i + 1) + ". " + rich(s.title) + "</b></button></div>").join("");
     return '<div class="st-route-top"><button type="button" class="st-step-name" data-st-steps aria-haspopup="true" aria-expanded="' + cur.menu + '"><span>' + rich(now.title) + "</span>" + svg(ICON.down) + "</button>" +
       '<span class="st-route-n">' + (cur.idx + 1) + " / " + cur.steps.length + "</span>" +
-      '<span class="st-route-end">' + (goal ? '<span class="st-goal-label">' + esc(t("正确答案")) + '</span><span class="st-goal">' + S().rich(goal) + "</span>" : "") +
+      '<span class="st-route-end">' + (goal ? '<button type="button" class="st-answer-toggle" data-st-answers aria-pressed="' + !!S().showAnswers + '" title="' + esc(t(S().showAnswers ? "隐藏答案" : "显示答案")) + '">' +
+        (S().showAnswers ? '<span class="st-goal-label">' + esc(t("正确答案")) + '</span><span class="st-goal">' + S().rich(goal) + "</span>" : esc(t("显示答案"))) + '</button>' : "") +
       (cur.state === "ready" ? '<button type="button" class="st-icon" data-st-more aria-haspopup="true" aria-expanded="false" aria-label="' + esc(t("讲解的更多操作")) + '" title="' + esc(t("讲解的更多操作")) + '">' + svg(ICON.more) + "</button>" : "") + "</span></div>" +
       '<div class="st-track"><span class="st-track-g" style="--n:1">' + track + "</span></div>" +
       '<div class="st-steps st-glass"' + (cur.menu ? "" : " hidden") + ">" + rows + "</div>";
@@ -52,7 +54,8 @@
   function drop() { if (cur.board) { cur.board.destroy(); cur.board = null; } cur.shown = ""; }
   const sourceOf = (step) => cur.doc.source.split("\n").slice(step.line - 1, step.end).join("\n");
   /* 같은 단계를 다시 그릴 까닭이 있는지: 그 단계의 글이나 모두가 쓰는 정의가 바뀌었나 */
-  const sigOf = (step) => step.id + "\n" + sourceOf(step) + "\n" + step.env.params.map((p) => p.name + p.value + p.min + p.max).join();
+  const sigOf = step => JSON.stringify([step.id, sourceOf(step), step.env.defs, step.env.params,
+    cur.state === "ready" && !cur.peek]);
 
   function barHtml() {
     const job = live();
@@ -75,6 +78,20 @@
     if (old) old.replaceWith(el); else scene.prepend(el);
     S().tick();
   }
+  const hints = [
+    ["给我提示", "请只给我下一步的提示，不要透露答案。"],
+    ["简单一点", "请用生活中的例子，更简单地解释这一步。"],
+    ["符号和单位", "请逐个解释这一步的符号、单位和它们在图中的位置。"],
+    ["为什么这样算？", "请解释这一步为什么用这个公式，并把中间的计算写出来。"],
+    ["哪里想错了？", "请根据我的选择和图中的数值，帮我找出容易混淆的地方。"],
+  ];
+  function helpHtml() {
+    if (!PR.chatAsk || !PR.canChat?.()) return "";
+    return '<div class="st-help"><button class="st-quiet" data-guide="0">' + esc(t(hints[0][0])) +
+      '</button><details><summary>' + esc(t("还不太明白")) + '</summary><div>' +
+      hints.slice(1).map(([label], i) => '<button class="st-quiet" data-guide="' + (i+1) + '">' + esc(t(label)) + '</button>').join("") +
+      '</div></details></div>';
+  }
   function renderStep() {
     const now = S().now, scene = $(".st-scene");
     let i = cur.steps.findIndex((s) => s.id === now.scene);
@@ -87,20 +104,22 @@
     if (moved) {
       const keep = keepOf(step), draft = cur.state !== "ready" || cur.peek;
       drop();
-      scene.innerHTML = '<h1 class="st-title" data-st-text aria-live="polite">' + rich(step.title) + '</h1><div class="st-board"></div>';
+      scene.innerHTML = '<h1 class="st-title" data-st-text aria-live="polite">' + rich(step.title) + '</h1><div class="st-board"></div>' + helpHtml();
       if (!draft) scene.setAttribute("data-st-anchor", anchorOf(step)); else scene.removeAttribute("data-st-anchor");
       cur.board = B().mount($(".st-board"), step, {
         values: keep.values, open: draft ? 99 : keep.open, answers: keep.answers, photo: (box) => window.StudyClip.image(cur.photo, box),
         onValues: (values) => { keep.values = values; cur.touched = true; },
         onOpen: (n, el) => { keep.open = n; paintFoot(); if (el) show(el); },
-        onAnswer: (line, choice, right) => { keep.answers[line] = choice; cur.picked = { step: step.id, line, choice, right }; },
+        onAnswer: (line, choice, right) => { keep.answers[line] = choice; keep.picked = cur.picked = { step: step.id, line, choice, right }; },
       });
-      cur.shown = sig; cur.touched = false; if (!same) cur.picked = null;
+      cur.shown = sig;
+      cur.touched = Object.keys(keep.values).length > 0;
+      cur.picked = keep.picked || null;
       scene.scrollTop = same ? top : 0;
       if (!draft) PR.emit("study-scene", { anchor: anchorOf(step) });
     }
     paintBar(); paintRoute(); paintFoot();
-    S().spots({ problem: cur.id, keys: ["stem"], cover: false, terms: [], spots: [] });
+    showProblem(cur.id);
     const seen = ((S().data.state || {}).seen || {})[cur.id] || 0;
     if (cur.state === "ready" && !cur.peek && i === cur.steps.length - 1 && seen < cur.steps.length) S().op({ op: "seen", problem: cur.id, n: cur.steps.length });
   }
@@ -167,23 +186,31 @@
       if (job && job.state === "error") h += '<button type="button" class="st-quiet" data-st-record="' + esc(cur.id) + '">' + esc(t("制作记录")) + "</button>";
     }
     const scene = $(".st-scene");
-    scene.innerHTML = h + "</div>"; scene.removeAttribute("data-st-anchor");
+    scene.innerHTML = h + helpHtml() + "</div>"; scene.removeAttribute("data-st-anchor");
     $(".st-route").innerHTML = "";
     cur.state = now ? "making" : "empty"; cur.steps = []; cur.doc = null;
     paintFoot(); S().tick(); watchDraft();
-    S().spots({ problem: cur.id, keys: ["stem"], cover: false, terms: [], spots: [] });
+    showProblem(cur.id);
   }
 
   async function load(id, again) {
     const token = ++seq, was = cur.id === id ? cur : null;
-    if (!was) { drop(); $(".st-route").innerHTML = ""; $(".st-scene").innerHTML = ""; $(".st-say").innerHTML = ""; }
+    if (!was) {
+      drop();
+      const scene = $(".st-scene");
+      $(".st-route").innerHTML = $(".st-say").innerHTML = "";
+      scene.removeAttribute("data-st-anchor");
+      const p = S().problem(id);
+      scene.innerHTML = '<div class="st-empty" role="status">' + (p && S().clip(p) || "") + '<p>' + esc(t("加载中…")) + '</p></div>';
+      showProblem(id);
+    }
     if (!was || was.state !== "ready") { cur = Object.assign(blank(id), was ? { board: was.board, shown: was.shown } : {}); cur.state = "loading"; }
     let d;
     try { d = await S().lesson(id, again); } catch (e) { if (token === seq) paintEmpty(e.message); return; }
     if (token !== seq) return;
     cur.photo = (d && d.photo) || cur.photo;
     if (!d || !d.lesson) return d && d.draft && live() ? takeDraft(d.draft) : paintEmpty();
-    if (cur.lesson && cur.lesson.version !== d.lesson.version) [...kept.keys()].forEach((k) => { if (k.startsWith(id + "/")) { kept.get(k).open = 1; kept.get(k).answers = {}; } });
+    if (cur.lesson && cur.lesson.version !== d.lesson.version) [...kept.keys()].forEach((k) => { if (k.startsWith(id + "/")) { kept.get(k).open = 1; kept.get(k).answers = {}; kept.get(k).picked = null; } });
     cur.lesson = d.lesson; cur.peek = false; cur.state = "ready";
     if (!read(d.lesson.source)) return paintEmpty(t("读不出这个讲解"));
     renderStep(); watchDraft();
@@ -204,10 +231,10 @@
     clearTimeout(peekTimer);
     if (S().now.mode !== "learn" || !live() || (cur.state === "ready" && !cur.peek)) return;
     peekTimer = setTimeout(async () => {
-      const id = cur.id;
+      const id = cur.id, token = seq;
       if (!document.hidden) {
         const d = await S().api("lesson/" + encodeURIComponent(id)).catch(() => null);
-        if (id !== cur.id || S().now.mode !== "learn") return;
+        if (token !== seq || id !== cur.id || S().now.mode !== "learn") return;
         if (d && d.photo) cur.photo = d.photo;
         if (d && d.draft && live() && (cur.state === "making" || cur.peek)) takeDraft(d.draft);
       }
@@ -215,9 +242,11 @@
     }, PEEK);
   }
   async function peek(on) {
+    const token = ++seq;
     cur.peek = on; cur.follow = true; drop();
     if (!on) { read(cur.lesson.source); S().now.scene = ""; return renderStep(); }
     const d = await S().api("lesson/" + encodeURIComponent(cur.id)).catch(() => null);
+    if (token !== seq) return;
     if (cur.peek && d && d.draft) takeDraft(d.draft); else { cur.peek = false; read(cur.lesson.source); PR.toast(esc(t("还没有写好的步骤"))); renderStep(); }
     watchDraft();
   }
@@ -243,14 +272,25 @@
   function onClick(e) {
     const b = e.target.closest("button"); if (!b || !b.closest("#stLesson") || S().now.mode !== "learn") return;
     const d = b.dataset;
+    if (d.guide !== undefined && hints[d.guide]) {
+      PR.chatAsk({ draft: t(hints[d.guide][1]), refs: [], study: cur.id,
+        answerStyle: d.guide === "0" ? "hint" : "easy" });
+      return;
+    }
     if (d.stGo) { step(cur.steps.findIndex((s) => s.id === d.stGo)); return refocus(".st-track [aria-current]"); }
     if ("stSteps" in d) { cur.menu = !cur.menu; paintRoute(); return refocus(cur.menu ? ".st-steps-go[aria-current]" : ".st-step-name"); }
     if (d.stJump) { closeMenu(false); step(cur.steps.findIndex((s) => s.id === d.stJump)); return refocus(".st-step-name"); }
     if (d.stStep) return d.stStep === "1" ? advance() : retreat();
     if (d.stProb) { const n = neighbor(+d.stProb); if (n) S().go({ problem: n.id }); return; }
     if ("stPeek" in d) return void peek(!cur.peek);
-    if ("stMake" in d) { b.disabled = true; make().then(() => paintEmpty()).catch((err) => paintEmpty(err.message)); return; }
-    if (d.stCancel) S().cancel(d.stCancel).then(() => { if (cur.state === "ready") { if (cur.peek) peek(false); else paintBar(); } else paintEmpty(); }).catch((err) => PR.toast(esc(err.message)));
+    const token = seq;
+    if ("stMake" in d) {
+      b.disabled = true;
+      make().then(() => { if (token === seq && cur.state === "empty") paintEmpty(); })
+        .catch(err => { if (token === seq) paintEmpty(err.message); });
+      return;
+    }
+    if (d.stCancel) S().cancel(d.stCancel).then(() => { if (token !== seq) return; if (cur.state === "ready") { if (cur.peek) peek(false); else paintBar(); } else paintEmpty(); }).catch((err) => PR.toast(esc(err.message)));
   }
   function onKey(e) {
     if (S().now.mode !== "learn" || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || /^(INPUT|TEXTAREA|SELECT|DIALOG)$/.test((e.target || {}).tagName || "") || document.querySelector("dialog[open]")) return;
@@ -272,7 +312,7 @@
   function onNow(now) {
     const entering = lastMode !== "learn" && now.mode === "learn";
     lastMode = now.mode;
-    if (now.mode !== "learn") { cur.menu = false; clearTimeout(peekTimer); drop(); const box = $(".st-scene"); if (box) box.removeAttribute("data-st-anchor"); return; }
+    if (now.mode !== "learn") { ++seq; cur.menu = false; clearTimeout(peekTimer); drop(); const box = $(".st-scene"); if (box) box.removeAttribute("data-st-anchor"); return; }
     const list = order();
     if (!now.problem || !S().problem(now.problem)) {
       if (list.length) return S().go({ problem: list[0].id });
@@ -322,6 +362,12 @@
   }
 
   PR.studyLesson = { mainText, state: () => cur, advance, retreat, load, flash, make };
+  PR.on("study-answers", () => {
+    if (S().now.mode !== "learn") return;
+    paintRoute();
+    showProblem(cur.id);
+    $(".st-answer-toggle")?.focus({ preventScroll: true });
+  });
   PR.on("study-now", onNow); PR.on("study-data", onData); PR.on("study-jobs", onJobs); PR.on("study-lesson", onLesson);
   if (typeof document !== "undefined" && document.addEventListener) {
     document.addEventListener("click", (e) => {
