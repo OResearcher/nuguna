@@ -72,6 +72,16 @@ const defaultSnapshot = () => ({
   mode: "off", python: false, javascript: false, approval: "always", tools: [], history: [], running: 0,
 });
 
+const toolsSnapshot = (tools, extra = {}) => ({ ...defaultSnapshot(), ...extra, tools });
+
+function toolRows(html) {
+  return (html.match(/<li class="tool-row"/g) || []).length;
+}
+
+function searchTarget(value, selectionStart, selectionEnd) {
+  return { target: { dataset: { toolSearch: "" }, value, selectionStart, selectionEnd } };
+}
+
 test("code permissions stay hidden in browser mode and without studyTools", async () => {
   for (const desktop of [undefined, {}, { studyTools: null }]) {
     const { PR, state, render } = setup(desktop);
@@ -265,4 +275,232 @@ test("both HTML pages load the tools settings scripts and all literal keys are t
     const dict = JSON.parse(fs.readFileSync(path.join(WEB, "i18n", locale + ".json"), "utf8"));
     for (const key of keys) assert.ok(dict[key], locale + " missing " + key);
   }
+});
+
+test("empty saved tools show a calm empty state without search controls", async () => {
+  const bridge = makeBridge(defaultSnapshot());
+  const { PR, state, render } = setup(bridge.desktop);
+  render();
+  await flush();
+  const html = render();
+  assert.match(html, /data-tool-empty="none"/);
+  assert.match(html, /还没有可复用的工具。/);
+  assert.doesNotMatch(html, /id="studyToolsSearch"/);
+  assert.doesNotMatch(html, /data-tool-action="more"/);
+  assert.equal(state.codeToolsVisible, 20);
+});
+
+test("saved tool search filters locally by name, language and id", async () => {
+  const bridge = makeBridge(toolsSnapshot([
+    { id: "extract-table", name: "Extract table", language: "python" },
+    { id: "plot-trend", name: "Plot trend", language: "javascript" },
+    { id: "helper", name: "Helper", language: "py" },
+  ]));
+  const { PR, state, render } = setup(bridge.desktop);
+  render();
+  await flush();
+  let html = render();
+  assert.deepEqual(bridge.calls, [{ action: "get" }]);
+  assert.match(html, /<input type="search" class="input tool-search" id="studyToolsSearch" data-tool-search value=""/);
+  assert.match(html, /placeholder="搜索工具"/);
+  assert.match(html, /aria-label="按名称、语言或 ID 搜索工具"/);
+  assert.match(html, /aria-controls="studyToolsList" aria-describedby="studyToolsStatus"/);
+  assert.match(html, /oninput="PR\.studyToolSettings\.input\(event, PR\.settingsState\)"/);
+  assert.match(html, /role="status" aria-live="polite">显示 3 \/ 3 个工具/);
+  assert.match(html, /<ul class="tool-list" id="studyToolsList" aria-label="可复用工具">/);
+  assert.equal(toolRows(html), 3);
+  assert.doesNotMatch(html, /data-tool-action="more"/);
+
+  assert.equal(PR.studyToolSettings.input(searchTarget("EXTRACT"), state), true);
+  html = render();
+  assert.equal(toolRows(html), 1);
+  assert.match(html, /Extract table/);
+  assert.match(html, /value="EXTRACT"/);
+  assert.match(html, /显示 1 \/ 1 个匹配工具/);
+  assert.doesNotMatch(html, /Plot trend|Helper/);
+
+  PR.studyToolSettings.input(searchTarget("javascript"), state);
+  html = render();
+  assert.equal(toolRows(html), 1);
+  assert.match(html, /Plot trend/);
+  assert.match(html, /显示 1 \/ 1 个匹配工具/);
+
+  PR.studyToolSettings.input(searchTarget("py"), state);
+  html = render();
+  assert.equal(toolRows(html), 2);
+  assert.match(html, /Extract table/);
+  assert.match(html, /Helper/);
+
+  PR.studyToolSettings.input(searchTarget("plot-trend"), state);
+  html = render();
+  assert.equal(toolRows(html), 1);
+  assert.match(html, /Plot trend/);
+
+  PR.studyToolSettings.input(searchTarget("does-not-exist"), state);
+  html = render();
+  assert.equal(toolRows(html), 0);
+  assert.match(html, /data-tool-empty="no-match"/);
+  assert.match(html, /没有找到匹配的工具。/);
+  assert.match(html, /data-tool-action="clear-search"/);
+  assert.match(html, /显示 0 \/ 0 个匹配工具/);
+  assert.equal(PR.studyToolSettings.input(searchTarget("does-not-exist"), state), false);
+  assert.equal(bridge.calls.length, 1);
+
+  await PR.settingsTabs.chat.click(actionTarget("clear-search"), state);
+  html = render();
+  assert.equal(toolRows(html), 3);
+  assert.match(html, /value=""/);
+  assert.match(html, /显示 3 \/ 3 个工具/);
+  assert.equal(bridge.calls.length, 1);
+});
+
+test("saved tools load 20 at a time, cap at 200 and search the full list", async () => {
+  const many = Array.from({ length: 205 }, (_, i) => ({
+    id: "tool-" + String(i + 1).padStart(3, "0"),
+    name: "Workbook helper " + (i + 1),
+    language: i % 2 ? "javascript" : "python",
+  }));
+  const bridge = makeBridge(toolsSnapshot(many));
+  const { PR, state, render } = setup(bridge.desktop);
+  render();
+  await flush();
+  let html = render();
+  assert.equal(toolRows(html), 20);
+  assert.match(html, /显示 20 \/ 205 个工具/);
+  assert.match(html, /data-tool-action="more" aria-controls="studyToolsList">显示更多（还有 180 个）/);
+  assert.match(html, /最多显示前 200 个工具，可用搜索缩小范围。/);
+  assert.deepEqual(bridge.calls, [{ action: "get" }]);
+
+  await PR.settingsTabs.chat.click(actionTarget("more"), state);
+  html = render();
+  assert.equal(toolRows(html), 40);
+  assert.equal(state.codeToolsVisible, 40);
+  assert.match(html, /显示 40 \/ 205 个工具/);
+  assert.match(html, /显示更多（还有 160 个）/);
+
+  for (let i = 0; i < 8; i += 1) await PR.settingsTabs.chat.click(actionTarget("more"), state);
+  html = render();
+  assert.equal(toolRows(html), 200);
+  assert.equal(state.codeToolsVisible, 200);
+  assert.match(html, /显示 200 \/ 205 个工具/);
+  assert.doesNotMatch(html, /data-tool-action="more"/);
+  assert.match(html, /最多显示前 200 个工具，可用搜索缩小范围。/);
+  assert.deepEqual(bridge.calls, [{ action: "get" }]);
+
+  PR.studyToolSettings.input(searchTarget("tool-205"), state);
+  html = render();
+  assert.equal(toolRows(html), 1);
+  assert.match(html, /Workbook helper 205/);
+  assert.match(html, /显示 1 \/ 1 个匹配工具/);
+  assert.equal(state.codeToolsVisible, 20);
+  assert.doesNotMatch(html, /最多显示前 200 个工具/);
+
+  await PR.settingsTabs.chat.click(actionTarget("clear-search"), state);
+  html = render();
+  assert.equal(toolRows(html), 20);
+  assert.equal(state.codeToolsVisible, 20);
+  assert.match(html, /显示 20 \/ 205 个工具/);
+});
+
+test("filter query and expanded batch survive remove and refresh", async () => {
+  const tools = Array.from({ length: 25 }, (_, i) => ({
+    id: "py-" + String(i + 1).padStart(2, "0"),
+    name: "Py helper " + (i + 1),
+    language: "python",
+  }));
+  tools.push({ id: "js-1", name: "JS helper", language: "javascript" });
+  let gets = 0;
+  const bridge = makeBridge(toolsSnapshot(tools), async (payload, current) => {
+    if (payload && payload.action === "remove") {
+      return { ...current, tools: current.tools.filter((tool) => tool.id !== payload.id) };
+    }
+    if (payload && payload.action === "get" && ++gets > 1) {
+      return { ...current, tools: current.tools.concat({ id: "py-26", name: "Py helper 26", language: "python" }) };
+    }
+    return current;
+  });
+  const { PR, state, render } = setup(bridge.desktop);
+  render();
+  await flush();
+  PR.studyToolSettings.input(searchTarget("python"), state);
+  let html = render();
+  assert.equal(toolRows(html), 20);
+  assert.match(html, /显示 20 \/ 25 个匹配工具/);
+  assert.match(html, /显示更多（还有 5 个）/);
+
+  await PR.settingsTabs.chat.click(actionTarget("more"), state);
+  html = render();
+  assert.equal(toolRows(html), 25);
+  assert.equal(state.codeToolsVisible, 40);
+  assert.doesNotMatch(html, /data-tool-action="more"/);
+
+  await PR.settingsTabs.chat.click(actionTarget("remove", "py-01"), state);
+  assert.deepEqual(bridge.calls.at(-1), { action: "remove", id: "py-01" });
+  html = render();
+  assert.match(html, /value="python"/);
+  assert.equal(toolRows(html), 24);
+  assert.doesNotMatch(html, /Py helper 1</);
+  assert.match(html, /显示 24 \/ 24 个匹配工具/);
+  assert.equal(state.codeToolsVisible, 40);
+
+  await PR.settingsTabs.chat.click(actionTarget("refresh"), state);
+  assert.deepEqual(bridge.calls.at(-1), { action: "get" });
+  html = render();
+  assert.match(html, /value="python"/);
+  assert.equal(toolRows(html), 25);
+  assert.match(html, /Py helper 26/);
+  assert.match(html, /显示 25 \/ 25 个匹配工具/);
+  assert.equal(state.codeToolsVisible, 40);
+  assert.equal(bridge.calls.length, 3);
+});
+
+test("search input keeps focus and caret across rerenders without scrolling", async () => {
+  const bridge = makeBridge(toolsSnapshot([
+    { id: "a", name: "Alpha", language: "python" },
+    { id: "b", name: "Beta", language: "python" },
+  ]));
+  const { PR, state, render, renders } = setup(bridge.desktop);
+  render();
+  await flush();
+  const focusCalls = [];
+  const selections = [];
+  PR.$ = (selector) => selector === "#studyToolsSearch" ? {
+    focus(options) { focusCalls.push(options); },
+    setSelectionRange(start, end) { selections.push([start, end]); },
+  } : null;
+  const before = renders();
+  const handled = PR.studyToolSettings.input(
+    { target: { dataset: { toolSearch: "" }, value: "Al", selectionStart: 1, selectionEnd: 2 } },
+    state,
+  );
+  assert.equal(handled, true);
+  assert.ok(renders() > before);
+  assert.equal(focusCalls.length, 1);
+  assert.equal(focusCalls[0].preventScroll, true);
+  assert.deepEqual(selections, [[1, 2]]);
+  const html = render();
+  assert.match(html, /id="studyToolsSearch"[^>]*value="Al"/);
+  assert.equal(toolRows(html), 1);
+  assert.match(html, /Alpha/);
+});
+
+test("saved tools expose only metadata and escape the active query", async () => {
+  const raw = toolsSnapshot([
+    { id: "safe", name: "Safe <tool>", language: "python", source: "print('secret-source')", code: "print(1)" },
+  ]);
+  const bridge = makeBridge(raw);
+  const { PR, state, render } = setup(bridge.desktop);
+  render();
+  await flush();
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(PR.studyToolSettings.normalize(raw).tools)),
+    [{ id: "safe", name: "Safe <tool>", language: "python" }],
+  );
+  PR.studyToolSettings.input(searchTarget('"><img src=x onerror=1>'), state);
+  const html = render();
+  assert.doesNotMatch(html, /secret-source/);
+  assert.doesNotMatch(html, /<img/);
+  assert.doesNotMatch(html, /"><img/);
+  assert.match(html, /value="&quot;&gt;&lt;img src=x onerror=1&gt;"/);
+  assert.match(html, /data-tool-empty="no-match"/);
 });

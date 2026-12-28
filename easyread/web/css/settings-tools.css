@@ -26,6 +26,19 @@
 .tool-lang-row b { font-size: 13.5px; }
 .tool-subhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 14px 0 6px; }
 .tool-subhead h5 { margin: 0; font-size: 12px; font-weight: 500; letter-spacing: .06em; color: var(--ink-3); }
+.tool-filter { display: flex; flex-direction: column; gap: 6px; margin: 0 0 2px; min-width: 0; }
+.tool-search { height: 32px; padding: 0 10px; border-radius: 8px; font-size: 13px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--rule); }
+.tool-search:hover { box-shadow: inset 0 0 0 1px var(--rule-2); }
+.tool-search:focus { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.tool-search::-webkit-search-cancel-button { cursor: pointer; }
+.tool-filter-status, .tool-cap-note { margin: 0; }
+.tool-empty { margin: 2px 0 0; padding: 16px 12px; border-radius: 10px; background: var(--surface-2); text-align: center; }
+.tool-empty p { margin: 0; }
+.tool-empty .tool-empty-title { font-size: 13px; font-weight: 550; color: var(--ink-2); }
+.tool-empty .hint { margin-top: 4px; }
+.tool-empty .btn { margin-top: 10px; }
+.tool-more-row { display: flex; justify-content: center; margin-top: 10px; }
+.tool-more { min-width: 132px; }
 .tool-list, .tool-history { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
 .tool-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 9px 2px; border-bottom: 1px solid var(--rule); }
 .tool-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
