@@ -31,7 +31,7 @@
       '<section></section><footer><span role="status"></span>' + button("stop", t("停止所有程序"), "danger") + '</footer>');
     const $ = selector => dialog.querySelector(selector);
     const body = $("section"), status = $('[role="status"]'), stop = $('[data-lib="stop"]');
-    let snap, tool, busy = false, dirty = false, query = "", favorites = false, previousId;
+    let snap, tool, busy = false, dirty = false, query = "", favorites = false, previousId, inputs, editorSchema;
     document.body.appendChild(dialog);
     dialog.showModal();
     function say(message = "", error = false) {
@@ -63,7 +63,7 @@
       }
     }
     async function leave(fn) {
-      if (busy || (dirty && !await PR.confirm({ title: t("放弃未保存的更改？"), ok: t("放弃"), danger: true }))) return;
+      if (busy || ((dirty || inputs?.editing()) && !await PR.confirm({ title: t("放弃未保存的更改？"), ok: t("放弃"), danger: true }))) return;
       fn();
     }
     function close() {
@@ -87,6 +87,7 @@
         hint(snap.tools.length ? t("没有找到匹配的工具。") : t("还没有可复用的工具。"));
     }
     function list() {
+      inputs = null;
       page(t("工具库"), policy() + actions(button("new", t("新建工具"), "accent") +
         button("import", t("导入工具"), "line") + '<input type="file" hidden accept=".json" id="tlFile">' +
         (draft ? button("ask", t("请 AI 制作工具"), "line", !allowed("python") && !allowed("javascript")) : "") +
@@ -111,12 +112,31 @@
           esc(t("停用工具")) + '</label><label class="tl-category">' + esc(t("分类")) +
           '<input class="input" id="tlCategory" maxlength="40" value="' + esc(tool.category) + '"></label>' +
           button("organize", t("保存设置"), "line")) +
-        '<hr>' + policy(tool.language) +
-        (snap.mode === "full" && enabled ? hint(t("试运行会在本机执行，可读写文件和访问网络。")) : "") +
-        '<label>' + esc(t("输入（JSON）")) + '<textarea class="input" id="tlInput" spellcheck="false">null</textarea></label>' +
+        '<hr><div id="tlRunPolicy"></div>' +
+        '<div id="tlInputs"></div>' +
         actions(button("try", t("试运行"), "accent", !enabled) +
           (draft ? button("use", t("请 AI 使用此工具"), "line", !enabled) : "")) +
         '<pre id="tlResult" tabindex="0" hidden></pre>');
+      updateRunPolicy();
+      inputs = PR.toolInput.mount($("#tlInputs"), tool, {
+        task, say, parse,
+        changed(editing) {
+          $('[data-lib="try"]').disabled = editing || !allowed(tool.language) || !!tool.disabled;
+          $('[data-lib="organize"]').disabled = editing;
+          $("#tlResult").hidden = true;
+        },
+        async saveSchema(inputSchema) {
+          tool = await api.callTools({ action: "setInputSchema", id: tool.id, inputSchema });
+          return tool;
+        },
+      });
+    }
+    function updateRunPolicy() {
+      $("#tlRunPolicy").innerHTML = policy(tool.language) +
+        (snap.mode === "full" ? hint(t("试运行会在本机执行，可读写文件和访问网络。")) : "");
+      const enabled = allowed(tool.language) && !tool.disabled;
+      $('[data-lib="try"]').disabled = !enabled;
+      if (draft) $('[data-lib="use"]').disabled = !enabled;
     }
     function example(input = "", expected = "") {
       const index = $("#tlExamples").childElementCount + 1;
@@ -132,6 +152,8 @@
       $('[data-lib="less"]').disabled = n <= 1;
     }
     function editor(data, revision = false) {
+      inputs = null;
+      editorSchema = data?.inputSchema;
       previousId = revision ? data.id : null;
       const language = data?.language || (snap.python ? "python" : "javascript");
       page(revision ? t("创建修订版") : data ? t("导入工具") : t("新建工具"),
@@ -142,6 +164,9 @@
         (data ? " disabled" : "") + '><option value="python">Python</option><option value="javascript">JavaScript</option></select></label>' +
         '<div id="tlPolicy"></div><label>' + esc(t("源代码")) + '<textarea class="input" id="tlSource" spellcheck="false"></textarea></label>' +
         hint(t("从 inputData 读取输入，用 print 或 console.log 输出一个 JSON 值。")) +
+        (editorSchema ? '<label><input id="tlKeepForm" type="checkbox" checked> ' +
+          esc(t("沿用输入表单（取消勾选可从样例重新生成）")) + '</label>' : "") +
+        hint(t("输入为单个数字、文本、开关或简单对象时，会按样例自动创建表单。只保存字段名和类型。")) +
         '<div id="tlExamples"></div>' + actions(button("add", t("添加样例")) + button("less", t("移除最后一个样例"))) +
         hint(t("在离线工作区验证 1–5 个样例。全部通过后保存，相同代码沿用已有工具。")) +
         button("save", t("验证并保存"), "accent"));
@@ -159,11 +184,14 @@
     async function save() {
       const name = $("#tlName").value.trim(), source = $("#tlSource").value;
       if (!name || !source.trim()) throw new Error(t("请填写工具名称和源代码。"));
-      const cases = Array.from(body.querySelectorAll("fieldset"), row => {
+      const cases = Array.from(body.querySelectorAll("#tlExamples fieldset"), row => {
         const [input, expected] = row.querySelectorAll("textarea");
         return { input: parse(input), expected: parse(expected) };
       });
-      const saved = JSON.parse(result(await api.callTools({ action: "verifyAndSave", name, source, cases,
+      const inputSchema = $("#tlKeepForm")?.checked ? editorSchema : undefined;
+      const mismatch = inputSchema ? cases.findIndex(c => !PR.toolSchema.matches(inputSchema, c.input)) : -1;
+      if (mismatch >= 0) throw new Error(t("样例 {n} 与输入表单不符。请修改输入或取消沿用表单。", { n: mismatch + 1 }));
+      const saved = JSON.parse(result(await api.callTools({ action: "verifyAndSave", name, source, cases, inputSchema,
         language: $("#tlLang").value, ...(previousId ? { baseId: previousId } : {}) })));
       const existing = snap.tools.some(x => x.id === saved.id);
       dirty = false;
@@ -174,7 +202,7 @@
     async function run() {
       const output = $("#tlResult");
       output.hidden = true;
-      const response = await api.callTools({ action: "tryTool", id: tool.id, input: parse($("#tlInput")), expectedMode: snap.mode });
+      const response = await api.callTools({ action: "tryTool", id: tool.id, input: inputs.read(), expectedMode: snap.mode });
       output.textContent = result(response);
       output.hidden = false;
       output.scrollIntoView({ block: "nearest" });
@@ -186,9 +214,13 @@
         category: $("#tlCategory").value, disabled: $("#tlDisabled").checked } : {};
       snap = api.normalize(await api.callTools({ action, ...(action === "undoRemove" ? {} : { id: tool.id }), ...fields }));
       if (action === "organize") {
-        const input = $("#tlInput").value;
-        await detail(tool.id);
-        $("#tlInput").value = input;
+        const meta = snap.tools.find(x => x.id === tool.id);
+        if (!meta) return list();
+        tool = { ...meta, source: tool.source, inputSchema: tool.inputSchema };
+        $(".tool-meta").outerHTML = api.toolMetaHtml(tool);
+        $("#tlCategory").value = tool.category || "";
+        updateRunPolicy();
+        dirty = false;
         say(t("已保存"));
       } else list();
     }
@@ -196,7 +228,8 @@
     dialog.addEventListener("keydown", e => e.stopPropagation());
     dialog.addEventListener("input", e => {
       if (e.target.id === "tlSearch") { query = e.target.value; rows(); }
-      else if (e.target.id !== "tlFile" && e.target.id !== "tlInput") dirty = true;
+      else if (e.target.closest("#tlInputs")) { $("#tlResult").hidden = true; say(); }
+      else if (e.target.id !== "tlFile") dirty = true;
       if (e.target.id === "tlSource" && previousId) updateEditor();
     });
     dialog.addEventListener("change", e => {

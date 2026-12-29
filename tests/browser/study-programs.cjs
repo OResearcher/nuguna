@@ -107,16 +107,56 @@ async function main() {
     })()`);
     assert.deepEqual(search, [0, 1, 1, true, true, true, true]);
     console.log("PASS search with an active IME and narrow revision rows");
+    win.setContentSize(370, 720);
     const library = await win.webContents.executeJavaScript(`(async () => {
       const doc = document.querySelector("#panes iframe").contentDocument;
+      const get = selector => doc.querySelector(selector);
+      const until = async test => {
+        for (let i = 0; i < 500; i++) {
+          if (test()) return;
+          await new Promise(done => setTimeout(done, 25));
+        }
+        throw Error("Tool form timeout " + test + " " + get(".tool-library footer")?.textContent);
+      };
       doc.querySelector(".tool-open").click();
-      for (let i = 0; i < 250 && !doc.querySelector("#tlInput"); i++)
-        await new Promise(done => setTimeout(done, 20));
+      await until(() => get("#tlInput"));
       const source = doc.querySelector(".tool-library details pre").textContent;
+      const keys = [...doc.querySelectorAll("[data-field]")].map(el => el.dataset.field);
+      get('[data-field="L"]').value = "12";
+      get('[data-field="R"]').value = "3";
+      get("[data-form-mode]").click();
+      const values = JSON.parse(get("#tlInput").value);
+      get("[data-form-mode]").click();
+      get("[data-form-edit]").click();
+      const row = get(".tl-schema-row");
+      row.querySelectorAll("input")[1].value = "Length <L>";
+      const [unit,min,max,step] = row.querySelectorAll(".tl-limits input");
+      unit.value = "m"; min.value = "0"; max.value = "20"; step.value = "2";
+      get("[data-save-form]").click();
+      await until(() => get(".tl-slider"));
+      const slider = get(".tl-slider");
+      slider.value = "18";
+      slider.dispatchEvent(new doc.defaultView.Event("input", { bubbles:true }));
+      const field = get('[data-field="L"]');
+      const fits = get(".tool-library section").scrollWidth <= get(".tool-library section").clientWidth + 1;
+      const labeled = field.parentElement.textContent.includes("Length <L> (m)");
+      const run = get('[data-lib="try"]');
+      field.value = "19";
+      run.click();
+      await until(() => get(".tool-library footer .bad"));
+      field.value = "18";
+      run.click();
+      await until(() => get("#tlResult") && !get("#tlResult").hidden);
+      const result = get("#tlResult").textContent.trim();
       doc.querySelector('[data-lib="close"]').click();
-      return [source.length > 0, !!doc.querySelector("dialog.tool-library")];
+      return [source.length > 0, !!doc.querySelector("dialog.tool-library"), keys, values, labeled, fits, result];
     })()`);
-    assert.deepEqual(library, [true, false]);
+    assert.deepEqual(library, [true, false, ["L", "R"], { L: 12, R: 3 }, true, true, "6.0"]);
+    assert.equal(prompts, 14);
+    const updated = await tools.settings();
+    assert.equal(updated.history.length, view.history.length + 1);
+    console.log("PASS inferred input form, narrow layout, JSON round trip, slider, step validation and Python run");
+    win.setContentSize(900, 720);
     await win.loadURL(shellUrl(url, "/study/demo0study01"));
     const draft = await win.webContents.executeJavaScript(`(async () => {
       const until = async predicate => {
@@ -147,7 +187,7 @@ async function main() {
       return [get("#stRedo").value.includes(id), !PR.study.jobFor("lesson", "p012-02")];
     })()`);
     assert.deepEqual(draft, [true, true]);
-    assert.equal(prompts, 13);
+    assert.equal(prompts, 14);
     console.log("PASS tool details, finder, and lesson draft without automatic execution");
     await tools.settings({ action: "set", policy: { mode: "off", approval: "always", python: false, javascript: false } });
     await win.loadURL(url + "/study/demo0study01");
@@ -166,8 +206,8 @@ async function main() {
       return [first.textContent, first.childElementCount, document.querySelectorAll(".st-board [data-result-id]").length];
     })()`);
     assert.deepEqual(played, ["<b>raw</b>", 0, 2]);
-    assert.equal((await tools.settings()).history.length, view.history.length);
-    assert.equal(prompts, 13);
+    assert.equal((await tools.settings()).history.length, updated.history.length);
+    assert.equal(prompts, 14);
     console.log("PASS saved table and chart playback with execution disabled");
     proc.stdin.end("done\n");
     assert.equal(await finished, 0);

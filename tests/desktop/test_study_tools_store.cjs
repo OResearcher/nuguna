@@ -696,3 +696,79 @@ test("checking a save applies its rules without writing", async (t) => {
     await assert.rejects(store.checkSave({ name: "Next", language: "python", source: "print(2)", checks: 1, baseId: root.id, ...patch }));
   assert.equal(fs.readFileSync(path.join(dir, "study-tools.json"), "utf8"), before);
 });
+
+const SPEED_FORM = { kind: "object", fields: [{ key: "speed", type: "number", label: "속력", unit: "m/s", min: 0, max: 10, step: 0.5 }] };
+const SCALAR_FORM = { kind: "scalar", fields: [{ key: "", type: "number" }] };
+
+test("an input form is stored with its tool, shown only in detail, and never replaced by saving", async (t) => {
+  const dir = tempDir(t);
+  const store = createStore(dir);
+  const file = path.join(dir, "study-tools.json");
+  const base = { name: "Tool", language: "python", source: "print(1)", checks: 2 };
+  const saved = await store.save({ ...base, inputSchema: SCALAR_FORM });
+  assert.equal(Object.hasOwn(saved, "inputSchema"), false);
+  assert.deepEqual(await store.list(), [saved]);
+  assert.deepEqual((await store.snapshot()).tools, [saved]);
+  assert.deepEqual((await createStore(dir).get(saved.id)).inputSchema, SCALAR_FORM);
+
+  const detail = await store.setInputSchema(saved.id, SPEED_FORM);
+  assert.deepEqual(detail, { ...saved, source: base.source, inputSchema: SPEED_FORM });
+  assert.deepEqual(await store.get(saved.id), detail);
+  await store.save({ ...base, inputSchema: SCALAR_FORM });
+  assert.deepEqual((await store.get(saved.id)).inputSchema, SPEED_FORM);
+  await store.organize(saved.id, { favorite: true, category: "", disabled: false });
+  const before = await store.get(saved.id);
+  assert.deepEqual(before.inputSchema, SPEED_FORM);
+  await store.remove(saved.id);
+  await store.undoRemove();
+  assert.deepEqual(await store.get(saved.id), before);
+
+  const kept = fs.readFileSync(file, "utf8");
+  for (const bad of [undefined, 1, {}, { ...SPEED_FORM, extra: 1 }, { kind: "object", fields: [] }])
+    await assert.rejects(store.setInputSchema(saved.id, bad));
+  await assert.rejects(store.setInputSchema("missing", SPEED_FORM), /not found/);
+  await assert.rejects(store.checkSave({ ...base, source: "print(2)", inputSchema: {} }), /schema/);
+  assert.equal(fs.readFileSync(file, "utf8"), kept);
+
+  const removed = await store.setInputSchema(saved.id, null);
+  assert.equal(Object.hasOwn(removed, "inputSchema"), false);
+  assert.doesNotMatch(fs.readFileSync(file, "utf8"), /inputSchema/);
+  await store.save({ ...base, inputSchema: SCALAR_FORM });
+  assert.deepEqual((await store.get(saved.id)).inputSchema, SCALAR_FORM);
+});
+
+test("tools saved before input forms accept one and keep their unchecked schema", async (t) => {
+  const dir = tempDir(t);
+  const file = path.join(dir, "study-tools.json");
+  const old = await createStore(dir).save({ name: "Old", language: "python", source: "print(1)" });
+  const before = fs.readFileSync(file, "utf8");
+  const store = createStore(dir);
+  assert.equal(Object.hasOwn(await store.get(old.id), "inputSchema"), false);
+  assert.deepEqual((await store.setInputSchema(old.id, SPEED_FORM)).inputSchema, SPEED_FORM);
+  assert.deepEqual(await createStore(dir).list(), [old]);
+  await store.setInputSchema(old.id, null);
+  assert.equal(fs.readFileSync(file, "utf8"), before);
+});
+
+test("a damaged input form is dropped without locking the library", async (t) => {
+  const dir = tempDir(t);
+  const store = createStore(dir);
+  const file = path.join(dir, "study-tools.json");
+  const saved = await store.save({ name: "A", language: "python", source: "print(1)", checks: 1, inputSchema: SCALAR_FORM });
+  const other = await store.save({ name: "B", language: "python", source: "print(2)", checks: 1, inputSchema: SPEED_FORM });
+  const valid = fs.readFileSync(file, "utf8");
+  for (const bad of [null, 5, "x", [], {}, { kind: "future", fields: [] }, { kind: "scalar", fields: [null] }]) {
+    const state = JSON.parse(valid);
+    state.tools[0].inputSchema = bad;
+    fs.writeFileSync(file, JSON.stringify(state));
+    const reopened = createStore(dir);
+    assert.deepEqual(await reopened.list(), [saved, other]);
+    assert.deepEqual(await reopened.get(saved.id), { ...saved, source: "print(1)" });
+    assert.deepEqual((await reopened.get(other.id)).inputSchema, SPEED_FORM);
+  }
+  // Everything else about a tool is still checked exactly.
+  const state = JSON.parse(valid);
+  state.tools[0].inputSchemas = SCALAR_FORM;
+  fs.writeFileSync(file, JSON.stringify(state));
+  await assert.rejects(createStore(dir).list(), /Invalid persisted/);
+});

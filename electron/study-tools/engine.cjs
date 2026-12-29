@@ -3,6 +3,7 @@ const { createHash, randomUUID } = require("node:crypto");
 const { validatePolicy, metadata } = require("./store.cjs");
 const { validateCases, verifyCases } = require("./verify.cjs");
 const { recommendTools } = require("./recommend.cjs");
+const { infer, normalize, matches } = require("../../easyread/web/js/common/tool-schema.js");
 
 const limit = 64 * 1024;
 const languages = ["python", "javascript"];
@@ -54,7 +55,8 @@ function key(work, code) {
   return createHash("sha256").update(JSON.stringify([work.paper, work.session, code.language, code.source])).digest("hex");
 }
 function createEngine({ store, workspace, host, confirm, enabled = () => true }) {
-  // A zero count means a successful ordinary run. Only verify can grant a positive count.
+  // A proof holds how many examples passed and the form they share, never the examples.
+  // Zero checks means a successful ordinary run. Only verify can grant a positive count.
   const active = new Map(), proofs = new Map(), busySources = new Set();
   let changing = false, revision = 0;
   function stop() {
@@ -69,10 +71,16 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
   }
   // Saves this source only after every example passes, under the agent's own
   // policy, approval and proof rules. The one-time session keeps the proof private.
-  async function verifyAndSave({ language, source, name, cases, baseId }) {
+  async function verifyAndSave({ language, source, name, cases, baseId, inputSchema }) {
     const version = revision, signal = new AbortController().signal;
     const code = { session: "settings:" + randomUUID(), language, source };
+    let schema = null;
     try {
+      if (inputSchema != null) {
+        schema = normalize(inputSchema);
+        const misfit = validateCases(cases).findIndex(({ input }) => !matches(schema, input));
+        if (misfit >= 0) throw new Error(`Example ${misfit + 1} does not fit the input form`);
+      }
       // Refuse a save that cannot succeed before asking to run anything.
       await store.checkSave({ language, source, name, baseId, checks: 1 });
     } catch (error) {
@@ -82,6 +90,8 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
     if (!verified.ok) return verified;
     if (JSON.parse(verified.text).failedCase) return { ok: false, text: verified.text };
     if (version !== revision) return { ok: false, text: "Program cancelled" };
+    const proof = proofs.get(key(code, code));
+    if (proof && schema) proof.inputSchema = schema;
     try {
       return await perform({ ...code, action: "save", name, baseId, requireVerified: true }, signal);
     } finally { proofs.delete(key(code, code)); }
@@ -95,6 +105,7 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
       if (!tool) throw new Error("Tool not found");
       return tool;
     }
+    if (action === "setInputSchema") return store.setInputSchema(id, request.inputSchema);
     if (action === "stop") stop();
     else if (action === "set") {
       const next = validatePolicy(policy);
@@ -197,12 +208,12 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
           throw new Error("requireVerified must be a boolean");
         if (!await pending()) throw new Error("Request expired");
         check();
-        const checks = proofs.get(digest);
+        const { checks, inputSchema } = proofs.get(digest) ?? {};
         if ((work.requireVerified || work.baseId !== undefined) && !checks)
           throw new Error("Verify this source successfully in this session before saving");
         if (checks === undefined) throw new Error("Run this source successfully in this session before saving");
         const meta = await store.save({ ...code, name: work.name,
-          ...(checks ? { checks, baseId: work.baseId } : {}) });
+          ...(checks ? { checks, baseId: work.baseId, inputSchema } : {}) });
         proofs.delete(digest);
         return { ok: true, text: JSON.stringify(meta) };
       }
@@ -246,7 +257,8 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
         return { ok: true, text, language: code.language };
       }
       if (!work.toolId && (verifying || (!busySources.has(digest) && !proofs.has(digest)))) {
-        proofs.set(digest, report?.passed ?? 0);
+        // No form (null) when the examples share no simple shape: the input stays plain JSON.
+        proofs.set(digest, { checks: report?.passed ?? 0, inputSchema: verifying ? infer(input) : null });
         if (proofs.size > 128) proofs.delete(proofs.keys().next().value);
       }
       status = verifying ? "verified" : "success";

@@ -4,6 +4,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
+const { normalize } = require("../../easyread/web/js/common/tool-schema.js");
 
 const STATE_FILE = "study-tools.json";
 const STATE_VERSION = 1;
@@ -131,25 +132,37 @@ function validateStatus(value) {
   return value;
 }
 
+// A form only helps typing an input. A damaged one is left out, so it can
+// never lock the user out of the tool or the library.
+function readableSchema(value) {
+  try {
+    return { inputSchema: normalize(value) };
+  } catch {
+    return {};
+  }
+}
+
 function validateTool(value) {
   if (!isPlainObject(value)) throw stateError("tool");
+  const hasSchema = Object.prototype.hasOwnProperty.call(value, "inputSchema");
   const hasChecks = Object.prototype.hasOwnProperty.call(value, "checks");
   const hasRevision = Object.prototype.hasOwnProperty.call(value, "revision");
   const hasBaseId = Object.prototype.hasOwnProperty.call(value, "baseId");
   const checked = hasChecks || hasRevision || hasBaseId;
   const arranged = ORGANIZE_KEYS.filter((key) => Object.prototype.hasOwnProperty.call(value, key));
   const keys = !checked ? TOOL_KEYS : hasBaseId ? CHECKED_TOOL_BASE_KEYS : CHECKED_TOOL_KEYS;
-  if (!hasExactKeys(value, [...keys, ...arranged])) throw stateError("tool");
+  if (!hasExactKeys(value, [...keys, ...arranged, ...(hasSchema ? ["inputSchema"] : [])])) throw stateError("tool");
   const organized = organization(value);
   if (arranged.some((key) => value[key] !== organized[key])) throw stateError("tool");
   if (organized.category !== undefined && validateCategory(organized.category) !== organized.category)
     throw stateError("tool");
+  const extras = { ...organized, ...(hasSchema ? readableSchema(value.inputSchema) : {}) };
   if (typeof value.id !== "string" || !ID_PATTERN.test(value.id)) throw stateError("tool id");
   const name = validateName(value.name);
   const language = validateLanguage(value.language);
   const source = validateSource(value.source);
   if (value.id !== toolId(language, source)) throw stateError("tool id mismatch");
-  if (!checked) return { id: value.id, name, language, source, ...organized };
+  if (!checked) return { id: value.id, name, language, source, ...extras };
   let checks;
   let revision;
   let baseId;
@@ -162,7 +175,7 @@ function validateTool(value) {
   }
   const tool = { id: value.id, name, language, source, checks, revision };
   if (hasBaseId) tool.baseId = baseId;
-  return { ...tool, ...organized };
+  return { ...tool, ...extras };
 }
 
 function validateHistoryEntry(value, persisted = false) {
@@ -261,6 +274,16 @@ function hasBaseCycle(tools, id, baseId) {
 // Puts a tool into the state, or finds the one already there. It throws exactly
 // when saving would, so the same rules can be asked before any code runs.
 function place(state, input) {
+  const placed = placeTool(state, input);
+  if (input.inputSchema == null) return placed;
+  const inputSchema = normalize(input.inputSchema);
+  // A form the tool already has may be the user's own; saving never replaces it.
+  if (placed.tool.inputSchema) return placed;
+  placed.tool.inputSchema = inputSchema;
+  return { tool: placed.tool, changed: true };
+}
+
+function placeTool(state, input) {
   if (!isPlainObject(input)) throw new Error("Invalid tool");
   const name = validateName(input.name);
   const language = validateLanguage(input.language);
@@ -493,6 +516,21 @@ function createStore(dir) {
           await writeState(state);
         }
         return { ...metadata(tool), ...next };
+      });
+    },
+
+    // null removes the form. Returns the same detail as get.
+    async setInputSchema(id, schema) {
+      return enqueue(async () => {
+        if (schema === undefined) throw new Error("Missing input schema");
+        const next = schema === null ? undefined : normalize(schema);
+        const state = await readState();
+        const tool = state.tools.find((item) => item.id === id);
+        if (!tool) throw new Error("Tool not found");
+        if (next) tool.inputSchema = next;
+        else delete tool.inputSchema;
+        await writeState(state);
+        return { ...tool };
       });
     },
 

@@ -78,6 +78,8 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 
 `tryTool` 接受已保存的 `id`、JSON `input` 和界面显示的 `expectedMode`，模式已改变时拒绝运行。`verifyAndSave` 接受 `name`、`language`、`source`、`cases` 和可选的 `baseId`，全部样例通过后才保存。两者遵守执行权限和审批设置，返回 `{ok,text}`。验证保存成功时 text 是工具元数据的 JSON，样例不符时 ok 为 false，text 是下述验证报告的 JSON。
 
+`detail` 可返回 `inputSchema`。通过 `setInputSchema` 提交 `id` 和 `inputSchema`，传 null 移除表单，返回更新后的详情。只有工具详情包含此字段。`verifyAndSave` 的可选 `inputSchema` 必须与全部样例匹配。省略或传 null 时和 AI 的 `verify` → `save` 一样，从通过的样例推断表单。重复保存同一源码保留已有表单。表单仅辅助录入，直接提交 JSON 的 `tryTool` 和 AI 调用沿用原权限与输入协议。
+
 桌面端的可选工具 `program` 支持以下参数。
 
 - `suggest` 用 `task`（去除首尾空白后 1–160 字）按名称、ID 和关键词匹配当前允许的工具。返回权限和最多 5 项 `tools` 元数据。匹配程度相同时优先已通过样例的工具，同一系列优先新版本。不会执行程序。

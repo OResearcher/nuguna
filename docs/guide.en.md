@@ -156,6 +156,10 @@ Choose **New tool**, name it and select Python or JavaScript. The starter code d
 
 Open a tool to inspect its code, mark it as a favorite, set a category or disable it. Choose **Save settings** to apply changes. Disabled tools are unavailable to AI. You can undo the most recent removal until you quit. Check the full source before sharing an export. Importing a `.nuguna-tool.json` file opens the editor. Review the code and provide your own examples before verifying it.
 
+**Input forms.** When you or AI save a verified tool, matching examples of numbers, text, booleans or flat objects generate a form. The form stores field names and types, so avoid personal details in keys. Example values are discarded. For older tools, enter a sample in JSON and select **Create form**, or add fields manually. Leave the variable name blank for a single value. For objects, match the variable names to the keys the code reads.
+
+Use **Edit form** to add units, set both limits for a slider, or list text choices one per line. Check the values and select **Try tool**. Switching to JSON lets you enter arrays, nested data or values outside the form limits. The form is included in exports. Before downgrading to 1.22, choose **Remove form** for each tool with a form so the older app can read your library.
+
 To check a reusable tool, ask the AI to try examples with known answers. Each example runs in a fresh offline workspace, even with full access enabled. If approval is on, review the inputs and code once for the whole group. The tool list shows how many examples passed when the tool was saved. Other inputs may give different results. Search for `v2` to find second versions. You can still use the earlier version by its ID.
 
 The AI can look for a saved tool by task before writing code. Searching runs no code. If a result differs from the expected answer, the AI can correct the code twice using the original examples. Each correction follows your approval settings. If you decline or both corrections fail, the AI can continue with the built-in explanation tools. The activity record shows each attempt.
