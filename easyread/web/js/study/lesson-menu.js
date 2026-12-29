@@ -13,8 +13,19 @@
     const r = await S.api("drop", { problems: ids, stop: !!opts.stop });
     r.dropped.forEach(S.forget);
     await S.load();
-    if (!opts.quiet && r.dropped.length) {
-      PR.toast(esc(r.dropped.length > 1 ? t("已删除 {n} 个讲解", { n: r.dropped.length }) : t("已删除讲解")), { label: t("撤销"), fn: () => S.restoreLessons(r.batch).catch((e) => PR.toast(esc(e.message))) }, 10000);
+    if (!opts.quiet) {
+      const n = r.dropped.length, skipped = r.skipped.length;
+      const text = [
+        n && (n > 1 ? t("已删除 {n} 个讲解", { n }) : t("已删除讲解")),
+        skipped && t("已跳过正在制作的 {n} 个讲解", { n: skipped }),
+      ].filter(Boolean).join(" · ");
+      PR.toast(esc(text || t("没有选中讲解")), n ? { label: t("撤销"), fn: async () => {
+        try {
+          const { restored, kept } = await S.restoreLessons(r.batch);
+          const message = t("已恢复 {n} 个讲解", { n: restored.length });
+          PR.toast(esc(kept.length ? message + " · " + t("保留了 {n} 个新讲解", { n: kept.length }) : message));
+        } catch (e) { PR.toast(esc(e.message)); }
+      } } : null, 10000);
     }
     return r;
   };

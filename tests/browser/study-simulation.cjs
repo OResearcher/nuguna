@@ -111,6 +111,7 @@ async function main() {
     // A single exercise keeps prefetch from requesting an unrelated AI lesson.
     const sheet = path.join(library, pid, "study/pages/page-012.json");
     const book = JSON.parse(fs.readFileSync(sheet, "utf8"));
+    const originalSheet = JSON.stringify(book);
     book.problems = book.problems.filter(p => p.id === "p012-01");
     fs.writeFileSync(sheet, JSON.stringify(book));
     const file = path.join(library, pid, "study/boards/p012-01/board.json");
@@ -255,6 +256,12 @@ async function main() {
       assert.equal(await presets(page).locator("option").count(), 1);
       await flush(page);
       await page.close();
+      // Reuse the isolated workbook and running server after playback tests finish.
+      fs.writeFileSync(sheet, originalSheet);
+      const second = path.join(library, pid, "study/boards/p012-02");
+      fs.mkdirSync(second);
+      fs.writeFileSync(path.join(second, "board.json"), JSON.stringify({ ...board, id: "p012-02" }));
+      await require("./study-selection.cjs")(browser, url + "/study/" + pid);
     });
     assert.deepEqual(errors, []);
     console.log("PASS workbook simulation and restart");

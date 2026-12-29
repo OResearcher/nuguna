@@ -158,14 +158,19 @@
     }
   }
   /* 아래 띠: 고른 문제로 할 수 있는 일만 */
+  let dropping = false;
+  const withLessons = rows => rows.filter(p => p.lesson);
   function bar() {
-    const el = $(".sf-bar"), rows = chosen(), make = rows.filter((p) => !p.lesson).length, again = rows.length - make, hid = kind === "hidden";
+    const el = $(".sf-bar"), rows = chosen(), again = withLessons(rows).length, make = rows.length - again, hid = kind === "hidden";
     const b = (act, text, cls) => '<button type="button" class="sf-btn' + (cls || "") + '" data-do="' + act + '">' + esc(text) + "</button>";
     const html = !rows.length ? "" : '<b class="sf-bar-n">' + esc(t("已选 {n} 道题", { n: rows.length })) + "</b>" + (hid ? b("show", t("重新显示"), " sf-strong")
       : (make ? b("make", t("生成讲解 {n}", { n: make }), " sf-strong") : "") + (again ? b("again", t("重新生成讲解 {n}", { n: again })) : "") + b("read", t("重新识别题目")) + b("hide", t("隐藏"))) +
+      (again ? b("drop", t("删除讲解 {n}", { n: again }), " is-danger") : "") +
       '<button type="button" class="sf-x" data-do="none" aria-label="' + esc(t("取消选择")) + '" title="' + esc(t("取消选择")) + '">' + PR.icon("x", "sm") + "</button>";
     if (el._html !== html) { const f = el.contains(document.activeElement) && document.activeElement.dataset.do; el.innerHTML = el._html = html; const back = f && el.querySelector('[data-do="' + f + '"]'); if (back) back.focus({ preventScroll: true }); }
     el.hidden = !html;
+    const drop = el.querySelector('[data-do="drop"]');
+    if (drop) drop.disabled = dropping;
   }
   const chosen = () => [...(S.data ? S.data.problems : []), ...((S.data && S.data.hidden) || [])].filter((p) => picked.has(p.id));
   const redraw = (now) => F.paint("list", now);
@@ -190,11 +195,48 @@
       ids.forEach((id) => picked.delete(id)); redraw();
     } catch (err) { F.say(err.message, true); PR.toast(esc(err.message)); }
   }
+  async function dropSelected(rows) {
+    const ids = withLessons(rows).map(p => p.id);
+    if (dropping || !ids.length) return;
+    // Selection survives searches and folded groups. Freeze the scope before the dialog opens.
+    const visible = new Set(Array.from(box.querySelectorAll("[data-pickone]"), input => input.dataset.pickone));
+    const outside = ids.filter(id => !visible.has(id)).length;
+    const busy = new Set(ids.filter(id => S.jobFor("lesson", id)));
+    const answer = await PR.confirm({
+      title: t("删除选中的 {n} 个讲解？", { n: ids.length }),
+      body: [
+        outside && t("包括当前列表中看不到的 {n} 个讲解。", { n: outside }),
+        busy.size && t("正在制作的 {n} 个也会停止。", { n: busy.size }),
+        t("题目、标记、对话和笔记都会保留。"),
+      ].filter(Boolean).join(" "),
+      danger: true, ok: busy.size ? t("停止并删除") : t("删除讲解"),
+      alt: busy.size && busy.size < ids.length ? t("只删除其余的") : "",
+    });
+    if (!answer) return;
+    const targets = answer === "alt" ? ids.filter(id => !busy.has(id)) : ids;
+    dropping = true;
+    bar();
+    try {
+      // One batch gives Undo the full selection, including lessons from other pages.
+      const result = await S.dropLessons(targets, { stop: busy.size > 0 && answer !== "alt" });
+      result.dropped.forEach(id => picked.delete(id));
+      if (!picked.has(last)) last = "";
+    } catch (err) {
+      // A failed file move can leave part of the batch in the trash.
+      try { await S.load(); } catch { /* report the original error */ }
+      F.say(err.message, true);
+      PR.toast(esc(err.message + " " + t("请在讲解管理中检查已删除的讲解。")));
+    } finally {
+      dropping = false;
+      redraw(true);
+    }
+  }
   async function bulk(what) {
     const rows = chosen(), ids = rows.map((p) => p.id);
     if (what === "none") { picked = new Set(); return redraw(true); }
     if (what === "make") return make(rows.filter((p) => !p.lesson).map((p) => p.id), false);
-    if (what === "again") return make(rows.filter((p) => p.lesson).map((p) => p.id), true);
+    if (what === "again") return make(withLessons(rows).map((p) => p.id), true);
+    if (what === "drop") return dropSelected(rows);
     if (what === "hide") return hide(ids, true);
     if (what === "show") return hide(ids, false);
     if (what === "read") {
