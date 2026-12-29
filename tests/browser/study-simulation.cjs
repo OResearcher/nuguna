@@ -38,7 +38,7 @@ async function serve(env, run) {
 /* The solver and the solids as the learner sees them: numbers in the text, which pictures are redrawn, and painted pixels. */
 async function engines(page) {
   const example = (card, n) => fs.readFileSync(path.join(root, "easyread/study/board/cards", card + ".md"), "utf8").split("```board")[n].split("```")[0].trim();
-  const show = source => page.evaluate(source => {
+  const show = (source, interactive = false) => page.evaluate(({ source, interactive }) => {
     const doc = StudyBoard.parse(source);
     if (doc.errors.length) throw Error(JSON.stringify(doc.errors));
     window.engineTest?.mounted.destroy();
@@ -46,8 +46,10 @@ async function engines(page) {
     const host = document.body.appendChild(document.createElement("div"));
     host.id = "engine-test";
     host.style.cssText = "position:fixed;inset:0;z-index:99999;background:#fff";
-    window.engineTest = { mounted: StudyBoard.mount(host, doc.steps[0], { quiet: true }) };
-  }, source);
+    window.engineTest = { mounted: StudyBoard.mount(host, doc.steps[0], {
+      quiet: !interactive, askComparison: draft => { window.comparisonDraft = draft; },
+    }) };
+  }, { source, interactive });
   const set = values => page.evaluate(async values => {
     engineTest.mounted.set(values, false);
     engineTest.mounted.flush();
@@ -68,6 +70,19 @@ async function engines(page) {
     }, [shot, hue]);
   };
 
+  await show(example("motion", 1), true);
+  await set({ A: 10 });
+  await page.locator("#engine-test .bd-compare").click();
+  const rows = page.locator(".st-measures tbody tr");
+  await rows.first().waitFor();
+  assert.deepEqual(await rows.first().locator("td").allTextContents(), ["120", "10", "−110"]);
+  assert.equal(await rows.last().locator("th").textContent(), "주기");
+  const periods = (await rows.last().locator("td").allTextContents()).map(Number);
+  assert.ok(periods[0] > 2.7 && periods[0] < 2.8 && Math.abs(periods[1] - 2.011) < 0.002);
+  assert.ok(await page.locator(".st-traces circle").count() > 0);
+  await page.locator(".st-readings button").click();
+  assert.match(await page.evaluate(() => window.comparisonDraft), /주기.*2\.01/);
+  await page.waitForSelector(".st-comparison", { state: "detached" });
   await show(example("motion", 2));
   await set({ t: 0.5 });
   assert.match(await text(), /1\.75/, "3 m - 10 t^2 / 2 after half a second");
@@ -96,6 +111,7 @@ async function main() {
     // A single exercise keeps prefetch from requesting an unrelated AI lesson.
     const sheet = path.join(library, pid, "study/pages/page-012.json");
     const book = JSON.parse(fs.readFileSync(sheet, "utf8"));
+    const originalSheet = JSON.stringify(book);
     book.problems = book.problems.filter(p => p.id === "p012-01");
     fs.writeFileSync(sheet, JSON.stringify(book));
     const file = path.join(library, pid, "study/boards/p012-01/board.json");
@@ -133,9 +149,39 @@ async function main() {
     const speed = page => page.locator('[data-bt-role="speed"]');
     const presets = page => page.locator('[data-bt-role="presets"]');
     const flush = async page => assert.equal(await page.evaluate(() => PR.study.flush()), true);
+    async function compare(page) {
+      const before = await state(page);
+      await page.locator(".bd-compare").first().click();
+      const dialog = page.locator(".st-comparison");
+      await dialog.locator(".st-measures").waitFor();
+      assert.equal(await dialog.locator(".plot-root").count(), 2);
+      const menus = dialog.locator("figcaption select");
+      assert.equal(await menus.first().locator("option").count(), 4);
+      await menus.first().selectOption("3");
+      await menus.last().selectOption("2");
+      await dialog.locator(".st-quantity").selectOption("1");
+      await dialog.locator(".st-quantity").selectOption("0");
+      const maximum = dialog.locator("tbody tr").first();
+      await maximum.waitFor();
+      const [a, b, delta] = (await maximum.locator("td").allTextContents()).map(Number);
+      assert.ok(a === 10 && Math.abs(b - 10.349) < 0.001 && Math.abs(delta - 0.349) < 0.001);
+      assert.ok(await dialog.evaluate(el => el.scrollWidth - el.clientWidth <= 2));
+      const toggle = dialog.locator('[data-bt-action="toggle"]');
+      await dialog.locator(".st-seek").press("Home");
+      await toggle.click();
+      await page.waitForFunction(() => document.querySelector(".st-seek").valueAsNumber > 0.02);
+      await toggle.click();
+      if (process.env.NUGUNA_SCREENSHOTS) await dialog.screenshot({
+        path: path.join(process.env.NUGUNA_SCREENSHOTS, "comparison-" + page.viewportSize().width + ".png"),
+      });
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      assert.deepEqual(await state(page), before);
+    }
     await serve(env, async url => {
       const page = await open(url, 1280);
       assert.equal((await state(page)).p, 0);
+      await action(page, "save");
       await action(page, "toggle");
       await page.waitForFunction(() => PR.studyLesson.state().board.values().p > 0.02);
       await action(page, "toggle");
@@ -156,11 +202,14 @@ async function main() {
       assert.equal((await state(page)).a, 46);
       await speed(page).selectOption("0.5");
       await action(page, "save");
-      assert.equal(await presets(page).locator("option").count(), 2);
+      assert.equal(await presets(page).locator("option").count(), 3);
       assert.ok(await presets(page).inputValue());
       await action(page, "reset");
       assert.equal((await state(page)).a, 45);
       assert.equal(await speed(page).inputValue(), "1");
+      await compare(page);
+      await action(page, "reset");
+      assert.deepEqual(await state(page), { a: 45, v: 20, g: 10, p: 0 });
       await flush(page);
       // Count submissions at the actual renderer boundary, not just dependency predictions.
       const draws = await page.evaluate(() => {
@@ -199,10 +248,20 @@ async function main() {
       assert.deepEqual(await state(page), { a: 46, v: 20, g: 10, p: 0.5 });
       assert.equal(await speed(page).inputValue(), "0.5");
       assert.equal(await page.locator('[data-bt-action="toggle"]').getAttribute("data-bt-state"), "paused");
+      await compare(page);
+      await action(page, "remove");
+      assert.equal(await presets(page).locator("option").count(), 2);
+      await presets(page).selectOption({ index: 1 });
       await action(page, "remove");
       assert.equal(await presets(page).locator("option").count(), 1);
       await flush(page);
       await page.close();
+      // Reuse the isolated workbook and running server after playback tests finish.
+      fs.writeFileSync(sheet, originalSheet);
+      const second = path.join(library, pid, "study/boards/p012-02");
+      fs.mkdirSync(second);
+      fs.writeFileSync(path.join(second, "board.json"), JSON.stringify({ ...board, id: "p012-02" }));
+      await require("./study-selection.cjs")(browser, url + "/study/" + pid);
     });
     assert.deepEqual(errors, []);
     console.log("PASS workbook simulation and restart");

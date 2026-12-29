@@ -237,7 +237,8 @@
     const playing = root.StudyBoardClock.create({
       params, read: () => values, write: (patch, done) => set(patch, done, true), paint: paintPlay,
     });
-    const tools = opts.quiet ? null : root.StudyPractice?.controls({ first, values, step, live, t, Plot });
+    const tools = opts.quiet ? null : root.StudyPractice?.controls({ first, values, step, live, t, Plot,
+      stop, presets: () => simulation?.presets() || [], ask: opts.askComparison });
 
     function clamp(p, v) { return Math.min(p.max, Math.max(p.min, v)); }
     const snap = (p, v) => Number(clamp(p, p.min + Math.round((v - p.min) / p.step) * p.step).toPrecision(12));

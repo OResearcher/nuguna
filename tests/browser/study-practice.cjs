@@ -38,7 +38,7 @@ async function run(browser, width) {
     };
   }, { source, ko, width });
   for (const file of ["vendor/katex/katex.min", "vendor/study-plot", "js/reader/pick",
-    ...["core","surface","mode","schedule","check","clip","board-symbols","board-pieces","board-dependencies","board-doc","practice","board-clock","board-presets","board-transport","board-simulation","board","lesson","recall","finder","finder-list"].map(f=>"js/study/"+f)]) {
+    ...["core","surface","mode","schedule","check","clip","board-symbols","board-pieces","board-dependencies","board-doc","board-comparison","practice","board-clock","board-presets","board-transport","board-simulation","board","lesson","recall","finder","finder-list"].map(f=>"js/study/"+f)]) {
     await page.addScriptTag({ url:"/web/"+file+".js" });
   }
   await page.evaluate(() => PR.studyMode.boot());

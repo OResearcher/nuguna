@@ -9,7 +9,7 @@
     return el;
   }
 
-  function controls({ first, values, step, live, t, Plot }) {
+  function controls({ first, values, step, live, t, Plot, stop, presets, ask }) {
     const params = step.env.params.filter(p => step.uses.includes(p.name));
     const format = Plot.formatValue;
     let close = null;
@@ -33,6 +33,8 @@
       box.append(button);
       button.addEventListener("click", () => {
         if (close) close();
+        const time = params.find(p => p.play);
+        if (time) stop();
         const dialog = element("dialog", "st-comparison");
         const title = element("h2", "", t("图表详情"));
         const exit = element("button", "st-quiet", t("关闭"));
@@ -44,18 +46,22 @@
         document.body.append(dialog);
         const plots = [];
         const changed = params.filter(p => values[p.name] !== first[p.name]);
-        const frames = changed.length ? [first, { ...values }] : [{ ...values }];
-        const hosts = frames.map(v => {
+        // Both buffers become writable during playback. Keep the lesson's reset state private.
+        const frames = time || changed.length ? [{ ...first }, { ...values }] : [{ ...values }];
+        const hosts = frames.map((v, i) => {
           const figure = element("figure", "");
-          const label = v === first ? t("初始值") : t("当前值");
+          const label = frames.length === 2 && i === 0 ? t("初始值") : t("当前值");
           const info = changed.map(p => (p.label || p.name) + " " + format(v[p.name])).join(" · ");
           const host = element("div", "bd-plot");
           figure.append(element("figcaption", "", info ? label + " · " + info : label), host);
           body.append(figure);
           return host;
         });
+        let comparison, disposed = false;
         const dispose = () => {
-          if (!dialog.isConnected) return;
+          if (disposed) return;
+          disposed = true;
+          comparison?.destroy();
           plots.forEach(p => p.destroy());
           dialog.remove();
           close = null;
@@ -66,7 +72,10 @@
         dialog.showModal();
         hosts.forEach((host, i) => {
           plots.push(Plot.mountPlot(host, { source: cell.source, defines: cell.defines, values: frames[i],
-            height: Math.max(270, Math.min(540, Math.round(root.innerHeight * .56))) }));
+            height: time ? 270 : Math.max(270, Math.min(540, Math.round(root.innerHeight * .56))) }));
+        });
+        if (time) comparison = root.StudyBoardComparison.mount({
+          dialog, body, plots, frames, params, time, presets: presets(), ask, cell, step, t, element, Plot,
         });
       });
     }

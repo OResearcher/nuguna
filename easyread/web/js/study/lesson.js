@@ -114,6 +114,8 @@
       if (!draft) scene.setAttribute("data-st-anchor", anchorOf(step)); else scene.removeAttribute("data-st-anchor");
       cur.board = B().mount($(".st-board"), step, {
         simulation: !draft && timed(step) ? S().simulation(cur.id, cur.lesson?.version, step.id) : null,
+        askComparison: !draft && PR.chatAsk && PR.canChat?.()
+          ? draft => PR.chatAsk({ draft, refs: [], study: cur.id, answerStyle: "easy" }) : null,
         values: keep.values, open: draft ? 99 : keep.open, answers: keep.answers, photo: (box) => window.StudyClip.image(cur.photo, box),
         onValues: (values) => { keep.values = values; cur.touched = true; },
         onOpen: (n, el) => { keep.open = n; paintFoot(); if (el) show(el); },
