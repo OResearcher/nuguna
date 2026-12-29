@@ -4,6 +4,16 @@ import type { Expr, PlotDocument } from '../language/types';
 export interface Scope {
   parameters: Record<string, number>;
   functions: Record<string, { params: string[]; body: Expr }>;
+  /** Functions of time that have no formula: the results of `motion`. */
+  motions?: Record<string, MotionFunction>;
+}
+
+export interface MotionFunction {
+  /** Parameters whose values the result depends on. */
+  uses: readonly string[];
+  /** Equal keys mean equal rules. */
+  key: string;
+  value(parameters: Record<string, number>, t: number): number;
 }
 
 /** A compiled expression over named free variables, e.g. ['x'] or ['x', 'y', 'z']. */

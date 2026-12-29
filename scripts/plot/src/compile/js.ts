@@ -2,7 +2,7 @@ import { builtinConstants, type Expr } from '../language/types';
 import { inlineFunctions } from './inline';
 import type { Compiled, Scope } from './types';
 
-type Factory = (parameters: Record<string, number>, mod: typeof floorMod, bind: typeof bindings) => (...values: number[]) => number;
+type Factory = (parameters: Record<string, number>, mod: typeof floorMod, bind: typeof bindings, motion: NonNullable<Scope['motions']>) => (...values: number[]) => number;
 
 const jsFunctions = new Map([
   ['sin', 'Math.sin'], ['cos', 'Math.cos'], ['tan', 'Math.tan'], ['asin', 'Math.asin'], ['acos', 'Math.acos'], ['atan', 'Math.atan'],
@@ -54,34 +54,36 @@ const bindings = {
 export function toJs(expr: Expr, variables: string[], scope: Scope): Compiled {
   const parameters = Object.assign(Object.create(null) as Record<string, number>, scope.parameters);
   const args = variables.map((_, index) => `v${index}`);
-  const code = emit(inlineFunctions(expr, scope.functions), new Map(variables.map((name, index) => [name, args[index]])));
-  const factory = new Function('p', 'mod', 'bind', `return (${args.join(', ')}) => ${code};`) as Factory;
+  const code = emit(inlineFunctions(expr, scope.functions), new Map(variables.map((name, index) => [name, args[index]])), scope.motions ?? {});
+  const factory = new Function('p', 'mod', 'bind', 'motion', `return (${args.join(', ')}) => ${code};`) as Factory;
   return {
     variables,
-    evaluate: factory(parameters, floorMod, bindings),
+    evaluate: factory(parameters, floorMod, bindings, scope.motions ?? {}),
     update: next => { Object.assign(parameters, next); },
   };
 }
 
-function emit(expr: Expr, variables: ReadonlyMap<string, string>): string {
+function emit(expr: Expr, variables: ReadonlyMap<string, string>, motions: NonNullable<Scope['motions']>): string {
+  const inner = (part: Expr) => emit(part, variables, motions);
   switch (expr.kind) {
     case 'number': return String(expr.value);
     case 'name': return variables.get(expr.name) ?? constant(expr.name) ?? `p[${JSON.stringify(expr.name)}]`;
-    case 'unary': return `(- ${emit(expr.arg, variables)})`;
-    case 'abs': return `Math.abs(${emit(expr.arg, variables)})`;
+    case 'unary': return `(- ${inner(expr.arg)})`;
+    case 'abs': return `Math.abs(${inner(expr.arg)})`;
     case 'binary': {
-      const left = emit(expr.left, variables);
-      const right = emit(expr.right, variables);
+      const left = inner(expr.left);
+      const right = inner(expr.right);
       return expr.op === '^' ? `Math.pow(${left}, ${right})` : `(${left} ${expr.op} ${right})`;
     }
     case 'bind': {
       const local = `b${variables.size}`;
-      const body = emit(expr.body, new Map([...variables, [expr.variable, local]]));
-      return `bind.${expr.op}(${local} => ${body}, ${expr.args.map(arg => emit(arg, variables)).join(', ')})`;
+      const body = emit(expr.body, new Map([...variables, [expr.variable, local]]), motions);
+      return `bind.${expr.op}(${local} => ${body}, ${expr.args.map(inner).join(', ')})`;
     }
     case 'call': {
       const name = jsFunctions.get(expr.name);
-      return name ? `${name}(${expr.args.map(arg => emit(arg, variables)).join(', ')})` : 'NaN';
+      if (name) return `${name}(${expr.args.map(inner).join(', ')})`;
+      return Object.hasOwn(motions, expr.name) ? `motion[${JSON.stringify(expr.name)}].value(p, ${inner(expr.args[0])})` : 'NaN';
     }
   }
 }

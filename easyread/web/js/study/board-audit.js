@@ -15,6 +15,7 @@
   const SHAPE_NAME = {
     point: "Point", points: "Point", segment: "Segment endpoint", vector: "Vector endpoint",
     polygon: "Polygon vertex", label: "Label anchor", circle: "Circle", arc: "Arc",
+    sphere: "Sphere", box: "Box", cylinder: "Cylinder", cone: "Cone", prism: "Prism",
   };
   // Reuse the plot engine's AST and evaluator. Bound sampling independently of slider resolution.
   function samples(step) {
@@ -51,6 +52,7 @@
   }
   function supportedShape(statement) {
     if (statement.attributes.hidden) return false;
+    if (Plot.isSolid(statement)) return true;
     if (statement.type === "circle" || statement.type === "arc") return !!(statement.center && statement.radius);
     if (statement.type === "polygon") return Array.isArray(statement.points) && statement.points.length > 0;
     if (statement.type === "label") return !!statement.at;
@@ -135,6 +137,12 @@
   }
   function shapeIssue(statement, axes, ranges, evaluate) {
     const type = statement.type;
+    if (Plot.isSolid(statement)) {
+      const bounds = Plot.solidBounds(statement, evaluate);
+      if (!bounds) return { kind: "degenerate", message: SHAPE_NAME[type] + " has no body: a size, radius or length is zero or not a number." };
+      const fault = extentFault(bounds, axes, ranges);
+      return fault ? { kind: "leaves", fault } : null;
+    }
     if (type === "circle" || type === "arc") {
       const center = pointValues(statement.center, axes, evaluate);
       const badCenter = finiteFault(center, axes);
@@ -230,8 +238,19 @@
     }
     return issues.sort((a, b) => a.line - b.line);
   }
+  /* Follow every motion at the ends of its sliders. A rule that breaks there would show the learner nothing, or something false. */
+  function motionIssues(step, rows) {
+    const found = new Map(), doc = step.env.doc;
+    if (!doc.statements.some(s => s.type === "motion")) return [];
+    rows.forEach((row, i) => {
+      for (const { line, message } of Plot.motionProblems(doc, row)) {
+        if (!found.has(line)) found.set(line, { line: step.env.defs[line - 1].n, message: message + (i ? ". This happens at " + JSON.stringify(row) : "") });
+      }
+    });
+    return [...found.values()];
+  }
   function audit(step) {
-    const rows = samples(step), issues = [];
+    const rows = samples(step), issues = motionIssues(step, rows);
     for (const cell of Doc.cellsOf(step)) {
       if (cell.kind === "goal" && cell.right && cell.done) {
         const bad = rows.find(v => !cell.done({ ...v, ...cell.right }));

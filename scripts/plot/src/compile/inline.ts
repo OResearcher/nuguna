@@ -18,14 +18,14 @@ function substitute(expr: Expr, bound: ReadonlyMap<string, Expr>): Expr {
   if (expr.kind === 'name') return bound.get(expr.name) ?? expr;
   if (expr.kind === 'bind') {
     // The bound variable gets a name no source can spell, so an argument that uses the same letter stays free.
-    const fresh = `${expr.variable}'`;
+    const fresh = `${expr.variable}~`;
     const body = substitute(expr.body, new Map([...bound, [expr.variable, { kind: 'name', name: fresh }]]));
     return { ...expr, variable: fresh, body, args: expr.args.map(arg => substitute(arg, bound)) };
   }
   return mapChildren(expr, child => substitute(child, bound));
 }
 
-function mapChildren(expr: Expr, map: (child: Expr) => Expr): Expr {
+export function mapChildren(expr: Expr, map: (child: Expr) => Expr): Expr {
   switch (expr.kind) {
     case 'unary': return { ...expr, arg: map(expr.arg) };
     case 'abs': return { ...expr, arg: map(expr.arg) };

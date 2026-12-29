@@ -32,8 +32,8 @@ vec3 withGrid(vec3 color, float line) {
 
 const white = new Color(1, 1, 1);
 
-export function shadingUniforms(color: Color, palette: Palette) {
-  const surface = palette.dark ? color.clone() : color.clone().lerp(white, 0.4);  // the plot colours are made for thin lines on paper; a whole surface in them is too dark to read
+export function shadingUniforms(color: Color, palette: Palette, pale = 0.4) {
+  const surface = palette.dark ? color.clone() : color.clone().lerp(white, pale);  // the plot colours are made for thin lines on paper; a whole surface in them is too dark to read
   return {
     surfaceColor: { value: surface },
     lightColor: { value: palette.surfaceLight.color },

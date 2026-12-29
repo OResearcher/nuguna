@@ -18,12 +18,12 @@
       const doc = parsed || (cell && cell.source != null ? Plot.parsePlot(cell.source) : null);
       if (doc && !doc.errors.length) {
         const definitions = new Map(), sliders = new Set(env.params.map((p) => p.name));
-        doc.statements.forEach((st) => {
-          if (st.type !== "parameter" && st.type !== "function") return;
-          if (!definitions.has(st.name)) definitions.set(st.name, []);
-          definitions.get(st.name).push(st);
-        });
-        const defSource = doc.statements.filter((st) => st.type === "parameter" || st.type === "function").map((st) => st.source).join("\n");
+        const defines = (st) => (st.type === "motion" ? Plot.motionNames(st) : st.type === "parameter" || st.type === "function" ? [st.name] : []);
+        doc.statements.forEach((st) => defines(st).forEach((name) => {
+          if (!definitions.has(name)) definitions.set(name, []);
+          definitions.get(name).push(st);
+        }));
+        const defSource = doc.statements.filter((st) => defines(st).length).map((st) => st.source).join("\n");
         const defLines = defSource ? defSource.split("\n").length : 0;
         const liveCache = new Map(), used = new Set(), seen = new Set(), state = { uncertain: false };
         const ref = (name) => {
@@ -74,12 +74,13 @@
         function resolveDef(st) {
           if (seen.has(st)) return;
           seen.add(st);
-          if (st.type === "parameter") walk(st.value);
+          if (st.type === "motion") Plot.motionReferences(st).forEach(ref);  // the clock is not among them: it only reads the result
+          else if (st.type === "parameter") walk(st.value);
           else if (st.type === "function") { walk(st.body); walk(st.domains); }
         }
-        const defines = Number.isFinite(cell.defines) ? cell.defines : 0;
+        const own = Number.isFinite(cell.defines) ? cell.defines : 0;
         doc.statements.forEach((st) => {
-          if (st.line <= defines || st.type === "parameter") return;
+          if (st.line <= own || st.type === "parameter" || st.type === "motion") return;
           if (st.type === "function") {
             if (doc.dimension === 2 && st.plotted && !(st.attributes && st.attributes.hidden)) {
               resolveDef(st);

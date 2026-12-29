@@ -69,8 +69,9 @@ export class Axes3D {
   private readonly tickPositions = new Float32BufferAttribute(new Float32Array(maximumTicks * 6), 3);
   private readonly tickMarks: LineSegments;
 
-  constructor(private readonly box: Box, private readonly palette: Palette, private readonly names: AxisNames = {}) {
-    this.steps = [0, 1, 2].map(axis => decimalStep((box.max[axis] - box.min[axis]) / 7));
+  constructor(private readonly box: Box, private readonly palette: Palette, private readonly names: AxisNames = {}, equal = false) {
+    const spans = [0, 1, 2].map(axis => box.max[axis] - box.min[axis]);
+    this.steps = spans.map(span => decimalStep((equal ? Math.max(...spans) : span) / 7));
     const gridMaterial = new LineBasicMaterial({ color: palette.gridMinor.color.clone().lerp(palette.grid.color, 0.5) });
     const edgeMaterial = new LineBasicMaterial({ color: palette.grid.color });
     const tickMaterial = new LineBasicMaterial({ color: palette.grid.color.clone().lerp(palette.axis.color, 0.4) });

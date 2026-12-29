@@ -21,9 +21,22 @@ export type Color = typeof namedColors[number] | `#${string}`;
 
 export interface Attributes { label?: string; color?: Color; dashed?: boolean; hidden?: boolean;
   /** Parameters only: the board runs this value by itself, like a clock. */
-  play?: boolean; }
+  play?: boolean;
+  /** Solids only: 1 hides what is behind, 0.3 lets it show. */
+  opacity?: number; }
 
 export interface Point { coords: Expr[]; }
+
+/** One quantity of a motion. `start` holds its value and, for a second-order rule, its rate at the start; `rule` is the highest rate. */
+export interface MotionState { line: number; name: string; start: Expr[]; rule: Expr; attributes: Attributes; }
+
+/** When `left comparison right` becomes true, the listed quantities (`q` or `q'`) take new values or come to rest. */
+export interface MotionEvent { line: number; left: Expr; right: Expr; comparison: Comparison; changes: { name: string; value: Expr }[]; rest: string[]; }
+
+/** A quantity that the rules must leave unchanged, e.g. the energy. */
+export interface MotionKeep { line: number; value: Expr; }
+
+export interface Turn { angle: Expr; axis: Point; }
 
 /** A statement carries its source line so errors and edits map back to the text. */
 export interface StatementBase { line: number; source: string; attributes: Attributes; }
@@ -35,6 +48,7 @@ export type StatementBody =
   | { type: 'implicit'; left: Expr; right: Expr; comparison: Comparison; dimension: 2 | 3 }
   | { type: 'parametric'; components: Expr[]; variables: string[]; domains: Record<string, Range> }
   | { type: 'parameter'; name: string; value: Expr; range?: Range; step?: Expr }
+  | { type: 'motion'; variable: string; range: Range; states: MotionState[]; events: MotionEvent[]; keeps: MotionKeep[] }
   | { type: 'point'; point: Point }
   | { type: 'points'; points: Point[] }
   | { type: 'area'; body: Expr; base?: Expr; domain: Range }
@@ -44,10 +58,27 @@ export type StatementBody =
   | { type: 'circle'; center: Point; radius: Expr }
   | { type: 'arc'; center: Point; radius: Expr; from: Expr; to: Expr }
   | { type: 'polygon'; points: Point[] }
+  | { type: 'sphere'; center: Point; radius: Expr }
+  | { type: 'box'; center: Point; size: Point; turn?: Turn }
+  | { type: 'cylinder' | 'cone'; from: Point; to: Point; radius: Expr }
+  | { type: 'prism'; points: Point[]; by: Point }
   | { type: 'label'; text: string; at: Point }
   | { type: 'view'; ranges: Partial<Record<'x' | 'y' | 'z', Range>>; names: Partial<Record<'x' | 'y' | 'z', string>>; fit?: 'equal' | 'free'; turn?: Expr; tilt?: Expr };
 
 export type Statement = StatementBase & StatementBody;
+export type Motion = Extract<Statement, { type: 'motion' }>;
+export type Solid = Extract<Statement, { type: 'sphere' | 'box' | 'cylinder' | 'cone' | 'prism' }>;
+
+export const solidKeywords = ['sphere', 'box', 'cylinder', 'cone', 'prism'] as const;
+
+export function isSolid(statement: Statement): statement is Solid {
+  return solidKeywords.some(keyword => keyword === statement.type);
+}
+
+/** The functions a motion defines: q, q' and, for a second-order rule, q''. */
+export function motionNames({ states }: Motion): string[] {
+  return states.flatMap(({ name, start }) => [...start, null].map((_, order) => name + "'".repeat(order)));
+}
 
 export interface PlotError { line: number; message: string; }
 

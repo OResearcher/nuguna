@@ -35,6 +35,55 @@ async function serve(env, run) {
   }
 }
 
+/* The solver and the solids as the learner sees them: numbers in the text, which pictures are redrawn, and painted pixels. */
+async function engines(page) {
+  const example = (card, n) => fs.readFileSync(path.join(root, "easyread/study/board/cards", card + ".md"), "utf8").split("```board")[n].split("```")[0].trim();
+  const show = source => page.evaluate(source => {
+    const doc = StudyBoard.parse(source);
+    if (doc.errors.length) throw Error(JSON.stringify(doc.errors));
+    window.engineTest?.mounted.destroy();
+    document.getElementById("engine-test")?.remove();
+    const host = document.body.appendChild(document.createElement("div"));
+    host.id = "engine-test";
+    host.style.cssText = "position:fixed;inset:0;z-index:99999;background:#fff";
+    window.engineTest = { mounted: StudyBoard.mount(host, doc.steps[0], { quiet: true }) };
+  }, source);
+  const set = values => page.evaluate(async values => {
+    engineTest.mounted.set(values, false);
+    engineTest.mounted.flush();
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+  }, values);
+  const text = () => page.locator("#engine-test .bd-text").first().innerText();
+  /* Pixels of one hue inside the drawing. */
+  const painted = async hue => {
+    const shot = (await page.locator("#engine-test .bd-plot canvas").first().screenshot()).toString("base64");
+    return page.evaluate(async ([shot, hue]) => {
+      const image = await createImageBitmap(await (await fetch("data:image/png;base64," + shot)).blob());
+      const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(0, 0, image.width, image.height);
+      let count = 0;
+      for (let i = 0; i < data.length; i += 4) if (hue === "blue" ? data[i + 2] - data[i] > 40 : data[i] - data[i + 2] > 40) count++;
+      return count;
+    }, [shot, hue]);
+  };
+
+  await show(example("motion", 2));
+  await set({ t: 0.5 });
+  assert.match(await text(), /1\.75/, "3 m - 10 t^2 / 2 after half a second");
+  await set({ t: 6 });
+  assert.ok(Number((await text()).match(/([\d.]+)\s*m/)[1]) < 0.3, "bounces die out");
+
+  await show(example("solids", 1));
+  await set({ n: 0.5 });
+  const [low, cone] = [await painted("blue"), await painted("orange")];
+  await set({ n: 3 });
+  const full = await painted("blue");
+  assert.ok(cone > 2000, "cone painted: " + cone);
+  assert.ok(low > 500 && full > 1.8 * low, "water rises: " + low + " -> " + full);
+  await page.evaluate(() => { engineTest.mounted.destroy(); document.getElementById("engine-test").remove(); delete window.engineTest; });
+}
+
 async function main() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "nuguna-simulation-"));
   const library = path.join(home, "library");
@@ -138,6 +187,7 @@ async function main() {
         }
       });
       assert.deepEqual(draws, [[30, 2], [0, 0]]);
+      await engines(page);
       await page.close();
     });
     await serve(env, async url => {
