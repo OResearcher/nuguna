@@ -24,7 +24,7 @@
     throw new Error(response.text);
   }
 
-  function open(id, onClose, draft) {
+  function open(id, onClose, draft, problemText) {
     if (document.querySelector("dialog.tool-library[open]")) return;
     const dialog = PR.el("dialog", { class: "tool-library", "aria-labelledby": "tlTitle" },
       '<header><h2 id="tlTitle" tabindex="-1"></h2>' + button("close", t("关闭")) + '</header>' +
@@ -103,6 +103,7 @@
     function list() {
       inputs = null;
       page(t("工具库"), policy() + actions(button("author", t("AI 制作工具"), "accent") +
+        button("plan", t("AI 推荐工具"), "line") +
         button("new", t("新建工具"), "line") +
         button("flows", t("工具组合"), "line") +
         button("import", t("导入工具"), "line") + '<input type="file" hidden accept=".json" id="tlFile">' +
@@ -196,13 +197,15 @@
       parse, example, readCases, markDirty: () => { dirty = true; },
       async refresh() { return snap = api.normalize(await api.callTools({ action: "get" })); } });
     const author = PR.toolAuthor.create({ $, page, say, task, button, actions, hint, back, policy, allowed, editor, readDraft, finish });
+    const planner = PR.toolPlan.create({ $, page, say, task, leave, button, actions, hint, back, policy, allowed,
+      example, readCases, problemText, author, flows, detail, markDirty: () => { dirty = true; } });
     function editor(data, revision = false, generated = false) {
       inputs = null;
       editorSchema = data?.inputSchema;
       previousId = revision ? data.id : null;
       const language = data?.language || (snap.python ? "python" : "javascript");
       page(generated ? t("检查 AI 草稿") : revision ? t("创建修订版") : data ? t("导入工具") : t("新建工具"),
-        actions(back() + (revision ? button("original", t("返回原版")) : "")) +
+        actions((generated ? author.navigation() : back()) + (revision ? button("original", t("返回原版")) : "")) +
         (data && !revision && !generated ? hint(t("请先检查来源和代码。导入不会自动运行，请自行填写样例。")) : "") +
         '<label>' + esc(t("工具名称")) + '<input class="input" id="tlName" maxlength="80" value="' +
         esc(data?.name || "") + '"></label><label>' + esc(t("语言")) + '<select class="input" id="tlLang"' +
@@ -280,7 +283,8 @@
       if (e.target.closest("#tlInputs") && $("#tlLive").checked) preview.changed(true);
     });
     dialog.addEventListener("input", e => {
-      if (e.target.closest("#tlFlowRun")) return;
+      if (e.target.closest("#tlFlowRun, #tlReplan")) return;
+      if ($("#tlPlanReview")) planner.invalidate();
       if ($("#tlAuthor")) author.invalidate();
       if (e.target.id === "tlSearch") { query = e.target.value; rows(); }
       else if (e.target.id === "tlLive") {
@@ -317,6 +321,7 @@
       if (key === "close" && cancelTask) return cancelTask();
       if (busy) return;
       if (key.startsWith("flow")) return flows.click(key, b);
+      if (key.startsWith("plan")) return planner.click(key, b);
       switch (key) {
         case "close": return leave(close);
         case "list": return leave(list);
@@ -333,14 +338,14 @@
         case "original": return leave(() => task(() => detail(previousId)));
         case "new": return editor();
         case "author": return author.start();
-        case "reviseRequest": return leave(author.start);
+        case "reviseRequest": return leave(author.revise);
         case "generate": return author.generate(false);
         case "repairDraft": return author.generate(true);
         case "checkDraft": return task(author.check, true);
         case "saveDraft": return task(author.save);
         case "edit": return leave(() => editor(tool, true));
-        case "add": dirty = true; author.invalidate(); return example();
-        case "less": dirty = true; author.invalidate(); $("#tlExamples").lastElementChild.remove(); return updateExamples();
+        case "add": dirty = true; author.invalidate(); planner.invalidate(); return example();
+        case "less": dirty = true; author.invalidate(); planner.invalidate(); $("#tlExamples").lastElementChild.remove(); return updateExamples();
         case "save": return task(save, true);
         case "try": return task(run, true);
         case "import": return $("#tlFile").click();

@@ -82,6 +82,12 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 
 桌面工具库的组合操作通过同一 IPC 调用，仅供用户操作。不会进入 AI 的工具列表。
 
+工具推荐先调用桌面 IPC `planCandidates`，按 `task` 在本机查找，返回 `{languages,matches,tools}`。只列出已启用且当前有权运行的工具，前 `matches` 项为排名靠前的匹配项（最多 10 项）。发送前由用户选择，界面用从 1 开始的连续编号代替存储 ID。
+
+带 `X-Token` 的 `POST /api/study/tool-plan` 接收 UUID `requestId`、1–1200 字的 `request`、非空 `languages` 和 0–20 个 `tools`。每项为 `{key,name,language,checks?,revision?}`。返回 `{name,steps,cases,model}`。1–8 个步骤分别为已有工具的 `{key}` 或待制作工具的 `{language,request}`，新工具最多 3 个。初次返回 1–5 个样例。计划和工具草稿共用并发上限、超时和取消接口，服务端不执行计划。
+
+重新设计时另传 `repair:{steps,step,failedCase,reason,cases?}`，步骤和样例从 1 开始，原因限 1–300 字。只有用户选择分享时才附带原样例。返回值省略 `cases`，桌面端保留原样例。单步计划使用 IPC `verifyPlanTool` 传入 `id` 与 `cases`，验证成功返回 `{ok:true,passed}`，不另存组合。多步计划使用 `verifyAndSaveFlow`。
+
 - `listFlows` 返回组合数组，`flowDetail` 接收 `id`，返回组合和按步骤排列的 `tools`（含源码，缺失时为 null）。`removeFlow` 接收 `id`，返回是否移除。
 - `verifyAndSaveFlow` 接收 `name`、有序工具 ID 数组 `steps` 和与工具验证相同的 `cases`，只在离线工作区执行。每一步按整组输入请求一次审批，每个样例独立执行，最后一步与预期值比较。全部通过返回 `{ok:true,flow}`。
 - `tryFlow` 接收已保存的 `id`、`input` 和必填的当前 `expectedMode`，返回 `{ok:true,outputs}`。每项为该步骤原始输出字符串。各步输入输出均须是单个 JSON 值，最大 64 KiB、深度 16、数字绝对值不超过 2⁵³−1。每次调用上限 20 秒。组合与单工具共用两个执行名额和停止操作。失败响应 `{ok:false,text,step?,failedCase?}` 中步骤与样例序号从 1 开始。

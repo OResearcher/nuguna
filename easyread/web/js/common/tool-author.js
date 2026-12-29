@@ -5,16 +5,44 @@
   const { t, esc } = PR;
   const endpoint = "/api/study/tool-draft";
   const call = payload => PR.studyToolSettings.callTools(payload);
-  const post = (path, body, signal) => PR.api(path, { method: "POST", body, signal });
+  function generation(say) {
+    let active;
+    function cancel() {
+      if (!active || active.controller.signal.aborted) return;
+      const { requestId, controller } = active;
+      controller.abort();
+      PR.api(endpoint + "-cancel", { method: "POST", body: { requestId }, keepalive: true }).catch(() => {});
+    }
+    async function send(path, payload, preflight) {
+      const requestId = crypto.randomUUID(), controller = new AbortController();
+      active = { requestId, controller };
+      window.addEventListener("pagehide", cancel);
+      try {
+        if (preflight) await preflight();
+        controller.signal.throwIfAborted();
+        const response = await PR.api(path, { method: "POST", body: { requestId, ...payload }, signal: controller.signal });
+        if (!controller.signal.aborted && !response.cancelled) return response;
+      } catch (error) {
+        if (!controller.signal.aborted) throw error;
+      } finally { window.removeEventListener("pagehide", cancel); active = null; }
+      say(t("已取消"));
+      return null;
+    }
+    return { send, cancel };
+  }
 
   function create({ $, page, say, task, button, actions, hint, back, policy, allowed, editor, readDraft, finish }) {
-    let request = "", active = null, verified = null, failure = null, repairs = 0;
-
-    function start() {
+    let request = "", verified = null, failure = null, repairs = 0, step;
+    const { send, cancel } = generation(say);
+    const navigation = () => step ? button("planReturn", "‹ " + t("返回方案")) : back();
+    function start(seed) {
+      if (step && !seed) request = "";
+      step = seed;
+      if (step) request = step.request;
       repairs = 0;
       verified = failure = null;
       const canRun = allowed("python") || allowed("javascript");
-      page(t("AI 制作工具"), actions(back()) + policy() +
+      page(t("AI 制作工具"), actions(navigation()) + policy() +
         hint(t("描述用途、输入和预期结果。请求将发送给设置中的讲解模型，不会自动附带习题或文档。")) +
         '<label>' + esc(t("想做什么工具？")) +
         '<textarea rows="4" class="input" maxlength="1200" id="tlRequest" placeholder="' +
@@ -26,14 +54,8 @@
         (!canRun ? hint(t("请先在代码权限中启用运行模式和所选语言。")) : "") +
         actions(button("generate", t("生成草稿"), "accent", !canRun)));
       $("#tlRequest").value = request;
-      $("#tlDraftLanguage").value = allowed("python") ? "python" : "javascript";
+      $("#tlDraftLanguage").value = step?.language || (allowed("python") ? "python" : "javascript");
       $("#tlRequest").focus();
-    }
-    function cancel() {
-      if (!active || active.controller.signal.aborted) return;
-      const { requestId, controller } = active;
-      controller.abort();
-      PR.api(endpoint + "-cancel", { method: "POST", body: { requestId }, keepalive: true }).catch(() => {});
     }
     async function generate(repairing) {
       let language, repair;
@@ -48,18 +70,9 @@
         if (!request) throw Object.assign(new Error(t("请先描述要制作的工具。")), { field: $("#tlRequest") });
       }
       if (!allowed(language)) throw new Error(t("请先在代码权限中启用运行模式和所选语言。"));
-      const requestId = crypto.randomUUID(), controller = new AbortController();
-      active = { requestId, controller };
-      window.addEventListener("pagehide", cancel);
       say(repairing ? t("正在修正代码…") : t("正在生成草稿…"));
-      let response;
-      try {
-        response = await post(endpoint, { requestId, request, language, ...(repair ? { repair } : {}) }, controller.signal);
-        if (controller.signal.aborted || response.cancelled) return say(t("已取消"));
-      } catch (error) {
-        if (controller.signal.aborted) return say(t("已取消"));
-        throw error;
-      } finally { window.removeEventListener("pagehide", cancel); active = null; }
+      const response = await send(endpoint, { request, language, ...(repair ? { repair } : {}) });
+      if (!response) return;
       if (response.language !== language || typeof response.source !== "string" || !response.source.trim())
         throw new Error(t("草稿格式不正确，请重试。"));
       let data;
@@ -135,11 +148,14 @@
       invalidate();
       const reply = await call({ action: "saveDraft", ...draft, ticket });
       if (!reply.ok) throw new Error(reply.text === "Verification expired" ? t("请重新验证。") : reply.text);
-      await finish(JSON.parse(reply.text));
+      const saved = JSON.parse(reply.text);
+      if (step) await step.done(saved);
+      else await finish(saved);
     }
-    return { start, controls, invalidate, check, save, cancel,
+    return { start, navigation, revise: () => start(step && { ...step, request, language: $("#tlLang").value }),
+      controls, invalidate, check, save, cancel,
       generate: repair => task(() => generate(repair), cancel) };
   }
 
-  PR.toolAuthor = { create };
+  PR.toolAuthor = { create, generation };
 })(window.PR);

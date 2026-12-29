@@ -43,7 +43,8 @@
       snap = data;
       tools = new Map(snap.tools.map(tool => [tool.id, tool]));
       const enabled = snap.tools.some(available);
-      page(t("工具组合"), actions(back() + button("flowNew", t("新建组合"), "accent", !enabled)) +
+      page(t("工具组合"), actions(back() + button("flowNew", t("新建组合"), "accent", !enabled) +
+        button("plan", t("AI 推荐工具"), "line")) +
         hint(intro()) + (!enabled ? policy() + hint(t("请先保存并启用工具，再检查代码权限。")) : "") +
         '<div id="tlFlows"></div>');
       const host = $("#tlFlows");
@@ -179,7 +180,7 @@
         case "flowRemove": return task(remove);
       }
     }
-    return { click, reset };
+    return { click, reset, detail };
   }
-  PR.toolFlow = { create };
+  PR.toolFlow = { create, checked };
 })(window.PR);

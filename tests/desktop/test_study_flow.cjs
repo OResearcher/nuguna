@@ -48,6 +48,33 @@ test("checks run offline as a batch per stage and saved runs resolve original co
   assert.equal((await settings()).tools.length, 2);
 });
 
+test("local planning ranks matches and never offers disabled tools, source or private metadata", async t => {
+  const { store, settings, steps, policy, calls, prompts } = await setup(t);
+  const tool = await store.save({ name: "Calculate speed", language: "python", source: "secret" });
+  await store.organize(tool.id, { disabled: false, favorite: true, category: "private" });
+  await store.organize(steps[0], { disabled: true, favorite: false, category: "" });
+  await store.setPolicy({ ...policy, javascript: false });
+  const find = () => settings({ action: "planCandidates", task: "speed" });
+  assert.deepEqual(await find(), { languages: ["python"], tools: [tool], matches: 1 });
+  await store.setPolicy({ ...policy, mode: "off" });
+  assert.deepEqual(await find(), { languages: [], tools: [], matches: 0 });
+  assert.deepEqual([calls, prompts], [[], []]);
+});
+
+test("a single recommendation checks the saved code offline without creating a flow", async t => {
+  const { store, settings, calls, steps } = await setup(t);
+  const verify = expected => settings({ action: "verifyPlanTool", id: steps[0], source: "not used",
+    cases: [{ input: 2, expected }] });
+  assert.deepEqual(await verify({ n: 3 }), { ok: true, passed: 1 });
+  const error = await verify(4);
+  assert.deepEqual([error.text, error.step, error.failedCase], ["Flow mismatch", 1, 1]);
+  assert.ok(calls.every(x => x.mode === "workspace" && x.source === "A"));
+  assert.deepEqual(await store.listFlows(), []);
+  await store.remove(steps[0]);
+  assert.equal((await verify(4)).ok, false);
+  assert.equal(calls.length, 2);
+});
+
 test("preflight blocks all stages on missing, disabled or disallowed dependencies and stale mode", async t => {
   const { store, policy, save, execute, calls, steps, settings } = await setup(t);
   const { flow } = await save();

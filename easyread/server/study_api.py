@@ -104,7 +104,9 @@ def library_post(app, rest: list[str], body: dict) -> dict | None:
     action = rest[0] if len(rest) == 1 else ""
     if action == "tool-draft":  # 글만 돌려준다. 실행과 저장은 데스크톱 앱이 확인하고 한다（tool_draft.py）
         return app.study.drafts.make(body)
-    if action == "tool-draft-cancel":
+    if action == "tool-plan":  # 도구 조합의 계획만（tool_plan.py）
+        return app.study.drafts.plan(body)
+    if action == "tool-draft-cancel":  # 초안과 계획이 함께 쓴다
         return app.study.drafts.cancel(body)
     if action == "drop":
         out = []

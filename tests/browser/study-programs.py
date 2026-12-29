@@ -34,6 +34,18 @@ def draft_model(cfg, prompt, cwd, cancel):
     # Only the model is substituted. The HTTP transport, draft checks, IPC
     # and offline JavaScript runtime are the same ones used by the app.
     assert cfg["engine"] == "draft-test" and "triple" in prompt
+    if prompt.startswith("NUGUNA_TOOL_PLAN"):
+        data = json.loads(prompt.splitlines()[-1])
+        assert len(data["tools"]) == 1 and data["tools"][0]["name"] == "Triple"
+        assert set(data["tools"][0]) <= {"key", "name", "checks", "revision", "language"}
+        if "previous" in data:
+            assert "cases" not in data["previous"] and data["previous"]["step"] == 1
+            return json.dumps({"name": "Triple + 1", "steps": [
+                {"key": 1}, {"language": "javascript", "request": "increment after triple"}]})
+        return json.dumps({"name": "Triple", "steps": [{"key": 1}], "cases": [{"input": 2, "expected": 7}]})
+    if "increment after triple" in prompt:
+        return json.dumps({"name": "Increment", "source": "console.log(inputData + 1)",
+                           "cases": [{"input": 6, "expected": 7}]})
     if "cancel-this" in prompt:
         cancel.wait(10)
         raise engines.Cancelled()

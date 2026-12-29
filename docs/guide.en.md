@@ -152,6 +152,14 @@ Ask the AI to show a calculation as a table or line chart. The table below the c
 
 Open **Tool library** from Code execution, the problem list or the **⋯** menu in an explanation. When the explanation is idle, choose **Create in explanation**, or open a tool and choose **Ask AI to use this tool**. Review and edit the draft before submitting it to regenerate the explanation.
 
+**AI tool suggestions** helps you choose between an existing tool, a new tool and a sequence of tools.
+
+1. Describe the calculation, including the input, units and expected output. From an explanation, **Use current problem** copies the problem text into the editable field. Check it before sharing. **Find local tools** searches your device without contacting the model.
+2. Review the checked candidates. You can choose up to 20 or leave them all unchecked. **Ask AI to plan** sends the question, enabled languages and each selected tool’s name, language, revision and passed example count to your explanation model. Tool IDs, source code and run history stay local. The model infers what tools do from their names, so check that the steps fit together.
+3. Review the steps and independently check the expected answers. For a missing step, choose **Create missing tool**, review the request and use the draft checks below. Saving the new tool returns you to the plan. New tools remain in your library even if you discard the plan.
+4. **Verify and open tool** checks a single recommendation. **Verify and save flow** checks a sequence. Both run examples in the offline workspace. If a check fails, you may ask for a different plan up to twice. This sends the original question, candidate metadata, earlier plan, failed step, example number and reason. Sharing the example inputs and expected results is optional. Replanning preserves your examples.
+5. After verification, choose **Try tool** or **Run flow** to run with your current permissions. You can inspect each result using the views described below.
+
 **Create with AI** works from the library without regenerating an explanation. Describe what you want, the inputs and the expected result, then choose Python or JavaScript. **Generate draft** sends your request to the configured explanation model. No documents or problems are attached. You can cancel generation. A malformed response can trigger one more model call.
 
 Review the code and check the expected values independently. **Verify and preview** runs the examples in the offline workspace. If a check fails, **Ask AI to repair** sends the request, current code, examples and reason to the model. You can request up to two repairs, both checked against the same examples. Verify the revised draft again. Passing the examples does not guarantee correctness. Review the form preview and choose **Save tool** within ten minutes. Editing the draft, stopping programs or changing permissions requires another verification.

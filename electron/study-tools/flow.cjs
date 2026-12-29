@@ -22,7 +22,8 @@ function createFlows({ store, begin, check, abort, checked, confirm, run, record
       const flow = await find(id);
       return { ...flow, tools: await store.getSteps(flow.steps) };
     }
-    const verifying = action === "verifyAndSaveFlow";
+    const single = action === "verifyPlanTool";
+    const verifying = single || action === "verifyAndSaveFlow";
     let job, step, failedCase;
     const fail = text => ({ ok: false, text, step, failedCase });
     try {
@@ -32,7 +33,8 @@ function createFlows({ store, begin, check, abort, checked, confirm, run, record
       try { inputs = cases ? cases.map(c => c.input) : [flowValue(request.input)]; }
       catch { return fail("Invalid flow input"); }
       if (!verifying) job.ids.add(id);
-      const flow = verifying ? validateFlow({ name: request.name, steps: request.steps, checks: cases.length }) : await find(id);
+      const flow = single ? { steps: [id] } : verifying ?
+        validateFlow({ name: request.name, steps: request.steps, checks: cases.length }) : await find(id);
       for (const key of flow.steps) job.ids.add(key);
       const policy = await store.getPolicy();
       check(job);
@@ -91,6 +93,7 @@ function createFlows({ store, begin, check, abort, checked, confirm, run, record
       }
       step = failedCase = undefined;
       check(job);
+      if (single) return { ok: true, passed: cases.length };
       if (cases) return { ok: true, flow: await store.saveFlow(flow) };
       return { ok: true, outputs };
     } catch (error) {

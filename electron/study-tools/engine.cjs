@@ -144,7 +144,18 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
   }
   async function settings(request = {}) {
     const { action = "get", policy, id } = request;
-    if (["listFlows", "flowDetail", "verifyAndSaveFlow", "tryFlow", "removeFlow"].includes(action))
+    if (action === "planCandidates") {
+      const { task } = request;
+      if (typeof task !== "string" || !task.trim() || [...task].length > 1200) throw new Error("Invalid task");
+      const snapshot = await store.snapshot();
+      const allowed = languages.filter(lang => snapshot.mode !== "off" && snapshot[lang]);
+      const tools = snapshot.tools.filter(tool => !tool.disabled && allowed.includes(tool.language)).map(metadata);
+      const ids = new Set(recommendTools(tools, task, 10).map(tool => tool.id));
+      const byId = new Map(tools.map(tool => [tool.id, tool]));
+      return { languages: allowed, matches: ids.size,
+        tools: [...ids].map(id => byId.get(id)).concat(tools.filter(tool => !ids.has(tool.id))) };
+    }
+    if (["listFlows", "flowDetail", "verifyAndSaveFlow", "verifyPlanTool", "tryFlow", "removeFlow"].includes(action))
       return flows.settings(request);
     if (action === "tryTool") return tryTool(request);
     if (action === "verifyDraft") return verifyDraft(request);

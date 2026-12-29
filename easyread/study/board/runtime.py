@@ -70,7 +70,7 @@ def _source(value) -> str:
     return value
 
 
-def _name(value) -> str:
+def tool_name(value) -> str:
     if not isinstance(value, str):
         raise Error("name must be text")
     name = value.strip()
@@ -155,7 +155,7 @@ def _case_value(value, where: str, depth: int = 0) -> None:
     raise Error(f"{where} must be JSON data")
 
 
-def _cases(value) -> list:
+def verification_cases(value) -> list:
     if not isinstance(value, list) or not 1 <= len(value) <= MAX_CASES:
         raise Error(f"cases must be a list of 1 to {MAX_CASES} objects with input and expected")
     normalized = []
@@ -230,9 +230,9 @@ def work(args: dict, paper: str, session: str) -> dict:
         return out
     if action == "verify":
         _target(args, out, "verify")
-        out["cases"] = _cases(args.get("cases"))
+        out["cases"] = verification_cases(args.get("cases"))
         return out
-    out.update(language=_language(args.get("language")), source=_source(args.get("source")), name=_name(args.get("name")))
+    out.update(language=_language(args.get("language")), source=_source(args.get("source")), name=tool_name(args.get("name")))
     if "baseId" in args:
         out["baseId"] = _tool_id(args["baseId"], "baseId")
     if "requireVerified" in args:

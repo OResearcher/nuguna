@@ -56,6 +56,19 @@ dialog.tool-library {
 #tlSequence .bad summary { color: inherit; }
 #tlFlowRun > * + * { margin-top: 14px; }
 #tlFlowRun select, .tl-step select { max-width: 100%; text-overflow: ellipsis; }
+#tlCandidates .tl-actions, #tlReplan > * + * { margin-top: 10px; }
+.tl-candidates { max-height: min(30vh, 260px); overflow: auto; margin-top: 10px; }
+.tool-library .tl-candidates label {
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center;
+  gap: 10px; padding: 10px 6px; cursor: pointer; border-bottom: 1px solid var(--rule);
+}
+.tl-candidates input { width: 18px; height: 18px; }
+.tl-candidates code, .tl-plan-step code { color: var(--ink-3); font-size: 12px; }
+.tl-plan-step { padding: 12px; border-radius: 12px; background: var(--surface-2); }
+.tl-plan-step + .tl-plan-step { margin-top: 8px; }
+.tl-plan-step code { margin-inline-start: 8px; }
+.tl-plan-step details { margin-top: 6px; }
+.tl-plan-step pre { background: var(--surface); }
 #tlInputs strong { margin-inline-end: auto; }
 .tool-library .tl-fields, .tool-library .tl-limits {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr)); gap: 12px;

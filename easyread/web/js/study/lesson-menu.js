@@ -89,7 +89,7 @@
         input.value = request;
         input.focus();
       };
-      return PR.toolLibrary.open(null, null, draft);
+      return PR.toolLibrary.open(null, null, draft, S.problem(id)?.text);
     }
     if (what === "manage") { close(); return PR.studyManage.open(); }
     b.disabled = true;
