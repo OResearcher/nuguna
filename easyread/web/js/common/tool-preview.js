@@ -144,5 +144,5 @@
     }
     return { changed, cancel, show: output.show, clear, destroy() { cancel(); clear(); } };
   }
-  PR.toolPreview = { live };
+  PR.toolPreview = { mount, live };
 })(window.PR);

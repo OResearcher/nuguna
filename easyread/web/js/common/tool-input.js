@@ -195,7 +195,8 @@
     }));
     clear.dataset.formRemove = "";
     const title = el("strong", { text: t("输入值") });
-    bar.append(title, toggle, configure, clear);
+    bar.append(title, toggle);
+    if (saveSchema) bar.append(configure, clear);
     root.replaceChildren(bar, grid, raw, edit);
     function display() {
       edit.hidden = !editing;

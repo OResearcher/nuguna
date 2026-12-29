@@ -80,6 +80,12 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 
 `tryTool` 的可选字段 `live: true` 标记表单修改触发的自动运行。主进程要求当前权限为 `mode: "workspace"` 且 `approval: "auto"`，否则拒绝。界面等待输入暂停 350 毫秒，同一窗口一次执行一个预览，忽略过期结果。图表、表格和原始输出使用同一次响应，切换视图不触发 IPC。
 
+桌面工具库的组合操作通过同一 IPC 调用，仅供用户操作。不会进入 AI 的工具列表。
+
+- `listFlows` 返回组合数组，`flowDetail` 接收 `id`，返回组合和按步骤排列的 `tools`（含源码，缺失时为 null）。`removeFlow` 接收 `id`，返回是否移除。
+- `verifyAndSaveFlow` 接收 `name`、有序工具 ID 数组 `steps` 和与工具验证相同的 `cases`，只在离线工作区执行。每一步按整组输入请求一次审批，每个样例独立执行，最后一步与预期值比较。全部通过返回 `{ok:true,flow}`。
+- `tryFlow` 接收已保存的 `id`、`input` 和必填的当前 `expectedMode`，返回 `{ok:true,outputs}`。每项为该步骤原始输出字符串。各步输入输出均须是单个 JSON 值，最大 64 KiB、深度 16、数字绝对值不超过 2⁵³−1。每次调用上限 20 秒。组合与单工具共用两个执行名额和停止操作。失败响应 `{ok:false,text,step?,failedCase?}` 中步骤与样例序号从 1 开始。
+
 `detail` 可返回 `inputSchema`。通过 `setInputSchema` 提交 `id` 和 `inputSchema`，传 null 移除表单，返回更新后的详情。只有工具详情包含此字段。`verifyAndSave` 的可选 `inputSchema` 必须与全部样例匹配。省略或传 null 时和 AI 的 `verify` → `save` 一样，从通过的样例推断表单。重复保存同一源码保留已有表单。表单仅辅助录入，直接提交 JSON 的 `tryTool` 和 AI 调用沿用原权限与输入协议。
 
 工具库的 AI 制作入口使用带 `X-Token` 的 `POST /api/study/tool-draft`。提交 UUID `requestId`、1–1200 字的 `request` 和 `language`（python 或 javascript）。返回 `{name,language,source,cases,inputSchema?,model}`。修正时另传 `repair: {source,cases,failedCase,reason}`，样例序号从 1 开始，返回 `{language,source,cases,model}`，保留原样例。使用设置中的讲解模型，最多同时处理两份草稿，每份限时五分钟。不可用的回答会再尝试一次。`POST /api/study/tool-draft-cancel` 提交同一 `requestId`，返回 `{cancelled}`。取消后原请求返回 `{cancelled:true}`。HTTP 接口不运行或保存生成的代码。

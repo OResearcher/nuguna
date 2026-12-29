@@ -45,7 +45,17 @@ dialog.tool-library {
 .tool-library hr { border: 0; border-top: 1px solid var(--rule); }
 .tool-library fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; min-width: 0; margin: 8px 0; padding: 10px; border: 1px solid var(--rule); border-radius: 10px; }
 .tool-library legend { font-size: 13px; font-weight: 600; padding-inline: 4px; }
-#tlInputs > .tl-actions { margin-bottom: 12px; }
+:is(#tlInputs, #tlFlowInputs) > .tl-actions { margin-bottom: 12px; }
+.tl-step {
+  display: flex; align-items: end; flex-wrap: wrap; gap: 6px 12px;
+  padding-block: 10px; border-bottom: 1px solid var(--rule);
+}
+.tl-step label { flex: 1 1 240px; }
+.tl-step .tl-actions { gap: 4px; padding-bottom: 2px; }
+#tlSequence > * { padding: 8px 0; border-bottom: 1px solid var(--rule); }
+#tlSequence .bad summary { color: inherit; }
+#tlFlowRun > * + * { margin-top: 14px; }
+#tlFlowRun select, .tl-step select { max-width: 100%; text-overflow: ellipsis; }
 #tlInputs strong { margin-inline-end: auto; }
 .tool-library .tl-fields, .tool-library .tl-limits {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr)); gap: 12px;

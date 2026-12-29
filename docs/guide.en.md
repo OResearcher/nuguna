@@ -168,6 +168,12 @@ Use **Edit form** to add units, set both limits for a slider, or list text choic
 
 **Run automatically when inputs change** is optional and starts off each time you open a tool. It is available for forms in the offline workspace with automatic approval. Each pause after editing can start a new run, recorded in history. Use it only for code you trust. Switch it off to return to manual runs. Switching to JSON also turns it off.
 
+**Tool flows.** Open **Tool library → Tool flows → New flow**. Name the flow and choose 2–8 saved tools in order. Python and JavaScript can be mixed. Each tool must print one JSON value. The next tool receives that entire value as `inputData`. For example, a tool that doubles a number followed by one that squares it turns `3` into `6` and then `36`. Enter `3` and `36` as the first example. **Verify and save** checks 1–5 examples in the offline workspace.
+
+Open a saved flow, review the code for each step, enter the first input and select **Run flow**. Your current execution permissions apply. In full system mode each step can change local files and access the network. Stopping a flow cannot undo earlier changes. If approval is required, you can review each step before it runs. **View step result** lets you inspect intermediate values and charts without running again. Changing the input clears the results.
+
+Flows keep the exact tool versions you selected. If a tool is missing or disabled, restore or enable it, or choose **Copy as new flow** and select a replacement. Saving with the same name and steps updates the example count. Changing the name or sequence creates a separate flow. Removing a flow keeps the original tools.
+
 To check a reusable tool, ask the AI to try examples with known answers. Each example runs in a fresh offline workspace, even with full access enabled. If approval is on, review the inputs and code once for the whole group. The tool list shows how many examples passed when the tool was saved. Other inputs may give different results. Search for `v2` to find second versions. You can still use the earlier version by its ID.
 
 The AI can look for a saved tool by task before writing code. Searching runs no code. If a result differs from the expected answer, the AI can correct the code twice using the original examples. Each correction follows your approval settings. If you decline or both corrections fail, the AI can continue with the built-in explanation tools. The activity record shows each attempt.

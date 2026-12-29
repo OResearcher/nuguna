@@ -277,4 +277,11 @@ async function verifyCases(cases, execute) {
   return { passed: total, total, failedCase: null, reason: "" };
 }
 
-module.exports = { validateCases, compareOutput, verifyCases };
+// Validate the entire value before forwarding it to another interpreter.
+function flowValue(value) {
+  const copy = cloneJson(value, "input", 0, new Set(), VALIDATE_OPTIONS);
+  if (Buffer.byteLength(JSON.stringify(copy)) > MAX_OUTPUT_BYTES) throw new Error("Input too large");
+  return copy;
+}
+
+module.exports = { validateCases, compareOutput, verifyCases, flowValue };

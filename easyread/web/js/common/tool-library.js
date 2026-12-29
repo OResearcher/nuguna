@@ -40,6 +40,8 @@
       status.classList.toggle("bad", error);
     }
     function page(title, html) {
+      flows.reset();
+      inputs = null;
       preview?.destroy();
       preview = null;
       liveRunning = false;
@@ -76,6 +78,7 @@
       fn();
     }
     function close() {
+      flows.reset();
       preview?.destroy();
       preview = null;
       dialog.close();
@@ -101,6 +104,7 @@
       inputs = null;
       page(t("工具库"), policy() + actions(button("author", t("AI 制作工具"), "accent") +
         button("new", t("新建工具"), "line") +
+        button("flows", t("工具组合"), "line") +
         button("import", t("导入工具"), "line") + '<input type="file" hidden accept=".json" id="tlFile">' +
         (draft ? button("ask", t("在讲解中制作工具"), "line", !allowed("python") && !allowed("javascript")) : "") +
         (snap.canUndoRemove ? button("undoRemove", t("撤销移除"), "line") : "")) +
@@ -182,6 +186,15 @@
       $('[data-lib="add"]').disabled = n >= 5;
       $('[data-lib="less"]').disabled = n <= 1;
     }
+    function readCases() {
+      return Array.from(body.querySelectorAll("#tlExamples fieldset"), row => {
+        const [input, expected] = row.querySelectorAll("textarea");
+        return { input: parse(input), expected: parse(expected) };
+      });
+    }
+    const flows = PR.toolFlow.create({ $, page, say, task, leave, button, actions, hint, back, policy,
+      parse, example, readCases, markDirty: () => { dirty = true; },
+      async refresh() { return snap = api.normalize(await api.callTools({ action: "get" })); } });
     const author = PR.toolAuthor.create({ $, page, say, task, button, actions, hint, back, policy, allowed, editor, readDraft, finish });
     function editor(data, revision = false, generated = false) {
       inputs = null;
@@ -220,10 +233,7 @@
     function readDraft() {
       const name = $("#tlName").value.trim(), source = $("#tlSource").value;
       if (!name || !source.trim()) throw new Error(t("请填写工具名称和源代码。"));
-      const cases = Array.from(body.querySelectorAll("#tlExamples fieldset"), row => {
-        const [input, expected] = row.querySelectorAll("textarea");
-        return { input: parse(input), expected: parse(expected) };
-      });
+      const cases = readCases();
       const inputSchema = $("#tlKeepForm")?.checked ? editorSchema : undefined;
       const mismatch = inputSchema ? cases.findIndex(c => !PR.toolSchema.matches(inputSchema, c.input)) : -1;
       if (mismatch >= 0) throw new Error(t("样例 {n} 与输入表单不符。请修改输入或取消沿用表单。", { n: mismatch + 1 }));
@@ -270,6 +280,7 @@
       if (e.target.closest("#tlInputs") && $("#tlLive").checked) preview.changed(true);
     });
     dialog.addEventListener("input", e => {
+      if (e.target.closest("#tlFlowRun")) return;
       if ($("#tlAuthor")) author.invalidate();
       if (e.target.id === "tlSearch") { query = e.target.value; rows(); }
       else if (e.target.id === "tlLive") {
@@ -305,6 +316,7 @@
       }
       if (key === "close" && cancelTask) return cancelTask();
       if (busy) return;
+      if (key.startsWith("flow")) return flows.click(key, b);
       switch (key) {
         case "close": return leave(close);
         case "list": return leave(list);

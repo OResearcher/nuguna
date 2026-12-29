@@ -340,6 +340,62 @@ async function main() {
     assert.deepEqual(chart, [true, 3, 3, "4", "[[0,0],[1,1],[2,4]]", true, true, true, true, true]);
     assert.equal((await tools.settings()).history.length, baseline + 3);
     console.log("PASS narrow line, scatter, bar, table, raw, live coalescing, lazy 3D and close");
+    await tools.settings({ action: "set", policy: { mode: "workspace", approval: "auto", javascript: true, python: true } });
+    const first = view.tools.find(tool => tool.language === "python" && tool.revision === 1);
+    const flow = await win.webContents.executeJavaScript(`(async () => {
+      const lib = document.querySelector("#panes iframe").contentWindow;
+      const get = s => lib.document.querySelector(s);
+      const click = key => get('[data-lib="' + key + '"]').click();
+      const wait = async predicate => {
+        for (let i = 0; i < 600; i++) {
+          if (predicate() && !get(".tool-library > section")?.inert) return;
+          await new Promise(done => setTimeout(done, 30));
+        }
+        throw Error("Flow timeout " + predicate + " " + get(".tool-library footer")?.textContent);
+      };
+      const change = (node, value) => {
+        node.value = value;
+        for (const type of ["input", "change"]) node.dispatchEvent(new lib.Event(type, { bubbles: true }));
+      };
+      lib.PR.toolLibrary.open();
+      await wait(() => get('[data-lib="flows"]'));
+      click("flows");
+      await wait(() => get("#tlFlows"));
+      click("flowNew");
+      change(get("#tlFlowName"), "Ratio → Plot");
+      click("flowAdd");
+      click("flowDrop");
+      const [a,b] = get("#tlSteps").querySelectorAll("select");
+      change(a, ${JSON.stringify(JSON.parse(saved.text).id)});
+      change(b, ${JSON.stringify(first.id)});
+      click("flowDown");
+      const [input, expected] = get("#tlExamples").querySelectorAll("textarea");
+      change(input, JSON.stringify({ L: 6, R: 2 }));
+      change(expected, "[[0,0],[1,3],[2,12]]");
+      click("flowSave");
+      await wait(() => get("#tlFlowRun"));
+      click("flows");
+      await wait(() => get('[data-lib="flowDetail"]'));
+      click("flowDetail");
+      await wait(() => get("#tlFlowRun"));
+      change(get('[data-field="L"]'), 12);
+      change(get('[data-field="R"]'), 3);
+      click("flowTry");
+      await wait(() => get("#tlPreview polyline"));
+      const area = get(".tool-library > section");
+      const fits = area.scrollWidth <= area.clientWidth + 1;
+      change(get("#tlOutputStep"), "0");
+      const ratio = get("#tlResult").textContent.trim();
+      change(get("#tlOutputStep"), "1");
+      const plot = !!get("#tlPreview polyline");
+      change(get('[data-field="L"]'), 14);
+      const cleared = get("#tlPreview").hidden;
+      click("close");
+      return [fits, ratio, plot, cleared, !get("dialog.tool-library")];
+    })()`);
+    assert.deepEqual(flow, [true, "4.0", true, true, true]);
+    assert.equal((await tools.settings()).history.length, baseline + 7);
+    console.log("PASS Python to JS flow, reorder, verification, reopen, intermediate result and chart");
     proc.stdin.end("done\n");
     assert.equal(await finished, 0);
     const js = (source, timeoutMs = 5000) => runWorkspace({ language: "javascript", source,

@@ -185,6 +185,8 @@ PDF 的 `paper.json` 在同一次写入中保存正文、`translation.done_pages
 
 工具可选字段为 `favorite: true`、`disabled: true` 和 `category`（去除首尾空白后 1–40 个 UTF-16 单元）。默认值省略。1.21 及更早版本不能读取带这些字段的文件。最近移除的一个工具只在内存中保留至撤销或退出。
 
+桌面端的组合单独保存在 `study-tools/study-flows.json`，结构为 `{version:1,flows:[{id,name,steps,checks}]}`，最多 100 个。名称去除首尾空白后长 1–80 个 UTF-16 单元。步骤为 2–8 个有序工具 ID，可重复，不嵌套组合。组合 ID 是 `JSON.stringify([name,steps])` 的 UTF-8 字节的 SHA-256 十六进制摘要。相同组合再次验证只更新样例数。组合不保存源码、输入、输出或授权。移除工具不删除引用它的组合，恢复同一 ID 后可重新执行。
+
 可选的 `inputSchema` 只记录表单。其 `kind` 为 `scalar`（一个空键）或 `object`（1–24 个不重名的键），`fields` 依显示顺序记录 `key`、`type`（number、string、boolean）和可选的 `label`。数字可带 `unit`、`min`、`max`、正数 `step`，步长从下限或 0 起算。文本可带 1–32 个不同的 `options`。表单紧凑 JSON 最多 16 KiB。自动推断仅提取键名和类型。损坏的表单按无表单处理。1.22 及以前的版本不能读取带表单的存储文件。
 
 单工具交换文件 `.nuguna-tool.json` 的第 1 版仅包含 `format: "nuguna-tool"`、`version: 1`、`name`、`language` 和 `source`。含表单的工具使用第 2 版，另带 `inputSchema`。两版均导入为待验证的草稿，不继承来源设备的权限、验证记录和版本关系。
