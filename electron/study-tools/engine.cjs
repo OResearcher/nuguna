@@ -1,6 +1,6 @@
 "use strict";
-const { createHash } = require("node:crypto");
-const { validatePolicy } = require("./store.cjs");
+const { createHash, randomUUID } = require("node:crypto");
+const { validatePolicy, metadata } = require("./store.cjs");
 const { validateCases, verifyCases } = require("./verify.cjs");
 const { recommendTools } = require("./recommend.cjs");
 
@@ -62,8 +62,39 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
     proofs.clear();
     for (const job of active.keys()) job.abort();
   }
+  // Runs a saved tool only: whatever source the request carries is never read.
+  async function tryTool({ id, input, expectedMode }) {
+    if (typeof id !== "string" || !id) throw new Error("Missing tool id");
+    return perform({ action: "run", toolId: id, input, expectedMode }, new AbortController().signal);
+  }
+  // Saves this source only after every example passes, under the agent's own
+  // policy, approval and proof rules. The one-time session keeps the proof private.
+  async function verifyAndSave({ language, source, name, cases, baseId }) {
+    const version = revision, signal = new AbortController().signal;
+    const code = { session: "settings:" + randomUUID(), language, source };
+    try {
+      // Refuse a save that cannot succeed before asking to run anything.
+      await store.checkSave({ language, source, name, baseId, checks: 1 });
+    } catch (error) {
+      return { ok: false, text: String(error.message || error).slice(0, 4096) };
+    }
+    const verified = await perform({ ...code, action: "verify", cases }, signal);
+    if (!verified.ok) return verified;
+    if (JSON.parse(verified.text).failedCase) return { ok: false, text: verified.text };
+    if (version !== revision) return { ok: false, text: "Program cancelled" };
+    try {
+      return await perform({ ...code, action: "save", name, baseId, requireVerified: true }, signal);
+    } finally { proofs.delete(key(code, code)); }
+  }
   async function settings(request = {}) {
     const { action = "get", policy, id } = request;
+    if (action === "tryTool") return tryTool(request);
+    if (action === "verifyAndSave") return verifyAndSave(request);
+    if (action === "detail") {
+      const tool = await store.get(id);
+      if (!tool) throw new Error("Tool not found");
+      return tool;
+    }
     if (action === "stop") stop();
     else if (action === "set") {
       const next = validatePolicy(policy);
@@ -81,16 +112,29 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
       if (typeof id !== "string" || !id) throw new Error("Missing tool id");
       for (const [job, toolId] of active) if (toolId === id) job.abort();
       await store.remove(id);
+    } else if (action === "undoRemove") {
+      await store.undoRemove();
+    } else if (action === "organize") {
+      const { favorite, category, disabled } = request;
+      await store.organize(id, { favorite, category, disabled });
+      // Any later run reads the disabled tool, so only runs already started need stopping.
+      if (disabled) for (const [job, toolId] of active) if (toolId === id) job.abort();
     } else if (action !== "get") throw new Error("Unknown settings operation");
     return { ...await store.snapshot(), running: active.size };
   }
 
-  async function execute(work, external, pending = async () => true) {
+  // Requests from a workbook. Only the settings page may run without one.
+  async function execute(work, external, pending) {
+    if (!work.session || !work.paper) return { ok: false, text: "Program unavailable" };
+    return perform(work, external, pending);
+  }
+
+  async function perform(work, external, pending = async () => true) {
     const version = revision;
     const verifying = work.action === "verify";
     let status = "denied", policy, code, controller, reserved, blocked = false;
     try {
-      if (!enabled() || changing || external.aborted || !work.session || !work.paper) throw new Error("Program unavailable");
+      if (!enabled() || changing || external.aborted) throw new Error("Program unavailable");
       if (!verifying && work.cases !== undefined) throw new Error("Only verify accepts cases");
       if (work.action !== "save" && (work.baseId !== undefined || work.requireVerified !== undefined))
         throw new Error("Only save accepts revision options");
@@ -104,13 +148,16 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
         const { tools, mode, approval, python, javascript } = await store.snapshot();
         if (version !== revision || changing || external.aborted || !enabled()) throw new Error("Program cancelled");
         const current = { mode, approval, python, javascript };
-        const allowed = mode === "off" ? [] : tools.filter(t => current[t.language]);
+        const allowed = mode === "off" ? [] : tools.filter(t => !t.disabled && current[t.language]).map(metadata);
         if (suggest) return { ok: true, text: JSON.stringify({ ...current, tools: recommendTools(allowed, work.task.trim(), 5) }) };
         return { ok: true, text: JSON.stringify({ ...current, ...listTools(allowed, options) }) };
       }
       const extra = listFields.filter(field => work[field] !== undefined);
       if (extra.length) throw new Error(`${extra.join(", ")} can only be used with action "list"`);
       policy = await store.getPolicy();
+      // A second tab may have switched to full access since the button was drawn.
+      if (work.expectedMode !== undefined && work.expectedMode !== policy.mode)
+        throw new Error("Execution mode changed");
       if (policy.mode === "off") {
         blocked = true;
         throw new Error("Programs disabled. Use built-in board tools.");
@@ -129,6 +176,9 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
         active.set(controller, work.toolId);
       }
       const program = work.toolId ? await store.get(work.toolId) : work;
+      if (!program) throw new Error("Tool not found");
+      // Not a refusal of permission: other tools and programs remain available.
+      if (work.toolId && program.disabled) throw new Error("This tool is disabled in settings");
       if (languages.includes(program?.language) && !policy[program.language]) blocked = true;
       code = checked(program, policy);
       const check = () => {

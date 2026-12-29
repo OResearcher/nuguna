@@ -107,6 +107,48 @@ async function main() {
     })()`);
     assert.deepEqual(search, [0, 1, 1, true, true, true, true]);
     console.log("PASS search with an active IME and narrow revision rows");
+    const library = await win.webContents.executeJavaScript(`(async () => {
+      const doc = document.querySelector("#panes iframe").contentDocument;
+      doc.querySelector(".tool-open").click();
+      for (let i = 0; i < 250 && !doc.querySelector("#tlInput"); i++)
+        await new Promise(done => setTimeout(done, 20));
+      const source = doc.querySelector(".tool-library details pre").textContent;
+      doc.querySelector('[data-lib="close"]').click();
+      return [source.length > 0, !!doc.querySelector("dialog.tool-library")];
+    })()`);
+    assert.deepEqual(library, [true, false]);
+    await win.loadURL(shellUrl(url, "/study/demo0study01"));
+    const draft = await win.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => {
+        for (let i = 0; i < 500; i++) {
+          if (predicate()) return;
+          await new Promise(done => setTimeout(done, 20));
+        }
+        throw Error("Workbook tool library timed out at " + predicate);
+      };
+      const workbook = () => document.querySelector('#panes iframe[src*="/study/"]')?.contentWindow;
+      await until(() => workbook()?.PR?.study?.data);
+      const { document: doc, PR } = workbook(), get = s => doc.querySelector(s);
+      PR.study.go({ mode: "find" });
+      await until(() => get("[data-tool-library]"));
+      get("[data-tool-library]").click();
+      await until(() => get(".tl-row"));
+      get('[data-lib="close"]').click();
+      PR.study.go({ mode: "learn", problem: "p012-02" });
+      await until(() => get("#stLesson [data-st-more]"));
+      get("#stLesson [data-st-more]").click();
+      get('[data-more="tools"]').click();
+      await until(() => get(".tl-row"));
+      const row = get(".tl-row"), id = row.dataset.id;
+      row.click();
+      await until(() => get('[data-lib="use"]'));
+      get('[data-lib="use"]').click();
+      await until(() => get("#stRedo"));
+      return [get("#stRedo").value.includes(id), !PR.study.jobFor("lesson", "p012-02")];
+    })()`);
+    assert.deepEqual(draft, [true, true]);
+    assert.equal(prompts, 13);
+    console.log("PASS tool details, finder, and lesson draft without automatic execution");
     await tools.settings({ action: "set", policy: { mode: "off", approval: "always", python: false, javascript: false } });
     await win.loadURL(url + "/study/demo0study01");
     const played = await win.webContents.executeJavaScript(`(async () => {

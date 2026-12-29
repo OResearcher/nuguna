@@ -34,6 +34,7 @@ function setup(desktop) {
     opt: (items, value) => items.map(([v, label]) => '<option value="' + v + '"' + (String(v) === String(value) ? " selected" : "") + ">" + label + "</option>").join(""),
     icon: () => "", $: () => ({ addEventListener() {} }), $$: () => [],
     toast: (msg) => toasts.push(msg),
+    confirm: async () => true,
     saveModelSettings: () => saveds.push("save"),
     settingsRender: () => { renders += 1; },
   };
@@ -132,6 +133,34 @@ test("desktop UI loads the default-off snapshot and exposes native controls", as
   assert.equal(saveds.length, 0);
   assert.equal(state.codeToolsBusy, false);
   assert.equal(PR.settingsState.tab, "chat");
+});
+
+test("library uses metadata only, filters by category, confirms removal and restores via IPC", async () => {
+  const item = { id: "t", name: "Demo", language: "javascript", favorite: true,
+    disabled: true, category: "math <img>", source: "PRIVATE_CODE" };
+  const bridge = makeBridge(toolsSnapshot([item]), payload => {
+    if (payload.action === "remove") return toolsSnapshot([], { canUndoRemove: true });
+    if (payload.action === "undoRemove") return toolsSnapshot([item]);
+  });
+  const { PR, state, render } = setup(bridge.desktop);
+  await PR.studyToolSettings.load(state);
+  assert.match(render(), /★ <b>Demo/);
+  assert.match(render(), /math &lt;img&gt;/);
+  assert.doesNotMatch(render(), /PRIVATE_CODE/);
+  assert.equal(PR.studyToolSettings.filterTools(state.codeTools.tools, "math").length, 1);
+  let opened;
+  PR.toolLibrary = { open: id => { opened = id; } };
+  await PR.settingsTabs.chat.click(actionTarget("library", "t"), state);
+  assert.equal(opened, "t");
+  PR.confirm = async () => false;
+  await PR.settingsTabs.chat.click(actionTarget("remove", "t"), state);
+  assert.equal(bridge.calls.length, 1);
+  PR.confirm = async () => true;
+  await PR.settingsTabs.chat.click(actionTarget("remove", "t"), state);
+  assert.match(render(), /data-tool-action="undoRemove"/);
+  await PR.settingsTabs.chat.click(actionTarget("undoRemove"), state);
+  assert.equal(state.codeTools.tools[0].disabled, true);
+  assert.doesNotMatch(render(), /data-tool-action="undoRemove"/);
 });
 
 test("tools, history, running count, refresh, stop and remove use bridge snapshots", async () => {

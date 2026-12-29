@@ -9,6 +9,7 @@ const STATE_FILE = "study-tools.json";
 const STATE_VERSION = 1;
 const MAX_SOURCE_BYTES = 64 * 1024;
 const MAX_NAME_CHARS = 80;
+const MAX_CATEGORY_CHARS = 40;
 const MAX_TOOLS = 200;
 const MAX_HISTORY = 50;
 const MAX_STATE_BYTES = 64 * 1024 * 1024;
@@ -19,6 +20,7 @@ const POLICY_KEYS = ["mode", "python", "javascript", "approval"];
 const TOOL_KEYS = ["id", "name", "language", "source"];
 const CHECKED_TOOL_KEYS = ["id", "name", "language", "source", "checks", "revision"];
 const CHECKED_TOOL_BASE_KEYS = [...CHECKED_TOOL_KEYS, "baseId"];
+const ORGANIZE_KEYS = ["favorite", "category", "disabled"];
 const HISTORY_KEYS = ["time", "language", "mode", "status"];
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 const ID_PATTERN = /^[a-f0-9]{64}$/;
@@ -63,6 +65,21 @@ function validateName(value) {
   const name = value.trim();
   if (!name || name.length > MAX_NAME_CHARS) throw new Error("Invalid tool name");
   return name;
+}
+
+// An empty category means uncategorized.
+function validateCategory(value) {
+  if (typeof value !== "string" || CONTROL_CHARS.test(value)) throw new Error("Invalid tool category");
+  const category = value.trim();
+  if (category.length > MAX_CATEGORY_CHARS) throw new Error("Invalid tool category");
+  return category;
+}
+
+// The user's own arrangement. Defaults are left out, so a tool nobody has
+// arranged keeps exactly the schema it was first saved with.
+function organization({ favorite, category, disabled }) {
+  return { ...(favorite ? { favorite: true } : {}), ...(category ? { category } : {}),
+    ...(disabled ? { disabled: true } : {}) };
 }
 
 function validateSource(value) {
@@ -120,17 +137,19 @@ function validateTool(value) {
   const hasRevision = Object.prototype.hasOwnProperty.call(value, "revision");
   const hasBaseId = Object.prototype.hasOwnProperty.call(value, "baseId");
   const checked = hasChecks || hasRevision || hasBaseId;
-  if (hasExactKeys(value, TOOL_KEYS)) {
-    if (checked) throw stateError("tool");
-  } else if (!checked || !hasExactKeys(value, hasBaseId ? CHECKED_TOOL_BASE_KEYS : CHECKED_TOOL_KEYS)) {
+  const arranged = ORGANIZE_KEYS.filter((key) => Object.prototype.hasOwnProperty.call(value, key));
+  const keys = !checked ? TOOL_KEYS : hasBaseId ? CHECKED_TOOL_BASE_KEYS : CHECKED_TOOL_KEYS;
+  if (!hasExactKeys(value, [...keys, ...arranged])) throw stateError("tool");
+  const organized = organization(value);
+  if (arranged.some((key) => value[key] !== organized[key])) throw stateError("tool");
+  if (organized.category !== undefined && validateCategory(organized.category) !== organized.category)
     throw stateError("tool");
-  }
   if (typeof value.id !== "string" || !ID_PATTERN.test(value.id)) throw stateError("tool id");
   const name = validateName(value.name);
   const language = validateLanguage(value.language);
   const source = validateSource(value.source);
   if (value.id !== toolId(language, source)) throw stateError("tool id mismatch");
-  if (!checked) return { id: value.id, name, language, source };
+  if (!checked) return { id: value.id, name, language, source, ...organized };
   let checks;
   let revision;
   let baseId;
@@ -143,7 +162,7 @@ function validateTool(value) {
   }
   const tool = { id: value.id, name, language, source, checks, revision };
   if (hasBaseId) tool.baseId = baseId;
-  return tool;
+  return { ...tool, ...organized };
 }
 
 function validateHistoryEntry(value, persisted = false) {
@@ -210,6 +229,7 @@ function validateState(value) {
   return { version: STATE_VERSION, policy, tools, history: newestFirst(history) };
 }
 
+// What the agent may see. The user's arrangement is added only for the settings page.
 function metadata(tool) {
   if (tool.checks === undefined) return { id: tool.id, name: tool.name, language: tool.language };
   const result = { id: tool.id, name: tool.name, language: tool.language, checks: tool.checks, revision: tool.revision };
@@ -238,12 +258,66 @@ function hasBaseCycle(tools, id, baseId) {
   return false;
 }
 
+// Puts a tool into the state, or finds the one already there. It throws exactly
+// when saving would, so the same rules can be asked before any code runs.
+function place(state, input) {
+  if (!isPlainObject(input)) throw new Error("Invalid tool");
+  const name = validateName(input.name);
+  const language = validateLanguage(input.language);
+  const source = validateSource(input.source);
+  const hasChecks = input.checks !== undefined;
+  const hasBaseId = input.baseId !== undefined;
+  if (hasBaseId && !hasChecks) throw new Error("Invalid tool baseId");
+  const checks = hasChecks ? validateChecks(input.checks) : undefined;
+  const baseId = hasBaseId ? validateBaseId(input.baseId) : undefined;
+  const id = toolId(language, source);
+  const existing = state.tools.find((item) => item.id === id);
+  // Re-adding a deleted parent must not corrupt its surviving descendants.
+  const checkChildren = (number) => {
+    if (state.tools.some(item => item.baseId === id && item.revision !== number + 1))
+      throw new Error("Cannot reparent a tool with revisions");
+  };
+  if (!hasChecks) {
+    if (existing) return { tool: existing, changed: false };
+    checkChildren(1);
+    if (state.tools.length >= MAX_TOOLS) throw new Error("Too many study tools");
+    const tool = { id, name, language, source };
+    state.tools.push(tool);
+    return { tool, changed: true };
+  }
+  if (existing && existing.checks !== undefined && existing.baseId === baseId) {
+    return { tool: existing, changed: false };
+  }
+  let base;
+  if (baseId !== undefined) {
+    base = state.tools.find((item) => item.id === baseId);
+    if (!base) throw new Error("Invalid tool baseId: base tool not found");
+    if (base.language !== language) throw new Error("Invalid tool baseId: base language differs");
+    if (hasBaseCycle(state.tools, id, baseId)) throw new Error("Invalid tool baseId: cycle");
+  }
+  if (existing?.checks !== undefined) {
+    if (baseId !== undefined && existing.baseId !== baseId) throw new Error("Conflicting tool baseId");
+    return { tool: existing, changed: false };
+  }
+  if (!existing && state.tools.length >= MAX_TOOLS) throw new Error("Too many study tools");
+  const revision = base ? nextRevision(base) : 1;
+  checkChildren(revision);
+  const tool = existing ?? { id, name, language, source };
+  tool.checks = checks;
+  tool.revision = revision;
+  if (baseId !== undefined) tool.baseId = baseId;
+  if (!existing) state.tools.push(tool);
+  return { tool, changed: true };
+}
+
 function createStore(dir) {
   if (typeof dir !== "string" || !dir.trim()) throw new TypeError("Store directory must be a non-empty path");
   const root = path.resolve(dir);
   fs.mkdirSync(root, { recursive: true });
   const file = path.join(root, STATE_FILE);
   let queue = Promise.resolve();
+  // The last removed tool and its position, kept only in memory for one undo.
+  let removed = null;
 
   // All operations run one at a time so read-modify-write updates never race.
   function enqueue(task) {
@@ -320,7 +394,8 @@ function createStore(dir) {
     async snapshot() {
       return enqueue(async () => {
         const { policy, tools, history } = await readState();
-        return { ...policy, tools: tools.map(metadata), history };
+        return { ...policy, tools: tools.map(tool => ({ ...metadata(tool), ...organization(tool) })), history,
+          canUndoRemove: removed !== null && !tools.some(tool => tool.id === removed.tool.id) };
       });
     },
 
@@ -359,57 +434,16 @@ function createStore(dir) {
 
     async save(input) {
       return enqueue(async () => {
-        if (!isPlainObject(input)) throw new Error("Invalid tool");
-        const name = validateName(input.name);
-        const language = validateLanguage(input.language);
-        const source = validateSource(input.source);
-        const hasChecks = input.checks !== undefined;
-        const hasBaseId = input.baseId !== undefined;
-        if (hasBaseId && !hasChecks) throw new Error("Invalid tool baseId");
-        const checks = hasChecks ? validateChecks(input.checks) : undefined;
-        const baseId = hasBaseId ? validateBaseId(input.baseId) : undefined;
-        const id = toolId(language, source);
         const state = await readState();
-        const existing = state.tools.find((item) => item.id === id);
-        // Re-adding a deleted parent must not corrupt its surviving descendants.
-        const checkChildren = (number) => {
-          if (state.tools.some(item => item.baseId === id && item.revision !== number + 1))
-            throw new Error("Cannot reparent a tool with revisions");
-        };
-        if (!hasChecks) {
-          if (existing) return metadata(existing);
-          checkChildren(1);
-          if (state.tools.length >= MAX_TOOLS) throw new Error("Too many study tools");
-          const tool = { id, name, language, source };
-          state.tools.push(tool);
-          await writeState(state);
-          return metadata(tool);
-        }
-        if (existing && existing.checks !== undefined && existing.baseId === baseId) {
-          return metadata(existing);
-        }
-        let base;
-        if (baseId !== undefined) {
-          base = state.tools.find((item) => item.id === baseId);
-          if (!base) throw new Error("Invalid tool baseId: base tool not found");
-          if (base.language !== language) throw new Error("Invalid tool baseId: base language differs");
-          if (hasBaseCycle(state.tools, id, baseId)) throw new Error("Invalid tool baseId: cycle");
-        }
-        if (existing?.checks !== undefined) {
-          if (baseId !== undefined && existing.baseId !== baseId) throw new Error("Conflicting tool baseId");
-          return metadata(existing);
-        }
-        if (!existing && state.tools.length >= MAX_TOOLS) throw new Error("Too many study tools");
-        const revision = base ? nextRevision(base) : 1;
-        checkChildren(revision);
-        const tool = existing ?? { id, name, language, source };
-        tool.checks = checks;
-        tool.revision = revision;
-        if (baseId !== undefined) tool.baseId = baseId;
-        if (!existing) state.tools.push(tool);
-        await writeState(state);
+        const { tool, changed } = place(state, input);
+        if (changed) await writeState(state);
         return metadata(tool);
       });
+    },
+
+    // Rejects whatever save would reject, without writing.
+    async checkSave(input) {
+      return enqueue(async () => { place(await readState(), input); });
     },
 
     async remove(id) {
@@ -418,9 +452,47 @@ function createStore(dir) {
         if (typeof id !== "string") return false;
         const index = state.tools.findIndex((item) => item.id === id);
         if (index < 0) return false;
-        state.tools.splice(index, 1);
+        const [tool] = state.tools.splice(index, 1);
         await writeState(state);
+        removed = { tool, index };
         return true;
+      });
+    },
+
+    async undoRemove() {
+      return enqueue(async () => {
+        if (!removed) throw new Error("No removed tool to restore");
+        const state = await readState();
+        const { tool, index } = removed;
+        if (state.tools.some((item) => item.id === tool.id)) throw new Error("The removed tool was saved again");
+        if (state.tools.length >= MAX_TOOLS) throw new Error("Too many study tools");
+        state.tools.splice(index, 0, tool);
+        try {
+          validateState(state);
+        } catch {
+          // Its base may have been removed and saved again with another revision.
+          throw new Error("Cannot restore a tool whose base has changed");
+        }
+        await writeState(state);
+        removed = null;
+        return { ...metadata(tool), ...organization(tool) };
+      });
+    },
+
+    async organize(id, input) {
+      return enqueue(async () => {
+        if (!isPlainObject(input) || typeof input.favorite !== "boolean" || typeof input.disabled !== "boolean")
+          throw new Error("Invalid tool organization");
+        const next = organization({ ...input, category: validateCategory(input.category) });
+        const state = await readState();
+        const tool = state.tools.find((item) => item.id === id);
+        if (!tool) throw new Error("Tool not found");
+        if (ORGANIZE_KEYS.some((key) => tool[key] !== next[key])) {
+          for (const key of ORGANIZE_KEYS) delete tool[key];
+          Object.assign(tool, next);
+          await writeState(state);
+        }
+        return { ...metadata(tool), ...next };
       });
     },
 
@@ -443,4 +515,4 @@ function createStore(dir) {
   };
 }
 
-module.exports = { createStore, validatePolicy };
+module.exports = { createStore, validatePolicy, metadata };

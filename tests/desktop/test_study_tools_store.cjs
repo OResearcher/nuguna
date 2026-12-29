@@ -582,3 +582,117 @@ test("persisted checked tool schema is exact and legacy-only state still reads",
     source: legacySource,
   });
 });
+
+test("organization is written only when chosen, validated exactly, and reset to the original schema", async (t) => {
+  const dir = tempDir(t);
+  const store = createStore(dir);
+  const file = path.join(dir, "study-tools.json");
+  const plain = await store.save({ name: "Plain", language: "python", source: "print(1)\n" });
+  const root = await store.save({ name: "Root", language: "python", source: "print(2)\n", checks: 2 });
+  const child = await store.save({ name: "Child", language: "python", source: "print(3)\n", checks: 1, baseId: root.id });
+  const before = fs.readFileSync(file, "utf8");
+  const chosen = { favorite: true, category: "  기하 ", disabled: true };
+  for (const tool of [plain, root, child]) {
+    assert.deepEqual(await store.organize(tool.id, chosen), { ...tool, favorite: true, category: "기하", disabled: true });
+  }
+  const restarted = createStore(dir);
+  assert.deepEqual((await restarted.snapshot()).tools[2], { ...child, favorite: true, category: "기하", disabled: true });
+  assert.equal((await restarted.get(child.id)).category, "기하");
+  // The agent's view stays free of the user's arrangement, also after the same source is saved again.
+  assert.deepEqual(await restarted.list(), [plain, root, child]);
+  assert.deepEqual(await restarted.save({ name: "Again", language: "python", source: "print(2)\n", checks: 1 }), root);
+  const upgraded = await restarted.save({ name: "Again", language: "python", source: "print(1)\n", checks: 1 });
+  assert.equal(upgraded.checks, 1);
+  assert.equal((await restarted.get(plain.id)).disabled, true);
+
+  const arranged = fs.readFileSync(file, "utf8");
+  for (const [key, value] of [["favorite", false], ["favorite", "yes"], ["disabled", 1], ["category", ""],
+    ["category", " a"], ["category", "a\nb"], ["category", 5], ["category", "가".repeat(41)], ["extra", true]]) {
+    const state = JSON.parse(arranged);
+    state.tools[1][key] = value;
+    fs.writeFileSync(file, JSON.stringify(state));
+    await assert.rejects(createStore(dir).list(), /Invalid persisted/, key + "=" + value);
+  }
+  fs.writeFileSync(file, before);
+  for (const bad of [null, {}, { ...chosen, favorite: 1 }, { ...chosen, disabled: undefined }, { ...chosen, category: null },
+    { ...chosen, category: "a\u0000" }, { ...chosen, category: "a".repeat(41) }])
+    await assert.rejects(store.organize(root.id, bad), /Invalid tool/);
+  await assert.rejects(store.organize("a".repeat(64), chosen), /not found/);
+  await store.organize(root.id, chosen);
+  await store.organize(root.id, { favorite: false, category: " ", disabled: false });
+  assert.equal(fs.readFileSync(file, "utf8"), before);
+});
+
+test("one removal can be undone in this session, in place and with its arrangement", async (t) => {
+  const dir = tempDir(t);
+  const store = createStore(dir);
+  await assert.rejects(store.undoRemove(), /No removed tool/);
+  const tools = [];
+  for (const n of [1, 2, 3]) tools.push(await store.save({ name: "T" + n, language: "python", source: "print(" + n + ")" }));
+  await store.organize(tools[1].id, { favorite: true, category: "수열", disabled: false });
+  const before = await store.snapshot();
+  assert.equal(before.canUndoRemove, false);
+  await store.remove(tools[1].id);
+  assert.equal((await store.snapshot()).canUndoRemove, true);
+  assert.equal(await store.remove("missing"), false);
+  assert.equal((await createStore(dir).snapshot()).canUndoRemove, false);
+  await store.undoRemove();
+  assert.deepEqual(await store.snapshot(), before);
+  await assert.rejects(store.undoRemove(), /No removed tool/);
+
+  // Only the latest removal is kept, and saving the same source again settles it.
+  await store.remove(tools[0].id);
+  await store.remove(tools[2].id);
+  await store.save({ name: "Again", language: "python", source: "print(3)" });
+  assert.equal((await store.snapshot()).canUndoRemove, false);
+  await assert.rejects(store.undoRemove(), /saved again/);
+  assert.deepEqual((await store.list()).map(tool => tool.name), ["T2", "Again"]);
+});
+
+test("undo never restores a broken lineage or exceeds the tool limit", async (t) => {
+  const dir = tempDir(t);
+  const store = createStore(dir);
+  const save = (n, baseId) => store.save({ name: "T" + n, language: "python", source: "print(" + n + ")", checks: 1, baseId });
+  const root = await save(1), middle = await save(2, root.id), leaf = await save(3, middle.id);
+  await store.remove(middle.id);
+  await store.remove(leaf.id);
+  await save(2);  // the same source, now a first revision
+  const kept = fs.readFileSync(path.join(dir, "study-tools.json"), "utf8");
+  await assert.rejects(store.undoRemove(), /base has changed/);
+  assert.equal(fs.readFileSync(path.join(dir, "study-tools.json"), "utf8"), kept);
+
+  // The parent of a surviving revision comes back with its lineage intact.
+  const other = createStore(tempDir(t));
+  const make = (n, baseId) => other.save({ name: "T" + n, language: "python", source: "print(" + n + ")", checks: 1, baseId });
+  const parent = await make(1);
+  await make(2, parent.id);
+  const lineage = await other.list();
+  await other.remove(parent.id);
+  await other.undoRemove();
+  assert.deepEqual(await other.list(), lineage);
+
+  const fullDir = tempDir(t);
+  const full = Array.from({ length: 200 }, (_, n) => {
+    const source = "print(" + n + ")";
+    return { id: createHash("sha256").update(JSON.stringify(["python", source]), "utf8").digest("hex"),
+      name: "T" + n, language: "python", source };
+  });
+  fs.writeFileSync(path.join(fullDir, "study-tools.json"),
+    JSON.stringify({ version: 1, policy: DEFAULT_POLICY, tools: full, history: [] }));
+  const crowded = createStore(fullDir);
+  await crowded.remove(full[0].id);
+  await crowded.save({ name: "New", language: "python", source: "print('new')" });
+  await assert.rejects(crowded.undoRemove(), /Too many/);
+  assert.equal((await crowded.list()).length, 200);
+});
+
+test("checking a save applies its rules without writing", async (t) => {
+  const dir = tempDir(t);
+  const store = createStore(dir);
+  const root = await store.save({ name: "Root", language: "python", source: "print(1)", checks: 1 });
+  const before = fs.readFileSync(path.join(dir, "study-tools.json"), "utf8");
+  await store.checkSave({ name: "Next", language: "python", source: "print(2)", checks: 1, baseId: root.id });
+  for (const patch of [{ name: " " }, { source: "" }, { baseId: "a".repeat(64) }, { language: "javascript" }, { source: "print(1)" }])
+    await assert.rejects(store.checkSave({ name: "Next", language: "python", source: "print(2)", checks: 1, baseId: root.id, ...patch }));
+  assert.equal(fs.readFileSync(path.join(dir, "study-tools.json"), "utf8"), before);
+});

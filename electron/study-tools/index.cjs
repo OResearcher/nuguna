@@ -46,7 +46,7 @@ function registerStudyTools({ app, ipcMain, dialog, trustedWindow, getWindow, jo
     const names = [policy.python && "Python", policy.javascript && "JavaScript"].filter(Boolean);
     const details = [policy.mode === "full" ? t[4] : t[5]];
     if (language) {
-      details.push(language + " · " + t[9] + " " + paper, source, t[8] + "\n" + JSON.stringify(input));
+      details.push(language + (paper ? " · " + t[9] + " " + paper : ""), source, t[8] + "\n" + JSON.stringify(input));
     } else details.push(names.join(", "), policy.approval === "always" ? t[6] : t[7]);
     const { response } = await dialog.showMessageBox(getWindow(), {
       type: policy.mode === "full" ? "warning" : "question",

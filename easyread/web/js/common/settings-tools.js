@@ -67,6 +67,9 @@
     if (Number.isInteger(t.checks) && t.checks >= 1 && t.checks <= 5) tool.checks = t.checks;
     if (Number.isSafeInteger(t.revision) && t.revision >= 1) tool.revision = t.revision;
     if (typeof t.baseId === "string" && t.baseId.trim()) tool.baseId = t.baseId.trim();
+    if (t.favorite === true) tool.favorite = true;
+    if (t.disabled === true) tool.disabled = true;
+    if (typeof t.category === "string" && t.category.trim()) tool.category = t.category.trim();
     return tool;
   }
 
@@ -82,7 +85,7 @@
       python: !!r.python,
       javascript: !!r.javascript,
       approval: APPROVALS.includes(r.approval) ? r.approval : "always",
-      tools, history,
+      tools, history, canUndoRemove: r.canUndoRemove === true,
       running: Number.isFinite(running) && running > 0 ? Math.floor(running) : 0,
     };
   }
@@ -116,7 +119,7 @@
       s.codeToolsError = kind === "get"
         ? PR.t("读取代码权限失败：{msg}", { msg })
         : PR.t("更新代码权限失败：{msg}", { msg });
-      if (typeof PR.toast === "function") PR.toast(s.codeToolsError);
+      if (typeof PR.toast === "function") PR.toast(escape(s.codeToolsError));
     } finally {
       s.codeToolsBusy = false;
       paint(s);
@@ -147,7 +150,7 @@
     const terms = String(query ?? "").trim().toLowerCase().split(/\s+/).filter(Boolean);
     if (!terms.length) return list.slice();
     return list.filter((tool) => {
-      const text = [tool.name, tool.language, languageLabel(tool.language), tool.id,
+      const text = [tool.name, tool.category, tool.language, languageLabel(tool.language), tool.id,
         revisionSearch(tool.revision)]
         .filter(Boolean).join(" ").toLowerCase();
       return terms.every((term) => text.includes(term));
@@ -213,6 +216,8 @@
 
   function toolMetaHtml(tool) {
     const parts = ['<span class="tool-lang">' + escape(languageLabel(tool.language)) + "</span>"];
+    if (tool.category) parts.push('<span class="tool-tag">' + escape(tool.category) + '</span>');
+    if (tool.disabled) parts.push('<span class="tool-tag">' + escape(PR.t("已停用")) + '</span>');
     if (tool.revision) {
       parts.push('<span class="tool-tag tool-revision" data-tool-revision="' + escape(tool.revision) + '">' +
         escape(PR.t("修订 {n}", { n: tool.revision })) + "</span>");
@@ -259,7 +264,8 @@
         (tool.checks ? ' data-tool-checks="' + escape(tool.checks) + '"' : "") +
         (tool.baseId ? ' data-tool-base-id="' + escape(tool.baseId) + '"' : "");
       return '<li class="tool-row"' + attrs + '>' +
-        '<span class="tool-main"><span class="tool-title"><b>' + escape(label) + '</b>' +
+        '<span class="tool-main"><span class="tool-title"><button type="button" class="tool-open" data-tool-action="library" data-tool-id="' + escape(tool.id) + '">' +
+        (tool.favorite ? "★ " : "") + '<b>' + escape(label) + '</b></button>' +
         '<code class="tool-short-id" title="' + escape(fullId) + '" aria-label="' + escape(fullId) + '">' +
         escape(shortId(tool.id)) + '</code></span>' + toolMetaHtml(tool) + '</span>' +
         '<button type="button" class="btn sm line danger" data-tool-action="remove" data-tool-id="' + escape(tool.id) + '"' +
@@ -323,7 +329,9 @@
       approvalOption("always", snap.approval, busy, PR.t("每次执行前询问"), PR.t("每次运行代码前由桌面应用原生确认。")) +
       approvalOption("auto", snap.approval, busy, PR.t("自动允许"), PR.t("不逐次确认，直接运行代码。")) +
       '</div></fieldset>' +
-      '<div class="tool-subhead"><h5>' + PR.t("可复用工具") + '</h5></div>' + toolsHtml(s, snap, busy) +
+      '<div class="tool-subhead"><h5>' + PR.t("可复用工具") + '</h5>' +
+      (snap.canUndoRemove ? '<button type="button" class="btn sm" data-tool-action="undoRemove">' + PR.t("撤销移除") + '</button>' : "") +
+      '<button type="button" class="btn sm line" data-tool-action="library">' + PR.t("工具库") + '</button></div>' + toolsHtml(s, snap, busy) +
       '<div class="tool-subhead"><h5>' + PR.t("运行记录") + '</h5></div>' + historyHtml(snap) +
       '</section>';
   }
@@ -353,11 +361,17 @@
       return true;
     }
     if (s.codeToolsBusy) return true;
+    if (action === "library") {
+      PR.toolLibrary.open(button.dataset.toolId, () => load(s));
+      return true;
+    }
+    if (action === "undoRemove") return mutate(s, { action }, "update");
     if (action === "refresh") return mutate(s, { action: "get" }, "get");
     if (action === "stop") return mutate(s, { action: "stop" }, "update");
     if (action === "remove") {
       const id = button.dataset.toolId;
-      if (!id) return true;
+      const tool = s.codeTools?.tools.find(tool => tool.id === id);
+      if (!tool || !await confirmRemoval(tool)) return true;
       return mutate(s, { action: "remove", id }, "update");
     }
     return false;
@@ -384,5 +398,11 @@
     return mutate(s, { action: "set", policy }, "update");
   }
 
-  PR.studyToolSettings = { html, click, change, input, load, normalize, filterTools, shortId, TOOL_BATCH, TOOL_MAX };
+  function confirmRemoval(tool) {
+    return PR.confirm({ title: PR.t("移除工具“{name}”？", { name: tool.name }),
+      body: PR.t("已保存的讲解和结果会保留。关闭应用前可以撤销最近一次移除。"),
+      ok: PR.t("移除"), danger: true });
+  }
+  PR.studyToolSettings = { html, click, change, input, load, normalize, filterTools, shortId, toolMetaHtml,
+    confirmRemoval, modeLabel, hasBridge, callTools, TOOL_BATCH, TOOL_MAX };
 })(window.PR);

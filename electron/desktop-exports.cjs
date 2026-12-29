@@ -13,7 +13,8 @@ function registerExports({ app, ipcMain, dialog, getWindow, trustedWindow }) {
     trustedWindow(event);
     if (!payload || typeof payload.filename !== "string") throw new Error("Invalid export");
     const filename = path.basename(payload.filename), extension = path.extname(filename).toLowerCase();
-    if (![".md", ".zip", ".png", ".tsv"].includes(extension)) throw new Error("Unsupported export format");
+    const tool = filename.endsWith(".nuguna-tool.json") && !payload.default;
+    if (!tool && ![".md", ".zip", ".png", ".tsv"].includes(extension)) throw new Error("Unsupported export format");
     const pick = () => dialog.showSaveDialog(getWindow(), {
       defaultPath: app ? path.join(app.getPath("downloads"), filename) : filename,
       filters: [{ name: extension === ".md" ? "Markdown" : extension.slice(1).toUpperCase(), extensions: [extension.slice(1)] }],
