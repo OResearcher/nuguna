@@ -12,16 +12,16 @@ dialog.tool-library {
 }
 .tool-library[open] { display: flex; flex-direction: column; }
 .tool-library::backdrop { background: rgb(16 18 22 / 35%); }
-.tool-library :is(header, footer, .tl-actions, .tl-search) {
+.tool-library > :is(header, footer), .tool-library :is(.tl-actions, .tl-search) {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
 }
-.tool-library :is(header, footer) { justify-content: space-between; padding: 12px 20px; border-bottom: 1px solid var(--rule); }
-.tool-library h2 { flex: 1; margin: 0; font-size: 18px; line-height: 1.35; outline: none; }
+.tool-library > :is(header, footer) { justify-content: space-between; padding: 12px 20px; border-bottom: 1px solid var(--rule); }
+.tool-library > header h2 { flex: 1; margin: 0; font-size: 18px; line-height: 1.35; outline: none; }
 .tool-library footer { color: var(--ink-2); font-size: 13px; background: var(--surface-2); max-height: 20vh; overflow: auto; }
 .tool-library footer:has(span:empty):has(button[hidden]), .tool-library [hidden] { display: none; }
 .tool-library .bad { color: var(--danger); }
-.tool-library section { overflow: auto; overscroll-behavior: contain; padding: 16px 20px 22px; }
-.tool-library section > * + *, .tool-library #tlPolicy { margin-top: 14px; }
+.tool-library > section { overflow: auto; overscroll-behavior: contain; padding: 16px 20px 22px; }
+.tool-library > section > * + *, .tool-library #tlPolicy { margin-top: 14px; }
 .tool-library .hint { font-size: 13px; line-height: 1.55; color: var(--ink-2); margin-bottom: 0; }
 .tool-library .btn { min-height: 32px; height: auto; white-space: normal; }
 .tool-library [aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
@@ -45,7 +45,72 @@ dialog.tool-library {
 .tool-library hr { border: 0; border-top: 1px solid var(--rule); }
 .tool-library fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; min-width: 0; margin: 8px 0; padding: 10px; border: 1px solid var(--rule); border-radius: 10px; }
 .tool-library legend { font-size: 13px; font-weight: 600; padding-inline: 4px; }
+:is(#tlInputs, #tlFlowInputs) > .tl-actions { margin-bottom: 12px; }
+.tl-step {
+  display: flex; align-items: end; flex-wrap: wrap; gap: 6px 12px;
+  padding-block: 10px; border-bottom: 1px solid var(--rule);
+}
+.tl-step label { flex: 1 1 240px; }
+.tl-step .tl-actions { gap: 4px; padding-bottom: 2px; }
+.tl-link {
+  display: block; flex: 1 0 100%; min-width: 0; margin-top: 4px;
+  white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-2); font-size: 13px;
+}
+.tl-link .tl-mapping { margin-block: 4px; color: var(--ink); font-weight: 500; }
+.tool-library .tl-link label { padding-block: 6px; cursor: pointer; }
+.tl-units { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); }
+#tlSequence > * { padding: 8px 0; border-bottom: 1px solid var(--rule); }
+#tlSequence .bad summary { color: inherit; }
+#tlFlowRun > * + * { margin-top: 14px; }
+#tlFlowRun select, .tl-step select { max-width: 100%; text-overflow: ellipsis; }
+#tlCandidates .tl-actions, #tlReplan > * + * { margin-top: 10px; }
+.tl-candidates { max-height: min(30vh, 260px); overflow: auto; margin-top: 10px; }
+.tool-library .tl-candidates label {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+  gap: 10px; padding: 10px 6px; cursor: pointer; border-bottom: 1px solid var(--rule);
+}
+.tl-candidates input { width: 18px; height: 18px; }
+.tl-candidates code, .tl-plan-step code { color: var(--ink-3); font-size: 12px; }
+.tl-plan-step { padding: 12px; border-radius: 12px; background: var(--surface-2); }
+.tl-plan-step + .tl-plan-step { margin-top: 8px; }
+.tl-plan-step code { margin-inline-start: 8px; }
+.tl-plan-step details { margin-top: 6px; }
+.tl-plan-step pre { background: var(--surface); }
+#tlInputs strong { margin-inline-end: auto; }
+.tool-library .tl-fields, .tool-library .tl-limits {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr)); gap: 12px;
+}
+.tool-library .tl-control {
+  min-width: 0; padding: 12px; background: var(--surface-2); border-radius: 12px;
+}
+.tool-library .tl-control code { font: 12px var(--mono); color: var(--ink-2); }
+.tool-library .tl-control :is(textarea, select, input).input { background-color: var(--surface); min-height: 38px; }
+.tool-library .tl-check { display: flex; justify-content: space-between; align-items: center; min-height: 38px; }
+.tool-library .tl-check input { width: 20px; height: 20px; }
+.tool-library .tl-slider { display: block; width: 100%; height: 28px; accent-color: var(--accent); margin: 6px 0 0; }
+.tool-library .tl-schema-row { grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); }
+.tool-library .tl-limits { grid-column: 1 / -1; grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr)); }
+.tool-library .tl-schema-row button { justify-self: start; }
+.tool-library .tl-designer .tl-actions { margin-top: 12px; }
+.tool-library #tlRequest { min-height: 120px; font: inherit; }
+#tlAuthor .tl-actions, #tlReview { margin-top: 14px; }
+#tlReview { padding: 14px; background: var(--surface-2); border-radius: 12px; }
+#tlReview fieldset { display: block; }
+#tlReview .tl-control { padding: 4px; }
+#tlReview pre { background: var(--surface); }
+#tlPreview { padding-top: 12px; border-top: 1px solid var(--rule); }
+#tlPreview[aria-busy="true"] { opacity: .65; pointer-events: none; }
+#tlPreview .tl-actions { gap: 5px; margin-bottom: 10px; }
+#tlPreview .tl-number {
+  margin: 0; min-height: 0; font: 600 26px/1.35 var(--ui);
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere; color: var(--ink);
+}
+#tlPreview .bd-plot {
+  --bd-paper: var(--surface); --bd-ink: var(--ink); --bd-soft: var(--ink-2);
+  --bd-grid: var(--rule); --bd-grid-minor: var(--surface-2); --bd-axis: var(--ink-3);
+  --bd-blue: var(--accent); --st-focus: var(--accent); border-radius: 10px;
+}
 @media (max-width: 480px) {
-  .tool-library :is(header, section, footer) { padding-inline: 12px; }
+  .tool-library > :is(header, section, footer) { padding-inline: 12px; }
   .tool-library .btn { min-height: 36px; }
 }

@@ -12,6 +12,7 @@ from ..engines import detect, engines, usage
 from ..library.store import now_iso
 from . import files
 from .board.trace import Trace
+from .tool_draft import Drafts
 
 KINDS = {"scan": "scan", "read": "scan", "lesson": "lesson"}  # 작업 종류 → 그 일을 맡는 문제집 AI 역할
 MAX_KEYS = {"scan": 5, "read": 40, "lesson": 40}
@@ -44,6 +45,7 @@ class StudyJobs:
         self.traces: dict[str, Trace] = {}  # 해설 작업 id → 한 일. 다 만든 것은 그 판에 저장되고, 여기는 하는 중이거나 실패한 것을 본다
         self.seq = 0
         self.failed: dict[tuple[str, str], int] = {}  # (문서 id, 종류) → 잇달아 실패한 수
+        self.drafts = Drafts(lambda: self._engine("lesson", "", ""))  # 도구 초안（tool_draft.py）. 줄을 서지 않고 바로 쓴다
         for _ in range(2):
             threading.Thread(target=self._loop, daemon=True).start()
 

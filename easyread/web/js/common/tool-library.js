@@ -24,14 +24,15 @@
     throw new Error(response.text);
   }
 
-  function open(id, onClose, draft) {
+  function open(id, onClose, draft, problemText) {
     if (document.querySelector("dialog.tool-library[open]")) return;
     const dialog = PR.el("dialog", { class: "tool-library", "aria-labelledby": "tlTitle" },
       '<header><h2 id="tlTitle" tabindex="-1"></h2>' + button("close", t("关闭")) + '</header>' +
       '<section></section><footer><span role="status"></span>' + button("stop", t("停止所有程序"), "danger") + '</footer>');
     const $ = selector => dialog.querySelector(selector);
     const body = $("section"), status = $('[role="status"]'), stop = $('[data-lib="stop"]');
-    let snap, tool, busy = false, dirty = false, query = "", favorites = false, previousId;
+    let snap, tool, busy = false, dirty = false, query = "", favorites = false, previousId, inputs, editorSchema, cancelTask;
+    let preview, liveRunning = false, formVisible = false;
     document.body.appendChild(dialog);
     dialog.showModal();
     function say(message = "", error = false) {
@@ -39,6 +40,12 @@
       status.classList.toggle("bad", error);
     }
     function page(title, html) {
+      flows.reset();
+      inputs = null;
+      preview?.destroy();
+      preview = null;
+      liveRunning = false;
+      if (!busy) stop.hidden = true;
       dirty = false;
       say();
       $("#tlTitle").textContent = title;
@@ -48,7 +55,10 @@
     }
     async function task(fn, running = false) {
       if (busy) return;
+      preview?.cancel();
       busy = true;
+      cancelTask = typeof running === "function" ? running : null;
+      stop.textContent = cancelTask ? t("取消生成") : t("停止所有程序");
       stop.hidden = !running;
       if (running) say(t("运行中…"));
       let focus = document.activeElement;
@@ -57,16 +67,20 @@
       catch (error) { say(error.message, true); focus = error.field || focus; }
       finally {
         busy = false;
-        stop.hidden = true;
+        cancelTask = null;
+        stop.hidden = !liveRunning;
         body.inert = false;
         if (body.contains(focus)) focus.focus({ preventScroll: !status.classList.contains("bad") });
       }
     }
     async function leave(fn) {
-      if (busy || (dirty && !await PR.confirm({ title: t("放弃未保存的更改？"), ok: t("放弃"), danger: true }))) return;
+      if (busy || ((dirty || inputs?.editing()) && !await PR.confirm({ title: t("放弃未保存的更改？"), ok: t("放弃"), danger: true }))) return;
       fn();
     }
     function close() {
+      flows.reset();
+      preview?.destroy();
+      preview = null;
       dialog.close();
       dialog.remove();
       onClose?.();
@@ -87,9 +101,13 @@
         hint(snap.tools.length ? t("没有找到匹配的工具。") : t("还没有可复用的工具。"));
     }
     function list() {
-      page(t("工具库"), policy() + actions(button("new", t("新建工具"), "accent") +
+      inputs = null;
+      page(t("工具库"), policy() + actions(button("author", t("AI 制作工具"), "accent") +
+        button("plan", t("AI 推荐工具"), "line") +
+        button("new", t("新建工具"), "line") +
+        button("flows", t("工具组合"), "line") +
         button("import", t("导入工具"), "line") + '<input type="file" hidden accept=".json" id="tlFile">' +
-        (draft ? button("ask", t("请 AI 制作工具"), "line", !allowed("python") && !allowed("javascript")) : "") +
+        (draft ? button("ask", t("在讲解中制作工具"), "line", !allowed("python") && !allowed("javascript")) : "") +
         (snap.canUndoRemove ? button("undoRemove", t("撤销移除"), "line") : "")) +
         (!draft ? hint(t("也可以在习题讲解的“更多”菜单中请 AI 制作工具。")) : "") +
         '<div class="tl-search"><input class="input" type="search" id="tlSearch" placeholder="' +
@@ -106,17 +124,57 @@
         button("remove", t("移除"), "danger")) + api.toolMetaHtml(tool) +
         '<details><summary>' + esc(t("查看源代码")) + '</summary><pre>' + esc(tool.source) + '</pre><code>' +
         esc(tool.id) + '</code></details>' +
+        '<div id="tlOutputs"></div>' +
         actions('<label><input type="checkbox" id="tlFavorite"' + (tool.favorite ? " checked" : "") + '> ' + esc(t("收藏")) +
           '</label><label><input type="checkbox" id="tlDisabled"' + (tool.disabled ? " checked" : "") + '> ' +
           esc(t("停用工具")) + '</label><label class="tl-category">' + esc(t("分类")) +
           '<input class="input" id="tlCategory" maxlength="40" value="' + esc(tool.category) + '"></label>' +
           button("organize", t("保存设置"), "line")) +
-        '<hr>' + policy(tool.language) +
-        (snap.mode === "full" && enabled ? hint(t("试运行会在本机执行，可读写文件和访问网络。")) : "") +
-        '<label>' + esc(t("输入（JSON）")) + '<textarea class="input" id="tlInput" spellcheck="false">null</textarea></label>' +
+        '<hr><div id="tlRunPolicy"></div>' +
+        '<div id="tlInputs"></div>' +
         actions(button("try", t("试运行"), "accent", !enabled) +
+          '<label hidden><input type="checkbox" id="tlLive"> ' + esc(t("输入变化时自动运行")) + '</label>' +
           (draft ? button("use", t("请 AI 使用此工具"), "line", !enabled) : "")) +
-        '<pre id="tlResult" tabindex="0" hidden></pre>');
+        '<div id="tlPreview" hidden></div>');
+      const current = preview = PR.toolPreview.live({
+        host: $("#tlPreview"), say, read: () => inputs.read(),
+        execute: input => execute(input, true),
+        running(value) {
+          if (current !== preview) return;
+          liveRunning = value;
+          if (!busy) stop.hidden = !value;
+          updateTrial();
+        },
+      });
+      formVisible = false;
+      PR.toolLinks.outputs($("#tlOutputs"), tool);
+      updateRunPolicy();
+      inputs = PR.toolInput.mount($("#tlInputs"), tool, {
+        task, say, parse,
+        changed(editing, useForm) {
+          formVisible = !editing && useForm;
+          updateTrial(editing);
+          $('[data-lib="organize"]').disabled = editing;
+          preview.changed(false);
+        },
+        async saveSchema(inputSchema) {
+          tool = await api.callTools({ action: "setInputSchema", id: tool.id, inputSchema });
+          return tool;
+        },
+      });
+    }
+    function updateRunPolicy() {
+      $("#tlRunPolicy").innerHTML = policy(tool.language) +
+        (snap.mode === "full" ? hint(t("试运行会在本机执行，可读写文件和访问网络。")) : "");
+      updateTrial(false);
+    }
+    function updateTrial(editing = inputs?.editing()) {
+      const enabled = allowed(tool.language) && !tool.disabled;
+      $('[data-lib="try"]').disabled = editing || !enabled || liveRunning;
+      const toggle = $("#tlLive");
+      toggle.parentElement.hidden = !enabled || !formVisible || snap.mode !== "workspace" || snap.approval !== "auto";
+      if (toggle.parentElement.hidden) toggle.checked = false;
+      if (draft) $('[data-lib="use"]').disabled = !enabled;
     }
     function example(input = "", expected = "") {
       const index = $("#tlExamples").childElementCount + 1;
@@ -131,72 +189,120 @@
       $('[data-lib="add"]').disabled = n >= 5;
       $('[data-lib="less"]').disabled = n <= 1;
     }
-    function editor(data, revision = false) {
+    function readCases() {
+      return Array.from(body.querySelectorAll("#tlExamples fieldset"), row => {
+        const [input, expected] = row.querySelectorAll("textarea");
+        return { input: parse(input), expected: parse(expected) };
+      });
+    }
+    const flows = PR.toolFlow.create({ $, page, say, task, leave, button, actions, hint, back, policy,
+      parse, example, readCases, markDirty: () => { dirty = true; },
+      async refresh() {
+        const catalog = await api.callTools({ action: "flowCatalog" });
+        snap = api.normalize(catalog);
+        return catalog;
+      } });
+    const author = PR.toolAuthor.create({ $, page, say, task, button, actions, hint, back, policy, allowed, editor, readDraft, finish });
+    const planner = PR.toolPlan.create({ $, page, say, task, leave, button, actions, hint, back, policy, allowed,
+      example, readCases, problemText, author, flows, detail, markDirty: () => { dirty = true; } });
+    function editor(data, revision = false, generated = false) {
+      inputs = null;
+      editorSchema = data?.inputSchema;
       previousId = revision ? data.id : null;
       const language = data?.language || (snap.python ? "python" : "javascript");
-      page(revision ? t("创建修订版") : data ? t("导入工具") : t("新建工具"),
-        actions(back() + (revision ? button("original", t("返回原版")) : "")) +
-        (data && !revision ? hint(t("请先检查来源和代码。导入不会自动运行，请自行填写样例。")) : "") +
+      page(generated ? t("检查 AI 草稿") : revision ? t("创建修订版") : data ? t("导入工具") : t("新建工具"),
+        actions((generated ? author.navigation() : back()) + (revision ? button("original", t("返回原版")) : "")) +
+        (data && !revision && !generated ? hint(t("请先检查来源和代码。导入不会自动运行，请自行填写样例。")) : "") +
         '<label>' + esc(t("工具名称")) + '<input class="input" id="tlName" maxlength="80" value="' +
         esc(data?.name || "") + '"></label><label>' + esc(t("语言")) + '<select class="input" id="tlLang"' +
         (data ? " disabled" : "") + '><option value="python">Python</option><option value="javascript">JavaScript</option></select></label>' +
         '<div id="tlPolicy"></div><label>' + esc(t("源代码")) + '<textarea class="input" id="tlSource" spellcheck="false"></textarea></label>' +
         hint(t("从 inputData 读取输入，用 print 或 console.log 输出一个 JSON 值。")) +
+        (editorSchema ? '<label><input id="tlKeepForm" type="checkbox" checked> ' +
+          esc(t("沿用输入表单（取消勾选可从样例重新生成）")) + '</label>' : "") +
+        hint(t("输入为单个数字、文本、开关或简单对象时，会按样例自动创建表单。只保存字段名和类型。")) +
         '<div id="tlExamples"></div>' + actions(button("add", t("添加样例")) + button("less", t("移除最后一个样例"))) +
-        hint(t("在离线工作区验证 1–5 个样例。全部通过后保存，相同代码沿用已有工具。")) +
-        button("save", t("验证并保存"), "accent"));
+        (generated ? author.controls() :
+          hint(t("在离线工作区验证 1–5 个样例。全部通过后保存，相同代码沿用已有工具。")) +
+          button("save", t("验证并保存"), "accent")));
       $("#tlLang").value = language;
       $("#tlSource").value = data ? data.source : sample[language];
-      example(data ? "" : "3", data ? "" : "6");
+      if (generated) {
+        for (const c of data.cases) example(esc(JSON.stringify(c.input)), esc(JSON.stringify(c.expected)));
+        dirty = true;
+      } else example(data ? "" : "3", data ? "" : "6");
       updateEditor();
     }
     function updateEditor() {
       const language = $("#tlLang").value;
       $("#tlPolicy").innerHTML = policy(language);
-      $('[data-lib="save"]').disabled = !allowed(language) ||
+      $('[data-lib="save"], [data-lib="checkDraft"]').disabled = !allowed(language) ||
         !!(previousId && $("#tlSource").value === tool.source.replace(/\r\n?/g, "\n"));
     }
-    async function save() {
+    function readDraft() {
       const name = $("#tlName").value.trim(), source = $("#tlSource").value;
       if (!name || !source.trim()) throw new Error(t("请填写工具名称和源代码。"));
-      const cases = Array.from(body.querySelectorAll("fieldset"), row => {
-        const [input, expected] = row.querySelectorAll("textarea");
-        return { input: parse(input), expected: parse(expected) };
-      });
-      const saved = JSON.parse(result(await api.callTools({ action: "verifyAndSave", name, source, cases,
-        language: $("#tlLang").value, ...(previousId ? { baseId: previousId } : {}) })));
+      const cases = readCases();
+      const inputSchema = $("#tlKeepForm")?.checked ? editorSchema : undefined;
+      const mismatch = inputSchema ? cases.findIndex(c => !PR.toolSchema.matches(inputSchema, c.input)) : -1;
+      if (mismatch >= 0) throw new Error(t("样例 {n} 与输入表单不符。请修改输入或取消沿用表单。", { n: mismatch + 1 }));
+      return { name, source, cases, inputSchema, language: $("#tlLang").value, ...(previousId ? { baseId: previousId } : {}) };
+    }
+    async function save() {
+      await finish(JSON.parse(result(await api.callTools({ action: "verifyAndSave", ...readDraft() }))));
+    }
+    async function finish(saved) {
       const existing = snap.tools.some(x => x.id === saved.id);
       dirty = false;
       snap = api.normalize(await api.callTools({ action: "get" }));
       await detail(saved.id);
       say(existing ? t("验证通过，已打开相同代码的工具。") : t("验证通过，工具已保存。"));
     }
+    async function execute(input, live) {
+      return result(await api.callTools({ action: "tryTool", id: tool.id, input, live, expectedMode: snap.mode }));
+    }
     async function run() {
-      const output = $("#tlResult");
-      output.hidden = true;
-      const response = await api.callTools({ action: "tryTool", id: tool.id, input: parse($("#tlInput")), expectedMode: snap.mode });
-      output.textContent = result(response);
-      output.hidden = false;
-      output.scrollIntoView({ block: "nearest" });
+      preview.clear();
+      preview.show(await execute(inputs.read(), false));
+      $("#tlPreview").scrollIntoView({ block: "nearest" });
       say(t("运行完成"));
     }
     async function manage(action) {
       if (action === "remove" && !await api.confirmRemoval(tool)) return;
       const fields = action === "organize" ? { favorite: $("#tlFavorite").checked,
-        category: $("#tlCategory").value, disabled: $("#tlDisabled").checked } : {};
+        category: $("#tlCategory").value, disabled: $("#tlDisabled").checked,
+        units: PR.toolLinks.units($("#tlOutputs"), tool) } : {};
       snap = api.normalize(await api.callTools({ action, ...(action === "undoRemove" ? {} : { id: tool.id }), ...fields }));
       if (action === "organize") {
-        const input = $("#tlInput").value;
-        await detail(tool.id);
-        $("#tlInput").value = input;
+        const meta = snap.tools.find(x => x.id === tool.id);
+        if (!meta) return list();
+        tool = { ...meta, source: tool.source, inputSchema: tool.inputSchema, outputSchema: tool.outputSchema };
+        if (fields.units) {
+          tool = await api.callTools({ action: "detail", id: tool.id });
+          PR.toolLinks.outputs($("#tlOutputs"), tool);
+        }
+        $(".tool-meta").outerHTML = api.toolMetaHtml(tool);
+        $("#tlCategory").value = tool.category || "";
+        updateRunPolicy();
+        dirty = false;
         say(t("已保存"));
       } else list();
     }
-    dialog.addEventListener("cancel", e => { e.preventDefault(); leave(close); });
+    dialog.addEventListener("cancel", e => { e.preventDefault(); if (cancelTask) cancelTask(); else leave(close); });
     dialog.addEventListener("keydown", e => e.stopPropagation());
+    dialog.addEventListener("compositionend", e => {
+      if (e.target.closest("#tlInputs") && $("#tlLive").checked) preview.changed(true);
+    });
     dialog.addEventListener("input", e => {
+      if (e.target.closest("#tlFlowRun, #tlReplan")) return;
+      if ($("#tlPlanReview")) planner.invalidate();
+      if ($("#tlAuthor")) author.invalidate();
       if (e.target.id === "tlSearch") { query = e.target.value; rows(); }
-      else if (e.target.id !== "tlFile" && e.target.id !== "tlInput") dirty = true;
+      else if (e.target.id === "tlLive") {
+        if (!e.target.checked) { preview.cancel(); say(); }
+      }
+      else if (e.target.closest("#tlInputs")) preview.changed($("#tlLive").checked && !e.isComposing);
+      else if (e.target.id !== "tlFile") dirty = true;
       if (e.target.id === "tlSource" && previousId) updateEditor();
     });
     dialog.addEventListener("change", e => {
@@ -218,8 +324,15 @@
       const b = e.target.closest("[data-lib]");
       if (!b || b.disabled) return;
       const key = b.dataset.lib;
-      if (key === "stop") return void api.callTools({ action: "stop" }).catch(err => say(err.message, true));
+      if (key === "stop") {
+        if (cancelTask) return cancelTask();
+        if (preview) { $("#tlLive").checked = false; preview.cancel(); say(); }
+        return void api.callTools({ action: "stop" }).catch(err => say(err.message, true));
+      }
+      if (key === "close" && cancelTask) return cancelTask();
       if (busy) return;
+      if (key.startsWith("flow")) return flows.click(key, b);
+      if (key.startsWith("plan")) return planner.click(key, b);
       switch (key) {
         case "close": return leave(close);
         case "list": return leave(list);
@@ -235,9 +348,15 @@
         case "detail": return task(() => detail(b.dataset.id));
         case "original": return leave(() => task(() => detail(previousId)));
         case "new": return editor();
+        case "author": return author.start();
+        case "reviseRequest": return leave(author.revise);
+        case "generate": return author.generate(false);
+        case "repairDraft": return author.generate(true);
+        case "checkDraft": return task(author.check, true);
+        case "saveDraft": return task(author.save);
         case "edit": return leave(() => editor(tool, true));
-        case "add": dirty = true; return example();
-        case "less": dirty = true; $("#tlExamples").lastElementChild.remove(); return updateExamples();
+        case "add": dirty = true; author.invalidate(); planner.invalidate(); return example();
+        case "less": dirty = true; author.invalidate(); planner.invalidate(); $("#tlExamples").lastElementChild.remove(); return updateExamples();
         case "save": return task(save, true);
         case "try": return task(run, true);
         case "import": return $("#tlFile").click();

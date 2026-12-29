@@ -39,7 +39,7 @@ const copy = {
 function registerStudyTools({ app, ipcMain, dialog, trustedWindow, getWindow, jobBackend, getRuntimePath }) {
   const enabled = () => !!getWindow() && !getWindow().isDestroyed();
   const store = createStore(path.join(app.getPath("userData"), "study-tools"));
-  async function confirm({ policy, language, source, input, paper, signal, caseCount }) {
+  async function confirm({ policy, language, source, input, paper, signal, caseCount, step, total }) {
     if (!enabled() || signal?.aborted) return false;
     const locale = app.getLocale().toLowerCase();
     const t = /^zh-(tw|hk|hant)/.test(locale) ? copy.hant : copy[locale.split("-")[0]] || copy.en;
@@ -50,7 +50,8 @@ function registerStudyTools({ app, ipcMain, dialog, trustedWindow, getWindow, jo
     } else details.push(names.join(", "), policy.approval === "always" ? t[6] : t[7]);
     const { response } = await dialog.showMessageBox(getWindow(), {
       type: policy.mode === "full" ? "warning" : "question",
-      title: "Nuguna", message: caseCount ? t[10].replace("{n}", caseCount) : language ? t[1] : t[0],
+      title: "Nuguna", message: (step ? "(" + step + "/" + total + ") " : "") +
+        (caseCount ? t[10].replace("{n}", caseCount) : language ? t[1] : t[0]),
       detail: details.join("\n\n"),
       buttons: [t[2], t[3]], defaultId: 0, cancelId: 0, noLink: true, signal
     });

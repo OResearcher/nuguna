@@ -107,16 +107,107 @@ async function main() {
     })()`);
     assert.deepEqual(search, [0, 1, 1, true, true, true, true]);
     console.log("PASS search with an active IME and narrow revision rows");
+    win.setContentSize(370, 720);
     const library = await win.webContents.executeJavaScript(`(async () => {
       const doc = document.querySelector("#panes iframe").contentDocument;
+      const get = selector => doc.querySelector(selector);
+      const until = async test => {
+        for (let i = 0; i < 500; i++) {
+          if (test()) return;
+          await new Promise(done => setTimeout(done, 25));
+        }
+        throw Error("Tool form timeout " + test + " " + get(".tool-library footer")?.textContent);
+      };
       doc.querySelector(".tool-open").click();
-      for (let i = 0; i < 250 && !doc.querySelector("#tlInput"); i++)
-        await new Promise(done => setTimeout(done, 20));
+      await until(() => get("#tlInput"));
       const source = doc.querySelector(".tool-library details pre").textContent;
+      const output = get("#tlOutputs [data-unit]");
+      output.closest("details").open = true;
+      output.value = "m/s";
+      output.dispatchEvent(new doc.defaultView.Event("input", { bubbles: true }));
+      get('[data-lib="organize"]').click();
+      await until(() => get("#tlOutputs summary")?.textContent.includes("m/s") && !get(".tool-library section").inert);
+      const keys = [...doc.querySelectorAll("[data-field]")].map(el => el.dataset.field);
+      get('[data-field="L"]').value = "12";
+      get('[data-field="R"]').value = "3";
+      get("[data-form-mode]").click();
+      const values = JSON.parse(get("#tlInput").value);
+      get("[data-form-mode]").click();
+      get("[data-form-edit]").click();
+      const row = get(".tl-schema-row");
+      row.querySelectorAll("input")[1].value = "Length <L>";
+      const [unit,min,max,step] = row.querySelectorAll(".tl-limits input");
+      unit.value = "m"; min.value = "0"; max.value = "20"; step.value = "2";
+      get("[data-save-form]").click();
+      await until(() => get(".tl-slider"));
+      const slider = get(".tl-slider");
+      slider.value = "18";
+      slider.dispatchEvent(new doc.defaultView.Event("input", { bubbles:true }));
+      const field = get('[data-field="L"]');
+      const fits = get(".tool-library section").scrollWidth <= get(".tool-library section").clientWidth + 1;
+      const labeled = field.parentElement.textContent.includes("Length <L> (m)");
+      const run = get('[data-lib="try"]');
+      field.value = "19";
+      run.click();
+      await until(() => get(".tool-library footer .bad"));
+      field.value = "18";
+      run.click();
+      await until(() => get("#tlResult") && !get("#tlResult").hidden);
+      const result = get("#tlResult").textContent.trim();
       doc.querySelector('[data-lib="close"]').click();
-      return [source.length > 0, !!doc.querySelector("dialog.tool-library")];
+      return [source.length > 0, !!doc.querySelector("dialog.tool-library"), keys, values, labeled, fits, result];
     })()`);
-    assert.deepEqual(library, [true, false]);
+    assert.deepEqual(library, [true, false, ["L", "R"], { L: 12, R: 3 }, true, true, "6.0"]);
+    assert.equal(prompts, 14);
+    const updated = await tools.settings();
+    assert.equal(updated.history.length, view.history.length + 1);
+    console.log("PASS inferred input form, narrow layout, JSON round trip, slider, step validation and Python run");
+    const author = await win.webContents.executeJavaScript(`(async () => {
+      const lib = document.querySelector("#panes iframe").contentWindow;
+      const get = s => lib.document.querySelector(s);
+      const click = key => get('[data-lib="' + key + '"]').click();
+      const wait = async predicate => {
+        for (let i = 0; i < 500; i++) {
+          if (predicate() && !get(".tool-library section")?.inert) return;
+          await new Promise(done => setTimeout(done, 25));
+        }
+        throw Error("Author timeout " + predicate + " " + get(".tool-library footer")?.textContent);
+      };
+      const count = async () => (await lib.easyreadDesktop.studyTools({action:"get"})).tools.length;
+      lib.PR.toolLibrary.open();
+      await wait(() => get('[data-lib="author"]'));
+      click("author");
+      get("#tlDraftLanguage").value = "javascript";
+      get("#tlRequest").value = "triple cancel-this";
+      click("generate");
+      click("stop");
+      await wait(() => get("#tlRequest"));
+      get("#tlRequest").value = "triple";
+      click("generate");
+      await wait(() => get("#tlAuthor"));
+      const before = await count();
+      click("checkDraft");
+      await wait(() => get('[data-lib="repairDraft"]'));
+      click("repairDraft");
+      await wait(() => get("#tlSource").value.includes("* 3"));
+      const expected = get("#tlExamples label:last-child textarea").value;
+      click("checkDraft");
+      await wait(() => get('[data-lib="saveDraft"]'));
+      const preview = get("#tlReview [data-field]").value;
+      const pending = await count();
+      click("saveDraft");
+      await wait(() => get("#tlInputs"));
+      const after = await count();
+      const manual = get("#tlLive").parentElement.hidden;
+      click("close");
+      return [before, pending, after, expected, preview, manual];
+    })()`);
+    assert.deepEqual(author, [2, 2, 3, "12", "4", true]);
+    assert.equal(prompts, 16);
+    const created = await tools.settings();
+    assert.equal(created.history.length, updated.history.length + 2);
+    console.log("PASS cancel, generate, mismatch, repair with fixed cases, preview and save without rerunning");
+    win.setContentSize(900, 720);
     await win.loadURL(shellUrl(url, "/study/demo0study01"));
     const draft = await win.webContents.executeJavaScript(`(async () => {
       const until = async predicate => {
@@ -144,10 +235,21 @@ async function main() {
       await until(() => get('[data-lib="use"]'));
       get('[data-lib="use"]').click();
       await until(() => get("#stRedo"));
-      return [get("#stRedo").value.includes(id), !PR.study.jobFor("lesson", "p012-02")];
+      const prefilled = get("#stRedo").value.includes(id);
+      get('[data-more="close"]').click();
+      get("#stLesson [data-st-more]").click();
+      await until(() => get('[data-more="tools"]'));
+      get('[data-more="tools"]').click();
+      await until(() => get('[data-lib="plan"]') && !get(".tool-library > section").inert);
+      get('[data-lib="plan"]').click();
+      const blank = get("#tlGoal").value === "";
+      get('[data-lib="planProblem"]').click();
+      const copied = get("#tlGoal").value === PR.study.problem("p012-02").text;
+      if (!await PR.flushProgress()) throw Error("Workbook progress was not saved");
+      return [prefilled, !PR.study.jobFor("lesson", "p012-02"), blank, copied];
     })()`);
-    assert.deepEqual(draft, [true, true]);
-    assert.equal(prompts, 13);
+    assert.deepEqual(draft, [true, true, true, true]);
+    assert.equal(prompts, 16);
     console.log("PASS tool details, finder, and lesson draft without automatic execution");
     await tools.settings({ action: "set", policy: { mode: "off", approval: "always", python: false, javascript: false } });
     await win.loadURL(url + "/study/demo0study01");
@@ -162,13 +264,211 @@ async function main() {
       await until(() => window.PR?.study?.data);
       PR.study.go({ mode: "learn", problem: "p012-02", scene: "data" });
       await until(() => document.querySelector(".st-board [data-result-id] polyline"));
+      if (!await PR.flushProgress()) throw Error("Playback progress was not saved");
       const first = document.querySelector(".st-board [data-result-id] td");
       return [first.textContent, first.childElementCount, document.querySelectorAll(".st-board [data-result-id]").length];
     })()`);
     assert.deepEqual(played, ["<b>raw</b>", 0, 2]);
-    assert.equal((await tools.settings()).history.length, view.history.length);
-    assert.equal(prompts, 13);
+    assert.equal((await tools.settings()).history.length, created.history.length);
+    assert.equal(prompts, 16);
     console.log("PASS saved table and chart playback with execution disabled");
+    await tools.settings({ action: "set", policy: { mode: "workspace", approval: "auto", javascript: true, python: false } });
+    const saved = await tools.settings({ action: "verifyAndSave", language: "javascript", name: "Plot",
+      source: "const x = inputData; console.log(JSON.stringify(x < 0 ? [[0,0,0],[1,2,3]] : [[0,0],[1,x],[2,4*x]]));",
+      cases: [{ input: 2, expected: [[0,0],[1,2],[2,8]] }] });
+    assert.ok(saved.ok, saved.text);
+    const baseline = (await tools.settings()).history.length;
+    win.setContentSize(370, 720);
+    await win.loadURL(shellUrl(url));
+    const chart = await win.webContents.executeJavaScript(`(async () => {
+      const lib = document.querySelector("#panes iframe").contentWindow;
+      const get = s => lib.document.querySelector(s);
+      const wait = async predicate => {
+        for (let i = 0; i < 400; i++) {
+          if (predicate()) return;
+          await new Promise(done => setTimeout(done, 25));
+        }
+        throw Error("Chart timeout " + predicate + " " + get(".tool-library footer")?.textContent);
+      };
+      await wait(() => lib.PR?.toolLibrary);
+      lib.PR.toolLibrary.open(${JSON.stringify(JSON.parse(saved.text).id)});
+      await wait(() => get("#tlLive") && !get(".tool-library > section").inert);
+      const field = get("#tlInputs [data-field]");
+      const edit = value => {
+        field.value = value;
+        field.dispatchEvent(new lib.Event("input", { bubbles: true }));
+      };
+      edit(1);
+      get('[data-lib="try"]').click();
+      await wait(() => get("#tlPreview polyline"));
+      await wait(() => get("#tlPreview svg").viewBox.baseVal.width < 370);
+      const fits = () => {
+        const area = get(".tool-library > section");
+        return area.clientWidth > 0 && area.scrollWidth <= area.clientWidth + 1;
+      };
+      const narrow = fits();
+      const view = key => get('[data-view="' + key + '"]').click();
+      view("scatter");
+      const dots = get("#tlPreview svg").querySelectorAll(".br-dot").length;
+      view("bar");
+      const bars = get("#tlPreview svg").querySelectorAll(".br-bar").length;
+      view("table");
+      const last = () => get("#tlPreview tbody tr:last-child td:last-child")?.textContent;
+      const original = last();
+      view("raw");
+      const raw = get("#tlResult").textContent.trim();
+      view("table");
+      if (get("#tlLive").parentElement.hidden) throw Error("Missing live switch");
+      get("#tlLive").click();
+      edit(2); edit(3); edit(4);
+      await wait(() => last() === "16");
+      edit(-1);
+      await wait(() => get('[data-view="space"]'));
+      view("space");
+      await wait(() => get("#tlPreview .plot-stage canvas"));
+      const spaceFits = fits();
+      view("table");
+      const disposed = !get("#tlPreview .plot-root");
+      edit(42);
+      get('[data-lib="close"]').click();
+      const closed = !get("dialog.tool-library");
+
+      // Resolve a slow run only after a newer edit has already settled.
+      const host = lib.document.createElement("div");
+      host.hidden = true;
+      const requests = [];
+      let input = 0;
+      const slow = lib.PR.toolPreview.live({ host, read: () => ++input, say() {}, running() {},
+        execute: () => new Promise(done => requests.push(done)) });
+      slow.changed(true);
+      await wait(() => requests.length === 1);
+      slow.changed(true);
+      await new Promise(done => setTimeout(done, 450));
+      const serial = requests.length === 1;
+      requests[0]("1");
+      await wait(() => requests.length === 2);
+      const stale = host.hidden;
+      requests[1]("2");
+      await wait(() => !host.hidden && host.textContent === "2");
+      slow.destroy();
+      return [narrow, dots, bars, original, raw, spaceFits, disposed, closed, serial, stale];
+    })()`);
+    assert.deepEqual(chart, [true, 3, 3, "4", "[[0,0],[1,1],[2,4]]", true, true, true, true, true]);
+    assert.equal((await tools.settings()).history.length, baseline + 3);
+    console.log("PASS narrow line, scatter, bar, table, raw, live coalescing, lazy 3D and close");
+    await tools.settings({ action: "set", policy: { mode: "workspace", approval: "auto", javascript: true, python: true } });
+    // The IME search above selected v2. Use that same annotated revision.
+    const first = view.tools.find(tool => tool.language === "python" && tool.revision === 2);
+    const flow = await win.webContents.executeJavaScript(`(async () => {
+      const lib = document.querySelector("#panes iframe").contentWindow;
+      const get = s => lib.document.querySelector(s);
+      const click = key => get('[data-lib="' + key + '"]').click();
+      const wait = async predicate => {
+        for (let i = 0; i < 600; i++) {
+          if (predicate() && !get(".tool-library > section")?.inert) return;
+          await new Promise(done => setTimeout(done, 30));
+        }
+        throw Error("Flow timeout " + predicate + " " + get(".tool-library footer")?.textContent);
+      };
+      const change = (node, value) => {
+        node.value = value;
+        for (const type of ["input", "change"]) node.dispatchEvent(new lib.Event(type, { bubbles: true }));
+      };
+      lib.PR.toolLibrary.open();
+      await wait(() => get('[data-lib="flows"]'));
+      click("flows");
+      await wait(() => get("#tlFlows"));
+      click("flowNew");
+      change(get("#tlFlowName"), "Ratio → Plot");
+      click("flowAdd");
+      click("flowDrop");
+      const [a,b] = get("#tlSteps").querySelectorAll("select");
+      change(a, ${JSON.stringify(JSON.parse(saved.text).id)});
+      change(b, ${JSON.stringify(first.id)});
+      click("flowDown");
+      if (!get("#tlSteps .tl-mapping")?.textContent.includes("m/s")) throw Error("Missing link unit");
+      const [input, expected] = get("#tlExamples").querySelectorAll("textarea");
+      change(input, JSON.stringify({ L: 6, R: 2 }));
+      change(expected, "[[0,0],[1,3],[2,12]]");
+      click("flowSave");
+      await wait(() => get("#tlFlowRun"));
+      click("flows");
+      await wait(() => get('[data-lib="flowDetail"]'));
+      click("flowDetail");
+      await wait(() => get("#tlFlowRun"));
+      change(get('[data-field="L"]'), 12);
+      change(get('[data-field="R"]'), 3);
+      click("flowTry");
+      await wait(() => get("#tlPreview polyline"));
+      const area = get(".tool-library > section");
+      const fits = area.scrollWidth <= area.clientWidth + 1;
+      change(get("#tlOutputStep"), "0");
+      const ratio = get("#tlResult").textContent.trim();
+      change(get("#tlOutputStep"), "1");
+      const plot = !!get("#tlPreview polyline");
+      change(get('[data-field="L"]'), 14);
+      const cleared = get("#tlPreview").hidden;
+      click("close");
+      return [fits, ratio, plot, cleared, !get("dialog.tool-library")];
+    })()`);
+    assert.deepEqual(flow, [true, "4.0", true, true, true]);
+    assert.equal((await tools.settings()).history.length, baseline + 7);
+    console.log("PASS Python to JS flow, reorder, verification, reopen, intermediate result and chart");
+    const planned = await win.webContents.executeJavaScript(`(async () => {
+      const lib = document.querySelector("#panes iframe").contentWindow;
+      const get = s => lib.document.querySelector(s);
+      const click = key => get('[data-lib="' + key + '"]').click();
+      const wait = async predicate => {
+        for (let i = 0; i < 500; i++) {
+          if (predicate() && !get(".tool-library > section")?.inert) return;
+          await new Promise(done => setTimeout(done, 25));
+        }
+        throw Error("Plan timeout " + predicate + " " + get(".tool-library footer")?.textContent);
+      };
+      const history = async () => (await lib.easyreadDesktop.studyTools({ action: "get" })).history.length;
+      lib.PR.toolLibrary.open();
+      await wait(() => get('[data-lib="plan"]'));
+      const before = await history();
+      click("plan");
+      get("#tlGoal").value = "triple";
+      click("planFind");
+      await wait(() => get(".tl-candidates input:checked"));
+      click("planGenerate");
+      await wait(() => get("#tlPlanReview"));
+      const noRun = before === await history();
+      click("planVerify");
+      await wait(() => get("#tlShareCases"));
+      if (get("#tlShareCases").checked) throw Error("Example sharing should be off");
+      click("planRepair");
+      await wait(() => get('[data-lib="planCreate"]'));
+      click("planCreate");
+      await wait(() => get("#tlRequest"));
+      const seed = get("#tlRequest").value;
+      click("generate");
+      await wait(() => get("#tlAuthor"));
+      click("checkDraft");
+      await wait(() => get('[data-lib="saveDraft"]'));
+      click("saveDraft");
+      await wait(() => get("#tlPlanReview"));
+      const expected = get("#tlExamples label:last-child textarea").value;
+      const mapping = get("#tlPlanReview .tl-mapping");
+      if (!mapping?.textContent.includes("amount") || !get('[data-lib="planVerify"]').disabled)
+        throw Error("An input wrapper must be reviewed before verification");
+      get("#tlPlanReview .tl-link input").click();
+      const area = get(".tool-library > section");
+      const fits = area.scrollWidth <= area.clientWidth + 1;
+      click("planVerify");
+      await wait(() => get("#tlFlowRun"));
+      const manual = get("#tlPreview").hidden && await history() === before + 4;
+      get("#tlFlowInputs [data-field]").value = "4";
+      click("flowTry");
+      await wait(() => !get("#tlResult").hidden);
+      const final = get("#tlResult").textContent.trim();
+      click("close");
+      return [noRun, seed, expected, fits, manual, final];
+    })()`);
+    assert.deepEqual(planned, [true, "increment after triple", "7", true, true, "13"]);
+    console.log("PASS local selection, AI plan, mismatch, replan, new tool, reviewed mapping and manual run");
     proc.stdin.end("done\n");
     assert.equal(await finished, 0);
     const js = (source, timeoutMs = 5000) => runWorkspace({ language: "javascript", source,

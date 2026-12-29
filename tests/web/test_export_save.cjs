@@ -28,7 +28,7 @@ test('portable tools require a chosen destination and do not enable arbitrary JS
 
 test('tool files round-trip source only and reject injected settings or invalid code', async () => {
   let blob, filename;
-  const PR = { t:key=>key, chooseExportFile:async name => {
+  const PR = { t:key=>key, toolSchema:require('../../easyread/web/js/common/tool-schema.js'), chooseExportFile:async name => {
     filename = name;
     return { save: file => { blob = file; return 'saved'; } };
   }};
@@ -43,7 +43,13 @@ test('tool files round-trip source only and reject injected settings or invalid 
     await assert.rejects(PR.toolFile.read(new Blob([JSON.stringify({...data,...patch})])));
   }
   await assert.rejects(PR.toolFile.read(new Blob(['{'])));
-  await assert.rejects(PR.toolFile.read({size:400001}));
+  await assert.rejects(PR.toolFile.read({size:420001}));
+  const inputSchema = {kind:'scalar', fields:[{key:'', type:'number', min:0, max:100, unit:'m'}]};
+  await PR.toolFile.write({...source, inputSchema, disabled:true, checks:2});
+  const v2 = await PR.toolFile.read(blob);
+  assert.deepEqual({...v2}, {...source, inputSchema, format:'nuguna-tool', version:2});
+  for(const patch of [{version:1}, {inputSchema:null}, {inputSchema:{...inputSchema,mode:'full'}}, {disabled:false}])
+    await assert.rejects(PR.toolFile.read(new Blob([JSON.stringify({...v2,...patch})])));
 });
 
 test('desktop default directory preserves existing exports and needs no picker', async () => {

@@ -78,6 +78,27 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 
 `tryTool` 接受已保存的 `id`、JSON `input` 和界面显示的 `expectedMode`，模式已改变时拒绝运行。`verifyAndSave` 接受 `name`、`language`、`source`、`cases` 和可选的 `baseId`，全部样例通过后才保存。两者遵守执行权限和审批设置，返回 `{ok,text}`。验证保存成功时 text 是工具元数据的 JSON，样例不符时 ok 为 false，text 是下述验证报告的 JSON。
 
+`tryTool` 的可选字段 `live: true` 标记表单修改触发的自动运行。主进程要求当前权限为 `mode: "workspace"` 且 `approval: "auto"`，否则拒绝。界面等待输入暂停 350 毫秒，同一窗口一次执行一个预览，忽略过期结果。图表、表格和原始输出使用同一次响应，切换视图不触发 IPC。
+
+桌面工具库的组合操作通过同一 IPC 调用，仅供用户操作。不会进入 AI 的工具列表。
+
+工具推荐先调用桌面 IPC `planCandidates`，按 `task` 在本机查找，返回 `{languages,matches,tools}`。只列出已启用且当前有权运行的工具，前 `matches` 项为排名靠前的匹配项（最多 10 项）。发送前由用户选择，界面用从 1 开始的连续编号代替存储 ID。
+
+带 `X-Token` 的 `POST /api/study/tool-plan` 接收 UUID `requestId`、1–1200 字的 `request`、非空 `languages` 和 0–20 个 `tools`。每项为 `{key,name,language,checks?,revision?,inputs?,outputs?}`。已知的输入和输出分别为 1–24 个 `{key,type,unit?}`，单个值使用空键。单位只适用于数字。标签、范围、选项和样例不在字段摘要内。返回 `{name,steps,cases,model}`。1–8 个步骤分别为已有工具的 `{key}` 或待制作工具的 `{language,request}`，新工具最多 3 个。初次返回 1–5 个样例。计划和工具草稿共用并发上限、超时和取消接口，服务端不执行计划。
+
+重新设计时另传 `repair:{steps,step,failedCase?,reason,cases?}`，步骤和样例从 1 开始，原因限 1–300 字。仅在执行前第 2 步或后续步骤连接失败时省略 failedCase，此时原因限 ambiguous 或 incompatible。只有用户选择分享时才附带原样例。返回值省略 `cases`，桌面端保留原样例。单步计划使用 IPC `verifyPlanTool` 传入 `id` 与 `cases`，验证成功返回 `{ok:true,passed}`，不另存组合。多步计划使用 `verifyAndSaveFlow`。
+
+- `flowCatalog` 返回带有字段摘要的本机设置快照。与 `planCandidates` 一样，已知字段按 inputs 和 outputs 返回。普通设置快照和 AI 工具列表不带摘要。
+- `listFlows` 返回组合数组，`flowDetail` 接收 `id`，返回组合和按步骤排列的 `tools`（含源码，缺失时为 null）。`removeFlow` 接收 `id`，返回是否移除。
+- `verifyAndSaveFlow` 接收 `name`、有序工具 ID 数组 `steps` 、与工具验证相同的 `cases` 和界面核对的 `links`（每对相邻步骤一项，未知时为 null，格式见数据格式）。主进程在执行前重新计算并比对连接。只在离线工作区执行。每一步按整组输入请求一次审批，每个样例独立执行，最后一步与预期值比较。全部通过返回 `{ok:true,flow}`。
+- `tryFlow` 接收已保存的 `id`、`input` 和必填的当前 `expectedMode`，返回 `{ok:true,outputs}`。每项为该步骤原始输出字符串。各步输入输出均须是单个 JSON 值，最大 64 KiB、深度 16、数字绝对值不超过 2⁵³−1。每次调用上限 20 秒。组合与单工具共用两个执行名额和停止操作。失败响应 `{ok:false,text,step?,failedCase?}` 中步骤与样例序号从 1 开始。
+
+`detail` 可返回 `inputSchema` 和 `outputSchema`。仅从通过验证的预期输出推断输出结构。`organize` 可附带按输出字段顺序排列的 `units` 数组，数字字段可填单位，其他字段或未指定时用 null。通过 `setInputSchema` 提交 `id` 和 `inputSchema`，传 null 移除表单，返回更新后的详情。只有工具详情包含此字段。`verifyAndSave` 的可选 `inputSchema` 必须与全部样例匹配。省略或传 null 时和 AI 的 `verify` → `save` 一样，从通过的样例推断表单。重复保存同一源码保留已有表单。表单仅辅助录入，直接提交 JSON 的 `tryTool` 和 AI 调用沿用原权限与输入协议。
+
+工具库的 AI 制作入口使用带 `X-Token` 的 `POST /api/study/tool-draft`。提交 UUID `requestId`、1–1200 字的 `request` 和 `language`（python 或 javascript）。返回 `{name,language,source,cases,inputSchema?,model}`。修正时另传 `repair: {source,cases,failedCase,reason}`，样例序号从 1 开始，返回 `{language,source,cases,model}`，保留原样例。使用设置中的讲解模型，最多同时处理两份草稿，每份限时五分钟。不可用的回答会再尝试一次。`POST /api/study/tool-draft-cancel` 提交同一 `requestId`，返回 `{cancelled}`。取消后原请求返回 `{cancelled:true}`。HTTP 接口不运行或保存生成的代码。
+
+桌面 IPC `verifyDraft` 沿用 `verifyAndSave` 参数和离线验证。通过后返回验证报告和一次性 `ticket`。`saveDraft` 需要同一份草稿及其 `ticket`，十分钟后失效。停止程序、修改权限、退出应用或验证缓存被淘汰后须重验。保存只消费验证凭据，不重复运行代码。
+
 桌面端的可选工具 `program` 支持以下参数。
 
 - `suggest` 用 `task`（去除首尾空白后 1–160 字）按名称、ID 和关键词匹配当前允许的工具。返回权限和最多 5 项 `tools` 元数据。匹配程度相同时优先已通过样例的工具，同一系列优先新版本。不会执行程序。

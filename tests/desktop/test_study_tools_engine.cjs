@@ -418,6 +418,54 @@ test("the desktop bridge never accepts execution requests or untrusted frames", 
 const examples = [{ input: null, expected: 42 }, { input: { n: 7 }, expected: 42 }];
 const authored = { action: "verifyAndSave", language: "python", source: "print(42)", name: "Authored", cases: examples };
 
+test("draft preview and single-use save are bound to the exact reviewed code, schema and examples", async t => {
+  const { engine, calls, set } = await setup(t);
+  await set({ mode: "full" });
+  const draft = { ...authored, action: "verifyDraft", cases: [{ input: 6, expected: 42 }],
+    inputSchema: { kind: "scalar", fields: [{ key: "", type: "number" }] } };
+  const preview = await engine.settings(draft);
+  assert.ok(preview.ticket);
+  assert.equal(JSON.parse(preview.text).passed, 1);
+  assert.deepEqual((await engine.settings()).tools, []);
+  const save = patch => engine.settings({ ...draft, action: "saveDraft", ticket: preview.ticket, ...patch });
+  for (const patch of [{ ticket: undefined }, { name: "New" }, { source: "print(7)" }, { language: "javascript" },
+    { inputSchema: null }, { baseId: "a".repeat(64) }, { cases: [{ input: 100, expected: 42 }] }])
+    assert.equal((await save(patch)).ok, false);
+  const concurrent = await Promise.all([save(), save()]);
+  assert.deepEqual(concurrent.map(r => r.ok), [true, false]);
+  assert.equal((await save()).ok, false);
+  assert.deepEqual(calls, ["workspace"]);
+  assert.equal((await engine.settings()).tools.length, 1);
+});
+
+test("draft verification tickets expire on stop, policy change and timeout", async t => {
+  const { engine, set } = await setup(t);
+  await set();
+  for (const invalidate of [() => engine.stop(), () => set({ mode: "full" }), () => {
+    const now = Date.now();
+    t.mock.method(Date, "now", () => now + 610000);
+  }]) {
+    const { ticket } = await engine.settings({ ...authored, action: "verifyDraft" });
+    assert.ok(ticket);
+    await invalidate();
+    assert.equal((await engine.settings({ ...authored, action: "saveDraft", ticket })).ok, false);
+  }
+  assert.deepEqual((await engine.settings()).tools, []);
+});
+
+test("draft failure reports the failing index without granting a save or exposing exceptions", async t => {
+  const { engine, set } = await setup(t, { workspace: async ({ input }) => {
+    if (input) throw Error("PRIVATE");
+    return "42";
+  } });
+  await set();
+  const result = await engine.settings({ ...authored, action: "verifyDraft" });
+  assert.equal(result.ok, false);
+  assert.equal(result.ticket, undefined);
+  assert.equal(JSON.parse(result.text).failedCase, 2);
+  assert.doesNotMatch(result.text, /PRIVATE/);
+});
+
 test("a stale workspace button cannot run a saved tool on the host after a policy change", async t => {
   const { engine, set, calls, dir } = await setup(t);
   const { id } = await createStore(dir).save({ name: "Saved", language: "python", source: "print(42)" });
@@ -426,6 +474,19 @@ test("a stale workspace button cannot run a saved tool on the host after a polic
   assert.equal(reply.ok, false);
   assert.match(reply.text, /mode changed/);
   assert.deepEqual(calls, []);
+});
+
+test("live previews require the current offline auto-approval policy even with a stale renderer", async t => {
+  const { set, engine, dir, calls } = await setup(t);
+  const { id } = await createStore(dir).save({ name: "Preview", language: "python", source: "print(42)" });
+  const preview = () => engine.settings({ action: "tryTool", id, live: true });
+  await set({ approval: "auto" });
+  assert.equal((await preview()).ok, true);
+  await set();
+  assert.equal((await preview()).ok, false);
+  await set({ mode: "full", approval: "auto" });
+  assert.equal((await preview()).ok, false);
+  assert.deepEqual(calls, ["workspace"]);
 });
 
 test("the settings page tries saved tools only, under the same policy, approval and history", async t => {
@@ -587,4 +648,65 @@ test("the approval dialog for a settings run names no workbook", async t => {
   assert.deepEqual(result, { ok: false, text: "Permission declined", blocked: true });
   assert.match(shown[0], /python\n\nprint\(42\)/);
   assert.doesNotMatch(shown[0], /undefined|문제집/);
+});
+
+const formCases = [{ input: { word: "PRIVATE-A", n: 1234567 }, expected: 42 }, { input: { word: "PRIVATE-B", n: 7654321 }, expected: 42 }];
+const inferredForm = { kind: "object", fields: [{ key: "word", type: "string" }, { key: "n", type: "number" }] };
+const detailOf = async (engine, result) => engine.settings({ action: "detail", id: JSON.parse(result.text).id });
+
+test("checked saves keep the form shared by the examples, never the examples", async t => {
+  const { run, set, engine, dir } = await setup(t);
+  await set({ approval: "auto" });
+  await run({ action: "verify", cases: formCases });
+  const agent = await run(checkedSave);
+  assert.doesNotMatch(agent.text, /inputSchema/);
+  assert.deepEqual((await detailOf(engine, agent)).inputSchema, inferredForm);
+  const own = await engine.settings({ ...authored, source: "print(6*7)", cases: formCases });
+  assert.deepEqual((await detailOf(engine, own)).inputSchema, inferredForm);
+  assert.doesNotMatch(await fs.readFile(path.join(dir, "study-tools.json"), "utf8"), /PRIVATE|1234567|7654321/);
+  const listed = await run({ action: "list", language: undefined, source: undefined });
+  assert.doesNotMatch(JSON.stringify([await engine.settings(), listed]), /inputSchema/);
+
+  // Mixed shapes and ordinary runs leave the plain JSON input.
+  const mixed = await engine.settings({ ...authored, source: "print(42) # mixed" });
+  assert.equal(mixed.ok, true, mixed.text);
+  assert.equal(Object.hasOwn(await detailOf(engine, mixed), "inputSchema"), false);
+  await run({ source: "print(42) # run", input: { n: 1 } });
+  const plain = await run({ action: "save", name: "Plain", source: "print(42) # run" });
+  assert.equal(Object.hasOwn(await detailOf(engine, plain), "inputSchema"), false);
+});
+
+test("an authored form must be valid and fit every example before anything runs", async t => {
+  const { set, engine, calls } = await setup(t);
+  await set({ approval: "auto" });
+  const inputSchema = { kind: "object", fields: [{ key: "n", type: "number", label: "개수", min: 0, max: 10 }] };
+  const save = patch => engine.settings({ ...authored, cases: [{ input: { n: 1 }, expected: 42 }, { input: { n: 2 }, expected: 42 }],
+    inputSchema, ...patch });
+  const misfit = await save({ cases: [{ input: { n: 1 }, expected: 42 }, { input: { n: 99 }, expected: 42 }] });
+  assert.deepEqual(misfit, { ok: false, text: "Example 2 does not fit the input form" });
+  for (const patch of [{ inputSchema: {} }, { inputSchema: "x" }, { cases: undefined }]) assert.equal((await save(patch)).ok, false);
+  assert.deepEqual(calls, []);
+  assert.deepEqual((await engine.settings()).tools, []);
+  const saved = await save();
+  assert.equal(saved.ok, true, saved.text);
+  assert.deepEqual((await detailOf(engine, saved)).inputSchema, inputSchema);
+  // null asks for the inferred form, and a tool keeps the form it already has.
+  const inferred = await save({ source: "print(6*7)", inputSchema: null });
+  assert.deepEqual((await detailOf(engine, inferred)).inputSchema, { kind: "object", fields: [{ key: "n", type: "number" }] });
+  assert.deepEqual((await detailOf(engine, await save({ inputSchema: null }))).inputSchema, inputSchema);
+});
+
+test("setInputSchema edits any saved tool and never limits what it can run", async t => {
+  const inputs = [];
+  const { set, engine, dir, run } = await setup(t, { workspace: async ({ input }) => { inputs.push(input); return "42"; } });
+  const saved = await createStore(dir).save({ name: "Old", language: "python", source: "print(42)" });
+  const edit = inputSchema => engine.settings({ action: "setInputSchema", id: saved.id, inputSchema });
+  assert.deepEqual(await edit(inferredForm), { ...saved, source: "print(42)", inputSchema: inferredForm });
+  await assert.rejects(edit(undefined), /schema/);
+  await assert.rejects(edit({ kind: "object" }), /schema/);
+  await set({ approval: "auto" });
+  assert.equal((await engine.settings({ action: "tryTool", id: saved.id, input: [1, { deep: null }] })).ok, true);
+  assert.equal((await run({ toolId: saved.id, source: undefined, language: undefined, input: "anything" })).ok, true);
+  assert.deepEqual(inputs, [[1, { deep: null }], "anything"]);
+  assert.deepEqual(await edit(null), { ...saved, source: "print(42)" });
 });

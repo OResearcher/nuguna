@@ -4,8 +4,11 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
+const { normalize } = require("../../easyread/web/js/common/tool-schema.js");
+const { normalizeLink, summary } = require("../../easyread/web/js/common/tool-contract.js");
 
 const STATE_FILE = "study-tools.json";
+const FLOW_FILE = "study-flows.json";
 const STATE_VERSION = 1;
 const MAX_SOURCE_BYTES = 64 * 1024;
 const MAX_NAME_CHARS = 80;
@@ -13,6 +16,10 @@ const MAX_CATEGORY_CHARS = 40;
 const MAX_TOOLS = 200;
 const MAX_HISTORY = 50;
 const MAX_STATE_BYTES = 64 * 1024 * 1024;
+const MIN_STEPS = 2;
+const MAX_STEPS = 8;
+const MAX_FLOWS = 100;
+const MAX_FLOW_BYTES = 24 * 1024 * 1024; // 100 flows × 7 links × 24 pairs of field names and units
 const LANGUAGES = new Set(["python", "javascript"]);
 const MODES = new Set(["off", "workspace", "full"]);
 const APPROVALS = new Set(["always", "auto"]);
@@ -131,25 +138,37 @@ function validateStatus(value) {
   return value;
 }
 
+// A form only helps typing an input. A damaged one is left out, so it can
+// never lock the user out of the tool or the library.
+function readableSchema(value, key) {
+  try {
+    return { [key]: normalize(value[key]) };
+  } catch {
+    return {};
+  }
+}
+
 function validateTool(value) {
   if (!isPlainObject(value)) throw stateError("tool");
+  const schemas = ["inputSchema", "outputSchema"].filter(key => Object.hasOwn(value, key));
   const hasChecks = Object.prototype.hasOwnProperty.call(value, "checks");
   const hasRevision = Object.prototype.hasOwnProperty.call(value, "revision");
   const hasBaseId = Object.prototype.hasOwnProperty.call(value, "baseId");
   const checked = hasChecks || hasRevision || hasBaseId;
   const arranged = ORGANIZE_KEYS.filter((key) => Object.prototype.hasOwnProperty.call(value, key));
   const keys = !checked ? TOOL_KEYS : hasBaseId ? CHECKED_TOOL_BASE_KEYS : CHECKED_TOOL_KEYS;
-  if (!hasExactKeys(value, [...keys, ...arranged])) throw stateError("tool");
+  if (!hasExactKeys(value, [...keys, ...arranged, ...schemas])) throw stateError("tool");
   const organized = organization(value);
   if (arranged.some((key) => value[key] !== organized[key])) throw stateError("tool");
   if (organized.category !== undefined && validateCategory(organized.category) !== organized.category)
     throw stateError("tool");
+  const extras = Object.assign(organized, ...schemas.map(key => readableSchema(value, key)));
   if (typeof value.id !== "string" || !ID_PATTERN.test(value.id)) throw stateError("tool id");
   const name = validateName(value.name);
   const language = validateLanguage(value.language);
   const source = validateSource(value.source);
   if (value.id !== toolId(language, source)) throw stateError("tool id mismatch");
-  if (!checked) return { id: value.id, name, language, source, ...organized };
+  if (!checked) return { id: value.id, name, language, source, ...extras };
   let checks;
   let revision;
   let baseId;
@@ -162,7 +181,7 @@ function validateTool(value) {
   }
   const tool = { id: value.id, name, language, source, checks, revision };
   if (hasBaseId) tool.baseId = baseId;
-  return { ...tool, ...organized };
+  return { ...tool, ...extras };
 }
 
 function validateHistoryEntry(value, persisted = false) {
@@ -178,6 +197,56 @@ function validateHistoryEntry(value, persisted = false) {
 
 function timeValue(entry) {
   return typeof entry.time === "number" ? entry.time : Date.parse(entry.time);
+}
+
+function flowError(reason) {
+  return new Error(`Invalid persisted study flows state: ${reason}`);
+}
+
+function validateSteps(value) {
+  if (!Array.isArray(value) || value.length < MIN_STEPS || value.length > MAX_STEPS) throw new Error("Invalid flow steps");
+  return Array.from(value, (id) => {
+    if (typeof id !== "string" || !ID_PATTERN.test(id)) throw new Error("Invalid flow steps");
+    return id;
+  });
+}
+
+// A flow runs saved tools in order, each on the previous output. The same tool may repeat.
+function validateFlow(value) {
+  if (!isPlainObject(value)) throw new Error("Invalid flow");
+  const flow = { name: validateName(value.name), steps: validateSteps(value.steps), checks: validateChecks(value.checks) };
+  if (value.links !== undefined) {
+    if (!Array.isArray(value.links) || value.links.length !== flow.steps.length - 1) throw new Error("Invalid tool link");
+    const links = Array.from(value.links, link => link === null ? null : normalizeLink(link));
+    if (links.some(Boolean)) flow.links = links;
+  }
+  return flow;
+}
+
+function flowId({ name, steps, links }) {
+  const identity = links ? [name, steps, links] : [name, steps];
+  return createHash("sha256").update(JSON.stringify(identity), "utf8").digest("hex");
+}
+
+function validateFlows(value) {
+  if (!isPlainObject(value) || !hasExactKeys(value, ["version", "flows"])) throw flowError("schema");
+  if (value.version !== STATE_VERSION) throw flowError("version");
+  if (!Array.isArray(value.flows) || value.flows.length > MAX_FLOWS) throw flowError("flows");
+  const seen = new Set();
+  const flows = value.flows.map((item) => {
+    if (!isPlainObject(item) || !hasExactKeys(item, ["id", "name", "steps", "checks",
+      ...(Object.hasOwn(item, "links") ? ["links"] : [])])) throw flowError("flow");
+    let flow;
+    try {
+      flow = validateFlow(item);
+    } catch {
+      throw flowError("flow");
+    }
+    if (item.name !== flow.name || item.id !== flowId(flow) || seen.has(item.id)) throw flowError("flow id");
+    seen.add(item.id);
+    return { id: item.id, ...flow };
+  });
+  return { version: STATE_VERSION, flows };
 }
 
 function newestFirst(entries) {
@@ -261,6 +330,17 @@ function hasBaseCycle(tools, id, baseId) {
 // Puts a tool into the state, or finds the one already there. It throws exactly
 // when saving would, so the same rules can be asked before any code runs.
 function place(state, input) {
+  const placed = placeTool(state, input);
+  // Re-verifying identical code must preserve user-entered units and forms.
+  for (const key of ["inputSchema", "outputSchema"]) {
+    if (input[key] == null || placed.tool[key]) continue;
+    placed.tool[key] = normalize(input[key]);
+    placed.changed = true;
+  }
+  return placed;
+}
+
+function placeTool(state, input) {
   if (!isPlainObject(input)) throw new Error("Invalid tool");
   const name = validateName(input.name);
   const language = validateLanguage(input.language);
@@ -310,53 +390,41 @@ function place(state, input) {
   return { tool, changed: true };
 }
 
-function createStore(dir) {
-  if (typeof dir !== "string" || !dir.trim()) throw new TypeError("Store directory must be a non-empty path");
-  const root = path.resolve(dir);
-  fs.mkdirSync(root, { recursive: true });
-  const file = path.join(root, STATE_FILE);
-  let queue = Promise.resolve();
-  // The last removed tool and its position, kept only in memory for one undo.
-  let removed = null;
+// One JSON file, read through its validator and replaced as a whole or not at all.
+function stateFile(root, name, { maxBytes, empty, validate, error }) {
+  const file = path.join(root, name);
 
-  // All operations run one at a time so read-modify-write updates never race.
-  function enqueue(task) {
-    const result = queue.then(task);
-    queue = result.then(() => undefined, () => undefined);
-    return result;
-  }
-
-  async function readState() {
+  async function read() {
     let stat;
     try {
       stat = await fs.promises.stat(file);
-    } catch (error) {
-      if (error && error.code === "ENOENT") return defaultState();
-      throw error;
+    } catch (cause) {
+      if (cause && cause.code === "ENOENT") return empty();
+      throw cause;
     }
-    if (!stat.isFile()) throw stateError("not a file");
-    if (stat.size > MAX_STATE_BYTES) throw stateError("too large");
+    if (!stat.isFile()) throw error("not a file");
+    if (stat.size > maxBytes) throw error("too large");
     let raw;
     try {
       raw = await fs.promises.readFile(file, "utf8");
-    } catch (error) {
-      if (error && error.code === "ENOENT") return defaultState();
-      throw error;
+    } catch (cause) {
+      if (cause && cause.code === "ENOENT") return empty();
+      throw cause;
     }
     let parsed;
     try {
       parsed = JSON.parse(raw);
     } catch {
-      throw stateError("not valid JSON");
+      throw error("not valid JSON");
     }
-    return validateState(parsed);
+    return validate(parsed);
   }
 
-  async function writeState(state) {
+  async function write(state) {
     const data = `${JSON.stringify(state)}\n`;
-    if (Buffer.byteLength(data, "utf8") > MAX_STATE_BYTES) throw new Error("Study tools state exceeds size limit");
+    if (Buffer.byteLength(data, "utf8") > maxBytes) throw new Error("Study tools state exceeds size limit");
     await fs.promises.mkdir(root, { recursive: true });
-    const temp = path.join(root, `.${STATE_FILE}.${process.pid}.${randomUUID()}.tmp`);
+    const temp = path.join(root, `.${name}.${process.pid}.${randomUUID()}.tmp`);
     let handle = null;
     try {
       handle = await fs.promises.open(temp, "wx", 0o600);
@@ -368,12 +436,12 @@ function createStore(dir) {
         try {
           await fs.promises.rename(temp, file);
           break;
-        } catch (error) {
-          if (attempt >= 9 || !error || !["EPERM", "EACCES", "EBUSY"].includes(error.code)) throw error;
+        } catch (cause) {
+          if (attempt >= 9 || !cause || !["EPERM", "EACCES", "EBUSY"].includes(cause.code)) throw cause;
           await new Promise((resolve) => setTimeout(resolve, 20 * (attempt + 1)));
         }
       }
-    } catch (error) {
+    } catch (cause) {
       if (handle) {
         try {
           await handle.close();
@@ -386,15 +454,40 @@ function createStore(dir) {
       } catch {
         // The temporary file may not have been created or was already renamed.
       }
-      throw error;
+      throw cause;
     }
   }
 
+  return { read, write };
+}
+
+function createStore(dir) {
+  if (typeof dir !== "string" || !dir.trim()) throw new TypeError("Store directory must be a non-empty path");
+  const root = path.resolve(dir);
+  fs.mkdirSync(root, { recursive: true });
+  let queue = Promise.resolve();
+  // The last removed tool and its position, kept only in memory for one undo.
+  let removed = null;
+
+  // All operations run one at a time so read-modify-write updates never race.
+  function enqueue(task) {
+    const result = queue.then(task);
+    queue = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
+  const { read: readState, write: writeState } = stateFile(root, STATE_FILE,
+    { maxBytes: MAX_STATE_BYTES, empty: defaultState, validate: validateState, error: stateError });
+  // Flows live in their own file: damage or a change of format there never reaches the tools.
+  const { read: readFlows, write: writeFlows } = stateFile(root, FLOW_FILE,
+    { maxBytes: MAX_FLOW_BYTES, empty: () => ({ version: STATE_VERSION, flows: [] }), validate: validateFlows, error: flowError });
+
   return {
-    async snapshot() {
+    async snapshot({ contracts = false } = {}) {
       return enqueue(async () => {
         const { policy, tools, history } = await readState();
-        return { ...policy, tools: tools.map(tool => ({ ...metadata(tool), ...organization(tool) })), history,
+        return { ...policy, tools: tools.map(tool => ({ ...metadata(tool), ...organization(tool),
+          ...(contracts && summary(tool)) })), history,
           canUndoRemove: removed !== null && !tools.some(tool => tool.id === removed.tool.id) };
       });
     },
@@ -487,12 +580,89 @@ function createStore(dir) {
         const state = await readState();
         const tool = state.tools.find((item) => item.id === id);
         if (!tool) throw new Error("Tool not found");
-        if (ORGANIZE_KEYS.some((key) => tool[key] !== next[key])) {
+        if (input.units !== undefined) {
+          // Only annotate verified fields. The caller cannot replace the shape.
+          const schema = tool.outputSchema;
+          if (!schema || !Array.isArray(input.units) || input.units.length !== schema.fields.length)
+            throw new Error("Invalid output units");
+          schema.fields.forEach((field, i) => {
+            delete field.unit;
+            if (input.units[i] !== null) field.unit = input.units[i];
+          });
+          tool.outputSchema = normalize(schema);
+        }
+        if (input.units !== undefined || ORGANIZE_KEYS.some((key) => tool[key] !== next[key])) {
           for (const key of ORGANIZE_KEYS) delete tool[key];
           Object.assign(tool, next);
           await writeState(state);
         }
         return { ...metadata(tool), ...next };
+      });
+    },
+
+    // null removes the form. Returns the same detail as get.
+    async setInputSchema(id, schema) {
+      return enqueue(async () => {
+        if (schema === undefined) throw new Error("Missing input schema");
+        const next = schema === null ? undefined : normalize(schema);
+        const state = await readState();
+        const tool = state.tools.find((item) => item.id === id);
+        if (!tool) throw new Error("Tool not found");
+        if (next) tool.inputSchema = next;
+        else delete tool.inputSchema;
+        await writeState(state);
+        return { ...tool };
+      });
+    },
+
+    // Every step's tool in order from one read, so a flow never mixes two states of the library.
+    // A missing tool is null; a disabled one is returned as it is.
+    async getSteps(steps) {
+      return enqueue(async () => {
+        if (!Array.isArray(steps) || steps.length > MAX_STEPS) throw new Error("Invalid flow steps");
+        const { tools } = await readState();
+        return Array.from(steps, (id) => {
+          const tool = tools.find((item) => item.id === id);
+          return tool ? { ...tool } : null;
+        });
+      });
+    },
+
+    async listFlows() {
+      return enqueue(async () => (await readFlows()).flows);
+    },
+
+    async saveFlow(input) {
+      return enqueue(async () => {
+        const flow = validateFlow(input);
+        const { tools } = await readState();
+        for (const step of flow.steps) {
+          const tool = tools.find((item) => item.id === step);
+          if (!tool) throw new Error("Flow tool not found");
+          if (tool.disabled) throw new Error("Flow tool is disabled");
+        }
+        const state = await readFlows();
+        const saved = { id: flowId(flow), ...flow };
+        const index = state.flows.findIndex((item) => item.id === saved.id);
+        // Different mappings must never silently replace an existing flow.
+        if (index >= 0 && state.flows[index].checks === saved.checks) return saved;
+        if (index >= 0) state.flows[index] = saved;
+        else {
+          if (state.flows.length >= MAX_FLOWS) throw new Error("Too many study flows");
+          state.flows.push(saved);
+        }
+        await writeFlows(state);
+        return saved;
+      });
+    },
+
+    async removeFlow(id) {
+      return enqueue(async () => {
+        const state = await readFlows();
+        const flows = state.flows.filter((item) => item.id !== id);
+        if (flows.length === state.flows.length) return false;
+        await writeFlows({ ...state, flows });
+        return true;
       });
     },
 
@@ -515,4 +685,4 @@ function createStore(dir) {
   };
 }
 
-module.exports = { createStore, validatePolicy, metadata };
+module.exports = { createStore, validatePolicy, validateFlow, metadata };

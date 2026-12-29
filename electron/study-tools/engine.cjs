@@ -3,6 +3,8 @@ const { createHash, randomUUID } = require("node:crypto");
 const { validatePolicy, metadata } = require("./store.cjs");
 const { validateCases, verifyCases } = require("./verify.cjs");
 const { recommendTools } = require("./recommend.cjs");
+const { createFlows } = require("./flow.cjs");
+const { infer, normalize, matches } = require("../../easyread/web/js/common/tool-schema.js");
 
 const limit = 64 * 1024;
 const languages = ["python", "javascript"];
@@ -54,47 +56,122 @@ function key(work, code) {
   return createHash("sha256").update(JSON.stringify([work.paper, work.session, code.language, code.source])).digest("hex");
 }
 function createEngine({ store, workspace, host, confirm, enabled = () => true }) {
-  // A zero count means a successful ordinary run. Only verify can grant a positive count.
+  // A proof holds how many examples passed and the form they share, never the examples.
+  // Zero checks means a successful ordinary run. Only verify can grant a positive count.
   const active = new Map(), proofs = new Map(), busySources = new Set();
   let changing = false, revision = 0;
+  function begin(version = revision) {
+    const controller = new AbortController(), ids = new Set();
+    const job = { controller, ids, version, finish: () => active.delete(controller) };
+    check(job);
+    if (active.size >= 2) throw new Error("Program capacity reached. Try again later.");
+    active.set(controller, ids);
+    return job;
+  }
+  function check(job) {
+    if (changing || job.version !== revision || !enabled() || job.controller.signal.aborted)
+      throw new Error("Program cancelled");
+  }
+  function abort(id) {
+    for (const [controller, ids] of active) if (ids.has(id)) controller.abort();
+  }
+  async function run(policy, code, input, signal) {
+    const adapter = policy.mode === "workspace" ? workspace : host;
+    const text = await adapter({ ...code, input, signal, timeoutMs: 20000 });
+    if (typeof text !== "string" || Buffer.byteLength(text) > limit) throw new Error("Invalid or oversized program output");
+    return text;
+  }
+  async function record(language, mode, status) {
+    await store.record({ time: Date.now(), language, mode, status })
+      .catch(() => console.warn("Could not save program history"));
+  }
+  const flows = createFlows({ store, begin, check, abort, checked, confirm, run, record });
   function stop() {
     revision++;
     proofs.clear();
     for (const job of active.keys()) job.abort();
   }
   // Runs a saved tool only: whatever source the request carries is never read.
-  async function tryTool({ id, input, expectedMode }) {
+  async function tryTool({ id, input, expectedMode, live }) {
     if (typeof id !== "string" || !id) throw new Error("Missing tool id");
-    return perform({ action: "run", toolId: id, input, expectedMode }, new AbortController().signal);
+    return perform({ action: "run", toolId: id, input, expectedMode, live }, new AbortController().signal);
   }
-  // Saves this source only after every example passes, under the agent's own
-  // policy, approval and proof rules. The one-time session keeps the proof private.
-  async function verifyAndSave({ language, source, name, cases, baseId }) {
+  // The renderer may pause between verification and saving. Keep only a
+  // short-lived digest of the exact draft in the existing bounded proof cache.
+  function draftKey({ name, baseId, cases, inputSchema }) {
+    return createHash("sha256").update(JSON.stringify([name, baseId, cases, inputSchema])).digest("hex");
+  }
+  async function verifyDraft(request) {
+    const { language, source, name, cases, baseId, inputSchema } = request;
     const version = revision, signal = new AbortController().signal;
     const code = { session: "settings:" + randomUUID(), language, source };
+    let schema = null;
     try {
+      if (inputSchema != null) {
+        schema = normalize(inputSchema);
+        const misfit = validateCases(cases).findIndex(({ input }) => !matches(schema, input));
+        if (misfit >= 0) throw new Error(`Example ${misfit + 1} does not fit the input form`);
+      }
       // Refuse a save that cannot succeed before asking to run anything.
       await store.checkSave({ language, source, name, baseId, checks: 1 });
     } catch (error) {
       return { ok: false, text: String(error.message || error).slice(0, 4096) };
     }
-    const verified = await perform({ ...code, action: "verify", cases }, signal);
+    if (version !== revision) return { ok: false, text: "Program cancelled" };
+    const verified = await perform({ ...code, action: "verify", cases }, signal, undefined, request.action === "verifyDraft");
     if (!verified.ok) return verified;
     if (JSON.parse(verified.text).failedCase) return { ok: false, text: verified.text };
     if (version !== revision) return { ok: false, text: "Program cancelled" };
+    const proof = proofs.get(key(code, code));
+    if (!proof) return { ok: false, text: "Verification expired" };
+    if (schema) proof.inputSchema = schema;
+    proof.draft = draftKey(request);
+    proof.expires = Date.now() + 10 * 60 * 1000;
+    return { ...verified, ticket: code.session };
+  }
+  async function saveDraft(request) {
+    const { language, source, name, baseId, ticket } = request;
+    const code = { language, source, session: ticket };
+    const digest = key(code, code), proof = proofs.get(digest);
+    if (!proof?.draft || proof.expires <= Date.now() || proof.draft !== draftKey(request))
+      return { ok: false, text: "Verification expired" };
+    // Claim before the first await. A concurrent duplicate must not remove
+    // the proof while the accepted save is waiting for the store.
+    delete proof.draft;
     try {
-      return await perform({ ...code, action: "save", name, baseId, requireVerified: true }, signal);
-    } finally { proofs.delete(key(code, code)); }
+      return await perform({ ...code, action: "save", name, baseId, requireVerified: true }, new AbortController().signal);
+    } finally { proofs.delete(digest); }
   }
   async function settings(request = {}) {
     const { action = "get", policy, id } = request;
+    if (action === "flowCatalog") return store.snapshot({ contracts: true });
+    if (action === "planCandidates") {
+      const { task } = request;
+      if (typeof task !== "string" || !task.trim() || [...task].length > 1200) throw new Error("Invalid task");
+      const snapshot = await store.snapshot({ contracts: true });
+      const allowed = languages.filter(lang => snapshot.mode !== "off" && snapshot[lang]);
+      const tools = snapshot.tools.filter(tool => !tool.disabled && allowed.includes(tool.language))
+        .map(tool => ({ ...metadata(tool), ...(tool.inputs && { inputs: tool.inputs }), ...(tool.outputs && { outputs: tool.outputs }) }));
+      const ids = new Set(recommendTools(tools, task, 10).map(tool => tool.id));
+      const byId = new Map(tools.map(tool => [tool.id, tool]));
+      return { languages: allowed, matches: ids.size,
+        tools: [...ids].map(id => byId.get(id)).concat(tools.filter(tool => !ids.has(tool.id))) };
+    }
+    if (["listFlows", "flowDetail", "verifyAndSaveFlow", "verifyPlanTool", "tryFlow", "removeFlow"].includes(action))
+      return flows.settings(request);
     if (action === "tryTool") return tryTool(request);
-    if (action === "verifyAndSave") return verifyAndSave(request);
+    if (action === "verifyDraft") return verifyDraft(request);
+    if (action === "saveDraft") return saveDraft(request);
+    if (action === "verifyAndSave") {
+      const result = await verifyDraft(request);
+      return result.ok ? saveDraft({ ...request, ticket: result.ticket }) : result;
+    }
     if (action === "detail") {
       const tool = await store.get(id);
       if (!tool) throw new Error("Tool not found");
       return tool;
     }
+    if (action === "setInputSchema") return store.setInputSchema(id, request.inputSchema);
     if (action === "stop") stop();
     else if (action === "set") {
       const next = validatePolicy(policy);
@@ -110,15 +187,15 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
       } finally { changing = false; }
     } else if (action === "remove") {
       if (typeof id !== "string" || !id) throw new Error("Missing tool id");
-      for (const [job, toolId] of active) if (toolId === id) job.abort();
+      abort(id);
       await store.remove(id);
     } else if (action === "undoRemove") {
       await store.undoRemove();
     } else if (action === "organize") {
-      const { favorite, category, disabled } = request;
-      await store.organize(id, { favorite, category, disabled });
+      const { favorite, category, disabled, units } = request;
+      await store.organize(id, { favorite, category, disabled, units });
       // Any later run reads the disabled tool, so only runs already started need stopping.
-      if (disabled) for (const [job, toolId] of active) if (toolId === id) job.abort();
+      if (disabled) abort(id);
     } else if (action !== "get") throw new Error("Unknown settings operation");
     return { ...await store.snapshot(), running: active.size };
   }
@@ -129,7 +206,7 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
     return perform(work, external, pending);
   }
 
-  async function perform(work, external, pending = async () => true) {
+  async function perform(work, external, pending = async () => true, reportFailedCase = false) {
     const version = revision;
     const verifying = work.action === "verify";
     let status = "denied", policy, code, controller, reserved, blocked = false;
@@ -156,7 +233,8 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
       if (extra.length) throw new Error(`${extra.join(", ")} can only be used with action "list"`);
       policy = await store.getPolicy();
       // A second tab may have switched to full access since the button was drawn.
-      if (work.expectedMode !== undefined && work.expectedMode !== policy.mode)
+      if ((work.expectedMode !== undefined && work.expectedMode !== policy.mode) ||
+          (work.live && (policy.mode !== "workspace" || policy.approval !== "auto")))
         throw new Error("Execution mode changed");
       if (policy.mode === "off") {
         blocked = true;
@@ -171,9 +249,9 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
           throw new Error("Only cases are allowed for verification");
       }
       if (work.action !== "save") {
-        if (active.size >= 2) throw new Error("Program capacity reached. Try again later.");
-        controller = new AbortController();
-        active.set(controller, work.toolId);
+        const job = begin(version);
+        controller = job.controller;
+        if (work.toolId) job.ids.add(work.toolId);
       }
       const program = work.toolId ? await store.get(work.toolId) : work;
       if (!program) throw new Error("Tool not found");
@@ -197,12 +275,12 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
           throw new Error("requireVerified must be a boolean");
         if (!await pending()) throw new Error("Request expired");
         check();
-        const checks = proofs.get(digest);
+        const { checks, inputSchema, outputSchema } = proofs.get(digest) ?? {};
         if ((work.requireVerified || work.baseId !== undefined) && !checks)
           throw new Error("Verify this source successfully in this session before saving");
         if (checks === undefined) throw new Error("Run this source successfully in this session before saving");
         const meta = await store.save({ ...code, name: work.name,
-          ...(checks ? { checks, baseId: work.baseId } : {}) });
+          ...(checks ? { checks, baseId: work.baseId, inputSchema, outputSchema } : {}) });
         proofs.delete(digest);
         return { ok: true, text: JSON.stringify(meta) };
       }
@@ -218,24 +296,27 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
         blocked = true;
         throw new Error("Permission declined");
       }
-      const run = policy.mode === "workspace" ? workspace : host;
+      let attempted = 0;
       const executeInput = async value => {
         check();
         if (!await pending()) throw new Error("Request expired");
         check();
         status = "failed";
+        attempted++;
         let text;
         try {
-          text = await run({ ...code, input: value, signal, timeoutMs: 20000 });
+          text = await run(policy, code, value, signal);
         } catch (error) {
           check();
           // A program can throw its input. Never write its exception to the verification trace.
-          if (verifying) throw new Error(error.message === "Program timed out"
-            ? "Verification timed out" : "Program failed while checking an example");
+          if (verifying) {
+            const reason = error.message === "Program timed out" ? "Verification timed out" : "Program failed while checking an example";
+            if (reportFailedCase) throw new Error(JSON.stringify({ failedCase: attempted, reason }));
+            throw new Error(reason);
+          }
           throw error;
         }
         check();
-        if (typeof text !== "string" || Buffer.byteLength(text) > limit) throw new Error("Invalid or oversized program output");
         return text;
       };
       const report = cases && await verifyCases(cases, executeInput);
@@ -246,7 +327,9 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
         return { ok: true, text, language: code.language };
       }
       if (!work.toolId && (verifying || (!busySources.has(digest) && !proofs.has(digest)))) {
-        proofs.set(digest, report?.passed ?? 0);
+        // No form (null) when the examples share no simple shape: the input stays plain JSON.
+        proofs.set(digest, { checks: report?.passed ?? 0, inputSchema: verifying ? infer(input) : null,
+          outputSchema: verifying ? infer(cases.map(c => c.expected)) : null });
         if (proofs.size > 128) proofs.delete(proofs.keys().next().value);
       }
       status = verifying ? "verified" : "success";
@@ -258,8 +341,7 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
       if (reserved) busySources.delete(reserved);
       if (controller) active.delete(controller);
       if (policy && (work.action === "run" || verifying) && languages.includes(code?.language || work.language)) {
-        await store.record({ time: Date.now(), language: code?.language || work.language, mode: policy.mode, status })
-          .catch(() => console.warn("Could not save program history"));
+        await record(code?.language || work.language, policy.mode, status);
       }
     }
   }

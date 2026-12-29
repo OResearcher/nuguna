@@ -40,6 +40,11 @@
   --br-warn-bg: var(--st-warn-bg, #43321b);
 }
 .br *, .br *::before, .br *::after { box-sizing: border-box; }
+/* A chart on its own (StudyBoardResult.chart): drawn at its real width inside someone else's box. */
+.br-bare { padding: 0; border: 0; border-radius: 0; background: none; }
+.br-bare .br-chart { margin: 0; }
+.br-bare .br-chart-svg { aspect-ratio: auto; }
+.br-bare .br-chart .br-tick.is-mid { display: inline; }
 
 .br-head { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 14px; margin: 0 0 10px; min-width: 0; }
 .br-title { flex: 1 1 auto; min-width: 0; margin: 0; color: var(--br-ink); font: 650 1.05em/1.4 var(--ng-system, system-ui, sans-serif); text-wrap: pretty; }
@@ -55,6 +60,8 @@
 .br-grid-line { stroke: var(--br-grid); stroke-width: 1; }
 .br-axis-line { stroke: var(--br-axis); stroke-width: 1.25; }
 .br-polyline { fill: none; stroke: var(--br-accent); stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.br-bar { fill: var(--br-accent); }
+.br-dot { fill: var(--br-accent); fill-opacity: .7; }
 .br-chart text { fill: var(--br-soft); stroke: none; font-family: var(--ng-system, system-ui, sans-serif); font-size: 12px; font-variant-numeric: tabular-nums; }
 
 .br-issue { margin: 0 0 10px; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--br-warn) 35%, transparent); border-radius: 8px; background: var(--br-warn-bg); color: var(--br-warn); font-size: .85rem; line-height: 1.45; }
@@ -102,6 +109,7 @@
   .br-grid-line { stroke: GrayText; }
   .br-axis-line { stroke: CanvasText; }
   .br-polyline { stroke: Highlight; }
+  .br-bar, .br-dot { fill: Highlight; }
   .br-chart text, .br-table thead th, .br-table td, .br-title, .br-axis-col, .br-count { fill: CanvasText; color: CanvasText; }
   .br-table thead th { background: Canvas; border-bottom-color: CanvasText; }
   .br-table tbody tr + tr td { border-top-color: CanvasText; }

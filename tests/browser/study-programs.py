@@ -9,6 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from easyread.app import config
+from easyread.engines import engines
 from easyread.server import server
 from easyread.study import mcp_server
 from easyread.study.board import store
@@ -27,6 +28,50 @@ class TestHandler(server.Handler):
 
 sample.make(Path(os.environ["EASYREAD_LIBRARY"]))
 server.Handler.app = app = server.App(config.load())
+
+
+def draft_model(cfg, prompt, cwd, cancel):
+    # Only the model is substituted. The HTTP transport, draft checks, IPC
+    # and offline JavaScript runtime are the same ones used by the app.
+    assert cfg["engine"] == "draft-test" and "triple" in prompt
+    if prompt.startswith("NUGUNA_TOOL_PLAN"):
+        data = json.loads(prompt.splitlines()[-1])
+        assert len(data["tools"]) == 1 and data["tools"][0]["name"] == "Triple"
+        tool = data["tools"][0]
+        assert set(tool) <= {"key", "name", "checks", "revision", "language", "inputs", "outputs"}
+        assert tool["inputs"] == tool["outputs"] == [{"key": "", "type": "number"}]
+        if "previous" in data:
+            assert "cases" not in data["previous"] and data["previous"]["step"] == 1
+            return json.dumps({"name": "Triple + 1", "steps": [
+                {"key": 1}, {"language": "javascript", "request": "increment after triple"}]})
+        return json.dumps({"name": "Triple", "steps": [{"key": 1}], "cases": [{"input": 2, "expected": 7}]})
+    if "increment after triple" in prompt:
+        return json.dumps({"name": "Increment", "source": "console.log(inputData.amount + 1)",
+                           "cases": [{"input": {"amount": 6}, "expected": 7}]})
+    if "cancel-this" in prompt:
+        cancel.wait(10)
+        raise engines.Cancelled()
+    if "failedCase" in prompt:
+        return json.dumps({"source": "console.log(inputData * 3)", "cases": []})
+    return json.dumps({"name": "Triple", "source": "console.log(inputData * 2)",
+                       "cases": [{"input": 4, "expected": 12}],
+                       "inputSchema": {"kind": "scalar", "fields": [{"key": "", "type": "number", "label": "N"}]}})
+
+
+unexpected_jobs = []
+
+
+def offline_submit(ws, kind, keys, *args, ahead=False, **kwargs):
+    # Opening a saved lesson prefetches the next one through chat.agent,
+    # independently of engines.run. Never launch an installed CLI from this fixture.
+    if kind != "lesson" or not ahead:
+        unexpected_jobs.append((kind, keys))
+    return []
+
+
+app.study.submit = offline_submit
+app.study.drafts.engine = lambda: ({"engine": "draft-test"}, {"model": "Draft test"})
+engines.run = draft_model
 with ThreadingHTTPServer(("127.0.0.1", 0), TestHandler) as httpd:
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{httpd.server_port}"
@@ -114,4 +159,5 @@ with ThreadingHTTPServer(("127.0.0.1", 0), TestHandler) as httpd:
         print("PASS MCP, Python, saved tool, JavaScript", flush=True)
         print("REPLAY", flush=True)
         assert sys.stdin.readline().strip() == "done"
+        assert not unexpected_jobs, unexpected_jobs
     httpd.shutdown()
