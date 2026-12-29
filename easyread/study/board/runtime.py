@@ -258,14 +258,18 @@ def verification_report(text: str, count: int) -> dict:
     raise Error("Invalid verification report")
 
 
+def short(text: str) -> str:
+    return text if len(text) <= MAX_OUTPUT else text[:MAX_OUTPUT] + "\n… (output shortened)"
+
+
 def result(res, *, structured=False) -> str:
     """Electron 의 답 → 모델에게 줄 글. 실패는 오류로 올린다."""
     if not isinstance(res, dict) or not isinstance(res.get("ok"), bool) or not isinstance(res.get("text"), str):
         raise Error("the preview returned a bad program result")
     text = res["text"]
     # Structured stdout goes directly to the bounded decoder, never into model context.
-    if (not structured or not res["ok"]) and len(text) > MAX_OUTPUT:
-        text = text[:MAX_OUTPUT] + "\n… (output shortened)"
+    if not structured or not res["ok"]:
+        text = short(text)
     if not res["ok"]:
         raise Error(text.strip() or "the program failed")
     return text

@@ -15,13 +15,19 @@
     return loading;
   }
 
+  // The page already carries KaTeX. A picture shows its formulas once, without live values.
+  function tex(box, text) {
+    window.katex.render(text, box, { throwOnError: false, strict: "ignore", trust: false });
+  }
+
   function mount(host) {
-    const labels = { line: t("折线图"), scatter: t("散点图"), bar: t("柱状图"), space: t("三维散点图"),
+    const labels = { picture: t("图形"), line: t("折线图"), scatter: t("散点图"), bar: t("柱状图"), space: t("三维散点图"),
       table: t("表格"), raw: t("原始输出") };
     const bar = el("div", { class: "tl-actions", role: "group", "aria-label": t("显示方式") });
     const panel = el("div", { class: "tl-panel" });
     const raw = el("pre", { id: "tlResult", tabindex: 0, hidden: true });
-    host.append(bar, panel, raw);
+    const note = el("p", { class: "hint", role: "status", hidden: true });
+    host.append(bar, note, panel, raw);
     let data, view, preferred, revision = 0, active;
     function release() {
       revision++;
@@ -31,7 +37,7 @@
     function clear() {
       release();
       data = view = null;
-      host.hidden = raw.hidden = true;
+      host.hidden = raw.hidden = note.hidden = true;
       raw.textContent = "";
       bar.replaceChildren();
       panel.replaceChildren();
@@ -61,11 +67,20 @@
           active = plot.mountPlot(box, { source: toolResult.points(data), height: 300 });
           active.flush();
           if (!active.errors().length && !active.problems().length) return;
+        } else if (next === "picture") {
+          back.className = "tl-picture";
+          back.append(window.StudyPicture.figure(data.picture, { tex }).figure);
+          panel.replaceChildren(back);
+          await document.fonts.ready;
+          if (token === revision && window.StudyBoardFit.of(back).length)
+            back.append(el("p", { class: "hint", role: "status", text: t("图中有文字重叠或超出边框。数值可在“原始输出”中核对。") }));
+          return;
         } else if (next !== "table") {
           active = window.StudyBoardResult.chart(back, { ...data, kind: next, title });
           if (active) return panel.replaceChildren(back);
         }
       } catch { if (token !== revision) return; }
+      if (!data.views.includes("table")) return draw("raw");
       release();
       select("table");
       const table = el("div");
@@ -80,7 +95,7 @@
       if (!host.hidden && text === raw.textContent) return;
       data = toolResult.analyze(text, t);
       const views = data?.views || ["raw"];
-      const options = views.includes("table") ? [...views, "raw"] : [];
+      const options = views.includes("table") || data?.picture ? [...views, "raw"] : [];
       const focus = bar.contains(document.activeElement);
       bar.replaceChildren(...options.map(key => {
         const button = el("button", { type: "button", class: "btn line sm", text: labels[key],
@@ -89,6 +104,8 @@
         return button;
       }));
       bar.hidden = !options.length;
+      note.hidden = !data?.problem;
+      note.textContent = data?.problem ? t("工具画的图有错误，无法显示：{error}", { error: data.problem }) : "";
       raw.textContent = text;
       host.hidden = false;
       draw(options.includes(preferred) ? preferred : views[0]);

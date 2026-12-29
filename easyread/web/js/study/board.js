@@ -3,7 +3,7 @@
    배우기 화면（lesson.js）과 AI 가 보는 숨은 창（board-room.js）이 같은 이 파일로 그린다. */
 (function (root) {
   "use strict";
-  const Doc = root.StudyBoardDoc, Plot = root.StudyPlot, Symbols = root.StudyBoardSymbols, Pieces = root.StudyBoardPieces;
+  const Doc = root.StudyBoardDoc, Plot = root.StudyPlot, Symbols = root.StudyBoardSymbols, Pieces = root.StudyBoardPieces, Picture = root.StudyPicture;
   const t = (s, v) => root.PR.t(s, v), esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const still = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   const node = (tag, cls, html) => { const el = document.createElement(tag); if (cls) el.className = cls; if (html != null) el.innerHTML = html; return el; };
@@ -74,118 +74,11 @@
     return updates.length ? (values) => updates.forEach((up) => up(values)) : null;
   }
 
-  /* ---------- 그림（svg）: 정한 태그와 속성만. 코일·화살표 같은 모양은 좌표만 받고 여기서 그린다 ---------- */
-  const NS = "http://www.w3.org/2000/svg";
-  const TAGS = ["g", "path", "line", "rect", "circle", "ellipse", "polyline", "polygon", "text", "tspan"];
-  const PARTS = ["arrow", "coil", "spring", "resistor", "capacitor", "battery", "tex"];
-  const ATTRS = ["x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry", "dx", "dy", "width", "height", "d", "points", "transform", "fill", "stroke", "opacity",
-    "fill-opacity", "stroke-opacity", "stroke-width", "stroke-dasharray", "stroke-linecap", "stroke-linejoin", "font-size", "font-weight", "text-anchor", "dominant-baseline", "turns", "size", "label", "ref"];
-  const paintOf = (value) => (Doc.COLORS.includes(value) ? "var(--bd-" + value + ")" : ["none", "currentColor", "transparent"].includes(value) ? value
-    : value === "ink" ? "var(--bd-ink)" : value === "soft" ? "var(--bd-soft)" : value === "paper" ? "var(--bd-paper)" : /^#[0-9a-fA-F]{3,8}$/.test(value) ? value : null);
-  const num = (v, d) => (Number.isFinite(parseFloat(v)) ? parseFloat(v) : d);
-  /* (x1,y1)→(x2,y2) 선 위에 놓이는 모양의 path. s 는 선을 따라, h 는 옆으로 */
-  function along(a, draw) {
-    const x1 = num(a.x1, 0), y1 = num(a.y1, 0), x2 = num(a.x2, 0), y2 = num(a.y2, 0), len = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / len, uy = (y2 - y1) / len;
-    return draw(len, (s, h) => (x1 + ux * s - uy * h).toFixed(2) + " " + (y1 + uy * s + ux * h).toFixed(2));
-  }
-  const PART_PATH = {
-    arrow: (a) => along(a, (len, at) => { const k = Math.min(num(a.size, 13), len * 0.7); return "M" + at(0, 0) + "L" + at(len, 0) + "M" + at(len - k, -k * 0.5) + "L" + at(len, 0) + "L" + at(len - k, k * 0.5); }),
-    coil: (a) => along(a, (len, at) => {
-      const n = Math.max(2, Math.min(40, Math.round(num(a.turns, 6)))), size = num(a.size, 14), lead = Math.min(len * 0.12, 18), w = (len - lead * 2) / n;
-      let d = "M" + at(0, 0) + "L" + at(lead, 0);
-      for (let i = 0; i < n; i++) { const s = lead + i * w; d += "C" + at(s - w * 0.15, -size * 1.5) + " " + at(s + w * 1.15, -size * 1.5) + " " + at(s + w, 0); if (i < n - 1) d += "C" + at(s + w * 0.95, size * 0.5) + " " + at(s + w * 1.05, size * 0.5) + " " + at(s + w, 0); }
-      return d + "L" + at(len, 0);
-    }),
-    spring: (a) => zigzag(a, 10), resistor: (a) => zigzag(a, 6),
-    capacitor: (a) => along(a, (len, at) => { const s = num(a.size, 16), g = 5, m = len / 2; return "M" + at(0, 0) + "L" + at(m - g, 0) + "M" + at(m - g, -s) + "L" + at(m - g, s) + "M" + at(m + g, -s) + "L" + at(m + g, s) + "M" + at(m + g, 0) + "L" + at(len, 0); }),
-    battery: (a) => along(a, (len, at) => { const s = num(a.size, 16), g = 5, m = len / 2; return "M" + at(0, 0) + "L" + at(m - g, 0) + "M" + at(m - g, -s * 0.55) + "L" + at(m - g, s * 0.55) + "M" + at(m + g, -s) + "L" + at(m + g, s) + "M" + at(m + g, 0) + "L" + at(len, 0); }),
-  };
-  function zigzag(a, usual) {
-    return along(a, (len, at) => {
-      const n = Math.max(2, Math.min(60, Math.round(num(a.turns, usual)))), size = num(a.size, 11), lead = Math.min(len * 0.14, 20), w = (len - lead * 2) / (n * 2);
-      let d = "M" + at(0, 0) + "L" + at(lead, 0);
-      for (let i = 0; i < n * 2; i++) d += "L" + at(lead + w * (i + 0.5), i % 2 ? size : -size);
-      return d + "L" + at(len - lead, 0) + "L" + at(len, 0);
-    });
-  }
-  function drawSvg(cell, env, report) {
-    const [w, h] = cell.size, updates = [];
-    const svg = document.createElementNS(NS, "svg");
-    svg.setAttribute("viewBox", "0 0 " + w + " " + h);
-    svg.setAttribute("class", "bd-svg");
-    svg.style.maxWidth = w * 1.35 + "px";
-    const parsed = new DOMParser().parseFromString('<svg xmlns="' + NS + '">\n' + cell.markup + "\n</svg>", "image/svg+xml"), bad = parsed.querySelector("parsererror");
-    if (bad) {
-      const m = /line (\d+)[^:]*: ([^\n]+)/.exec(bad.textContent) || [];
-      const l = cell.lines[Math.max(0, Math.min(cell.lines.length - 1, (+m[1] || 2) - 2))];
-      report(l ? l.n : cell.line, "The svg does not parse: " + (m[2] || "check the tags"));
-      return { el: svg, updates };
-    }
-    const lineOf = (tag, nth) => { let seen = 0; for (const l of cell.lines) { const c = (l.text.match(new RegExp("<" + tag + "(?=[\\s/>])", "g")) || []).length; if (seen + c > nth) return l.n; seen += c; } return cell.line; };
-    const count = {};
-    (function copy(from, to) {
-      from.childNodes.forEach((c) => {
-        if (c.nodeType === 3) {
-          if (!/^(text|tspan)$/.test(to.nodeName) || !c.nodeValue.trim()) return;
-          const span = document.createTextNode(""), text = c.nodeValue.replace(/\s+/g, " ");
-          to.append(span);
-          const read = Plot.liveText(text, env.doc), paint = (values) => { span.nodeValue = read(values); };
-          paint({}); if (text.includes("{{")) updates.push(paint);
-          return;
-        }
-        if (c.nodeType !== 1) return;
-        const tag = c.nodeName, n = lineOf(tag, (count[tag] = (count[tag] || 0) + 1) - 1);
-        if (!TAGS.includes(tag) && !PARTS.includes(tag)) return report(n, "<" + tag + "> is not allowed; use " + TAGS.concat(PARTS).join(", "));
-        const part = PARTS.includes(tag), given = {}, lives = [];
-        for (const at of c.attributes) {
-          if (!ATTRS.includes(at.name)) { report(n, 'The attribute "' + at.name + '" is not allowed in svg'); continue; }
-          if (at.name === "fill" || at.name === "stroke") {
-            const paint = paintOf(at.value);
-            if (paint) given[at.name] = paint; else report(n, at.name + '="' + at.value + '" is not a board colour; use ' + Doc.COLORS.join(", ") + ", ink, soft, paper or none");
-            continue;
-          }
-          given[at.name] = at.value;
-          if (at.value.includes("{{")) lives.push([at.name, Plot.liveText(at.value, env.doc)]);
-        }
-        /* 좌표에 쓰는 값은 화면용으로 줄이지 않는다 */
-        const exact = lives.map(([name]) => [name, exactText(given[name], env)]);
-        let el;
-        if (tag === "tex") {
-          el = document.createElementNS(NS, "foreignObject"); el.dataset.line = n; el.dataset.text = c.textContent.trim();
-          const size = num(given["font-size"], 18), box = node("div", "bd-svgtex");
-          box.style.fontSize = size + "px"; box.style.color = given.fill || "var(--bd-ink)";
-          const up = writeTex(box, c.textContent.trim(), false, env); if (up) updates.push(up);
-          Object.entries({ width: 400, height: size * 3 }).forEach(([k, v]) => el.setAttribute(k, v));
-          el.append(box);
-          const place = (vals) => {
-            const a = Object.assign({}, given); exact.forEach(([k, read]) => { a[k] = read(vals); });
-            const x = num(a.x, 0), anchor = a["text-anchor"] || "start";
-            el.setAttribute("x", anchor === "middle" ? x - 200 : anchor === "end" ? x - 400 : x); el.setAttribute("y", num(a.y, 0) - size * 1.5);
-            box.style.justifyContent = anchor === "middle" ? "center" : anchor === "end" ? "flex-end" : "flex-start";
-          };
-          place({}); if (exact.length) updates.push(place);
-          to.append(el); return;
-        }
-        el = document.createElementNS(NS, part ? "path" : tag); el.dataset.line = n;
-        const apply = (vals) => {
-          const a = Object.assign({}, given); exact.forEach(([k, read]) => { a[k] = read(vals); });
-          if (part) el.setAttribute("d", PART_PATH[tag](a));
-          for (const [k, v] of Object.entries(a)) if (!part || !["x1", "y1", "x2", "y2", "turns", "size"].includes(k)) el.setAttribute(k, v);
-        };
-        if (part) { el.setAttribute("fill", "none"); el.setAttribute("stroke", "var(--bd-ink)"); }
-        /* 색을 안 적은 도형: 선으로 그리는 것은 속을 비우고, 선 색도 없으면 먹색 */
-        else if (/^(path|line|polyline|polygon|rect|circle|ellipse)$/.test(tag)) {
-          const lined = /^(path|line|polyline)$/.test(tag), of = (k) => given[k] || (to.closest && to.closest("[" + k + "]") || { getAttribute: () => "" }).getAttribute(k);
-          if (!of("fill") && (lined || of("stroke"))) el.setAttribute("fill", "none");
-          if (lined && !of("stroke") && !of("fill")) el.setAttribute("stroke", "var(--bd-ink)");
-        }
-        apply({}); if (exact.length) updates.push(apply);
-        to.append(el);
-        if (!part) copy(c, el);
-      });
-    })(parsed.documentElement, svg);
-    return { el: svg, updates };
-  }
+  /* ---------- 그림（svg）: 그리기는 board-picture.js. 여기서는 {{식}} 과 수식을 이 보드의 값에 잇는다 ---------- */
+  const drawSvg = (cell, env, report) => Picture.draw(cell, {
+    live: (text) => Plot.liveText(text, env.doc), exact: (text) => exactText(text, env),
+    tex: (box, text) => writeTex(box, text, false, env),
+  }, report);
   function exactText(text, env) {
     const parts = text.split(/\{\{([^{}]+)\}\}/g).map((p, i) => (i % 2 ? Plot.liveValue(p.replace(/:\s*\d\s*$/, ""), env.doc) : p));
     return (values) => parts.map((p) => (typeof p === "string" ? p : +p(values).toFixed(3))).join("");
@@ -324,7 +217,10 @@
       result(cell) {
         if (!cell.result) return node("p", "bd-missing", esc(t("数据格式有误")));
         const box = node("div");
-        root.StudyBoardResult.mount(box, cell.result, t);
+        if (cell.result.kind !== "picture") { root.StudyBoardResult.mount(box, cell.result, t); return box; }
+        const { figure, lines } = Picture.figure(cell.result, { line: cell.line, tex: (at, text) => writeTex(at, text, false, env) }, report);
+        pictures.push({ box: figure, cell: { lines } });
+        box.append(figure);
         return box;
       },
       table(cell) {

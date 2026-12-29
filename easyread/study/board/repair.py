@@ -29,6 +29,7 @@ class RepairLoop:
     def __init__(self):
         self.pending: _Mismatch | None = None
         self.stopped = False
+        self.crashes = 0
         self.revised: dict[tuple[str, bytes], str] = {}
 
     def _stop(self):
@@ -67,6 +68,7 @@ class RepairLoop:
     def execute(self, request, dispatch, note):
         work = self._prepare(request)
         verifying = work["action"] == "verify"
+        retry = False
         if verifying:
             note(caseCount=len(work["cases"]), attempt=self.pending.attempts if self.pending else 0)
         try:
@@ -74,7 +76,12 @@ class RepairLoop:
             if isinstance(response, dict) and response.get("blocked") is True:
                 self._stop()
                 raise runtime.Error(response.get("text") or "Program permission denied")
-            text = runtime.result(response, structured="output" in work)
+            # A saved tool is known to work, so a crash means the example had the wrong shape.
+            if verifying and work.get("toolId") and isinstance(response, dict) and response.get("crashed") is True:
+                self.crashes += 1
+                retry = self.crashes <= MAX_REPAIRS
+            # The session shortens a plain run itself, after taking out a picture.
+            text = runtime.result(response, structured=work["action"] == "run")
             if work["action"] == "save" and self.revised:
                 self.revised.pop(_identity(work), None)
             if not verifying:
@@ -101,6 +108,6 @@ class RepairLoop:
             return json.dumps(report, ensure_ascii=False)
         except Exception:
             # Cancellation, malformed responses and execution failures are never mismatches.
-            if verifying:
+            if verifying and not retry:
                 self._stop()
             raise

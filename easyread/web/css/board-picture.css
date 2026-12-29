@@ -1,0 +1,19 @@
+/* 그림（svg）의 색과 모양. 해설과 도구 라이브러리가 같은 파일을 쓴다. */
+:root {
+  --bd-blue: #1f6fd6; --bd-red: #d2383a; --bd-green: #26863c; --bd-purple: #7a4fd0; --bd-orange: #d96300; --bd-teal: #0a877b; --bd-pink: #cf3479; --bd-yellow: #a57800; --bd-gray: #7b7f88;
+  --bd-paper: var(--ng-sheet, var(--surface)); --bd-ink: var(--ng-text, var(--ink)); --bd-soft: var(--ng-muted, var(--ink-2)); --bd-grid: #dfe2e8; --bd-grid-minor: #f0f2f5; --bd-axis: #6d727c;
+  --bd-lit: color-mix(in srgb, var(--bd-c, var(--ng-accent)) 16%, transparent);
+}
+:root[data-theme="dark"] {
+  --bd-blue: #6fb0ff; --bd-red: #ff8583; --bd-green: #72d08d; --bd-purple: #bda3ff; --bd-orange: #ff9d45; --bd-teal: #52d0bf; --bd-pink: #ff8bb7; --bd-yellow: #e6c14e; --bd-gray: #9da2ac;
+  --bd-grid: #3b3e47; --bd-grid-minor: #2b2e35; --bd-axis: #a4a8b3;
+}
+.bd-figure { display: flex; justify-content: center; }
+/* 원고가 적은 속성（fill, font-size, stroke-width）이 언제나 이긴다 */
+:is(.bd, .bd-drawn) .bd-svg { width: 100%; height: auto; display: block; font-family: var(--ng-system, system-ui, sans-serif); fill: var(--bd-ink); stroke: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.bd-svg text:not([font-size]) { font-size: 17px; }
+.bd-svg foreignObject { overflow: visible; pointer-events: none; }
+.bd-svgtex { display: flex; align-items: center; height: 100%; white-space: nowrap; line-height: 1; }
+/* 도구가 돌려준 그림: 제목이 그림 아래에 붙는다 */
+.bd-drawn { flex-direction: column; align-items: center; gap: 8px; margin: 0; }
+.bd-drawn figcaption { color: var(--bd-soft); font-size: 14px; line-height: 1.5; text-align: center; overflow-wrap: anywhere; }

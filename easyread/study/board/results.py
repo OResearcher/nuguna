@@ -4,8 +4,12 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 
-KINDS = ("table", "series")
+KINDS = ("table", "series")      # Kinds a program asks for with "output".
+STORED = (*KINDS, "picture")     # A picture comes along with a tool's own value.
+PICTURE = ("title", "width", "height", "svg")
+MAX_SVG = 48 * 1024
 MAX_STDOUT = 64 * 1024  # Same UTF-8 limit as both desktop adapters.
 MAX_BYTES = 256 * 1024  # Normalized JSON may expand exponent notation.
 MAX_SESSION_BYTES = 1024 * 1024
@@ -65,16 +69,33 @@ def _validate(kind, obj):
     return {"kind": kind, "title": title, "columns": columns, "rows": rows}
 
 
+def _picture(obj):
+    """The shape only. Tags and colours belong to the one drawing engine (js/study/board-picture.js),
+    which the desktop runs before a result gets here and the page runs again when it draws."""
+    if not isinstance(obj, dict) or obj.keys() != set(PICTURE):
+        raise ValueError("A picture needs exactly title, width, height and svg")
+    width, height, svg = obj["width"], obj["height"], obj["svg"]
+    if type(width) is not int or type(height) is not int or not 100 <= width <= 1600 or not 60 <= height <= 1400:
+        raise ValueError("The picture size is out of range")
+    if not isinstance(svg, str) or not svg.strip() or len(svg.encode("utf-8", "replace")) > MAX_SVG or "{{" in svg or "<!" in svg or "<?" in svg:
+        raise ValueError("The picture svg cannot be used")
+    return {"kind": "picture", "title": _label(obj["title"], "title"), "width": width, "height": height, "svg": svg}
+
+
+def _check(kind, obj):
+    return _picture(obj) if kind == "picture" else _validate(kind, obj)
+
+
 class Results:
     def __init__(self, board):
         self.items, self.size = {}, 0
         saved = board.get("results")
         if isinstance(saved, dict):
             for key, item in saved.items():
-                if not isinstance(item, dict) or item.get("id") != key or item.get("kind") not in KINDS:
+                if not isinstance(item, dict) or item.get("id") != key or item.get("kind") not in STORED:
                     continue
                 try:
-                    data = _validate(item["kind"], {k: item.get(k) for k in ("title", "columns", "rows")})
+                    data = _check(item["kind"], {k: item.get(k) for k in (PICTURE if item["kind"] == "picture" else ("title", "columns", "rows"))})
                     self._put(data, expected=key)
                 except ValueError:
                     # A damaged result is reported at its cell, without blocking unrelated edits.
@@ -97,6 +118,21 @@ class Results:
         key = self._put(data)
         return json.dumps(_summary(self.items[key]), ensure_ascii=False)
 
+    def drawn(self, text):
+        """A tool's answer with a picture: keep the picture, give the AI its cell and the other values. Else None."""
+        if '"picture"' not in text:
+            return None
+        try:
+            value = json.loads(text)
+        except (ValueError, RecursionError):
+            return None
+        picture = value.pop("picture", None) if isinstance(value, dict) else None
+        if not isinstance(picture, dict) or "svg" not in picture:
+            return None
+        key = self._put(_picture(picture))
+        rest = json.dumps(value, ensure_ascii=False)
+        return json.dumps({**_summary(self.items[key]), "value": value if len(rest) <= 12_000 else rest[:12_000] + "…"}, ensure_ascii=False)
+
     def attached(self, steps):
         # The board parser knows which lines are cells and which are code examples.
         ids = dict.fromkeys(key for step in steps for key in step.get("resultIds", []))
@@ -106,6 +142,10 @@ class Results:
 
 
 def _summary(item):
+    if item["kind"] == "picture":
+        words = [w.strip() for w in re.findall(r">([^<>]+)<", item["svg"])]
+        return {"cell": "result " + item["id"], "kind": "picture", "title": item["title"], "width": item["width"],
+                "height": item["height"], "labels": [w[:60] for w in words if w][:40]}
     rows = item["rows"]
     return {"cell": "result " + item["id"], "kind": item["kind"], "title": item["title"],
             "columns": item["columns"], "rowCount": len(rows), "first": rows[0], "last": rows[-1]}
@@ -122,13 +162,24 @@ def step_data(board, step):
         if not isinstance(key, str) or key not in items:
             continue
         item = items[key]
-        entry = item if len(_encoded(item)) <= budget else _summary(item)
+        entry = item if item["kind"] != "picture" and len(_encoded(item)) <= budget else _summary(item)
         size = len(_encoded(entry))
         if size > budget:
             break
         budget -= size
         out.append(entry)
     return out
+
+
+def _tool_unused(board):
+    """The learner asked for a saved tool by ID, and none of its runs gave a result."""
+    log = board.get("log")
+    if not isinstance(log, list):
+        return False
+    asked = set(re.findall(r"\b[0-9a-f]{64}\b", str(board.get("request") or "")))
+    ran = {row.get("toolId") for row in log if isinstance(row, dict) and row.get("do") == "program"
+           and row.get("action") in ("run", "verify") and "took" in row and not row.get("found")}
+    return bool(asked - ran)
 
 
 def playback(board):
@@ -138,4 +189,6 @@ def playback(board):
     view = {k: v for k, v in board.items() if k not in ("results", "log")}
     if "results" in board:
         view["results"] = Results(board).items
+    if _tool_unused(board):
+        view["toolUnused"] = True
     return view

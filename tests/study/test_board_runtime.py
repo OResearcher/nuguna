@@ -156,6 +156,21 @@ class ProgramToolTest(Base):
         self.room.result = {"ok": False, "text": "declined"}
         self.assertIn("declined", self.call_bad(s, args, room_called=True))
 
+    @mock.patch.dict(os.environ, {runtime.ENV: "1"})
+    def test_a_plain_run_with_a_picture_returns_a_cell_even_when_it_is_long(self):
+        s = self.open()
+        picture = {"title": "Loop", "width": 300, "height": 200, "svg": '<line x1="1" y1="2" x2="3" y2="4"/>\n' * 900}
+        self.room.result = {"ok": True, "text": json.dumps({"I": 2, "picture": picture})}
+        self.assertGreater(len(self.room.result["text"]), runtime.MAX_OUTPUT)
+        told = json.loads(self.call_ok(s, {"action": "run", "toolId": "tool-1"}))
+        self.assertEqual((told["kind"], told["value"]), ("picture", {"I": 2}))
+        self.assertEqual(s.results.items[told["cell"].split()[1]]["svg"], picture["svg"])
+        broken = {"I": 2, "picture": {"problem": "Picture line 3: no"}}
+        self.room.result = {"ok": True, "text": json.dumps(broken)}
+        self.assertEqual(json.loads(self.call_ok(s, {"action": "run", "toolId": "tool-1"})), broken)
+        self.room.result = {"ok": True, "text": "x" * (runtime.MAX_OUTPUT + 5)}
+        self.assertTrue(self.call_ok(s, {"action": "run", "toolId": "tool-1"}).endswith("(output shortened)"))
+
     def call_ok(self, s, args):
         res = s.call("program", args)
         self.assertFalse(res["error"], res["text"])
@@ -416,6 +431,28 @@ class ProgramToolTest(Base):
             self.call_bad(s, request)
         self.assertEqual(len(self.room.works), 3)
         self.assertFalse(s.results.items)
+
+    @mock.patch.dict(os.environ, {runtime.ENV: "1"})
+    def test_a_wrong_input_for_a_saved_tool_can_be_corrected_twice(self):
+        s = self.open()
+        check = dict(action="verify", toolId="a" * 64, cases=[{"input": {"L1": 20}, "expected": 1}])
+        self.room.result = {"ok": False, "text": "The input does not fit this tool.", "crashed": True}
+        for _ in range(2):
+            self.assertIn("does not fit", self.call_bad(s, check, True))
+        self.room.result = {"ok": True, "text": json.dumps(dict(passed=1, total=1, failedCase=None, reason=""))}
+        self.call_ok(s, check)
+        self.room.result = {"ok": False, "text": "crash", "crashed": True}
+        self.call_bad(s, check, True)
+        self.assertIn("have ended", self.call_bad(s, check))
+        self.assertEqual(len(self.room.works), 4)
+
+    @mock.patch.dict(os.environ, {runtime.ENV: "1"})
+    def test_new_source_that_crashes_still_ends_the_attempts(self):
+        s = self.open()
+        self.room.result = {"ok": False, "text": "crash", "crashed": True}
+        check = dict(action="verify", language="python", source="x", cases=[{"input": 1, "expected": 1}])
+        self.call_bad(s, check, True)
+        self.assertIn("have ended", self.call_bad(s, check))
 
     @mock.patch.dict(os.environ, {runtime.ENV: "1"})
     def test_repaired_saved_tool_keeps_parent_and_requires_proof(self):

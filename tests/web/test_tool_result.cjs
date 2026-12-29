@@ -6,6 +6,20 @@ const { test } = require("node:test");
 const { analyze, points } = require("../../easyread/web/js/common/tool-result.js");
 const result = value => analyze(JSON.stringify(value));
 
+test("a picture comes first and the values beside it stay readable", () => {
+  const picture = { title: "Loop", width: 300, height: 200, svg: '<line x1="0" y1="0" x2="9" y2="9"/>' };
+  const both = result({ I: 2, V: 6, picture });
+  assert.deepEqual(both.views, ["picture", "bar", "table"]);
+  assert.deepEqual(both.rows, result({ I: 2, V: 6 }).rows);
+  assert.deepEqual(both.picture, picture);
+  assert.deepEqual(result({ picture }).views, ["picture"]);
+  assert.deepEqual(result({ note: { a: 1 }, picture }).views, ["picture"]);
+  const broken = result({ I: 2, V: 6, picture: { ...picture, svg: "<b>1</b>" } });
+  assert.deepEqual(broken.views, ["bar", "table"]);
+  assert.match(broken.problem, /line 1/);
+  assert.deepEqual(result({ picture: 3 }).views, ["raw"]);
+});
+
 test("numeric outputs preserve spelling and samples, with no fabricated x order", () => {
   assert.deepEqual(analyze("6.0\n"), { views: ["number"], text: "6.0\n" });
   const series = result([2, -1, 0]);

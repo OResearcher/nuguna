@@ -49,6 +49,19 @@ test("checks run offline as a batch per stage and saved runs resolve original co
   assert.equal((await settings()).tools.length, 2);
 });
 
+test("a flow hands the values to the next tool and keeps the picture with its step", async t => {
+  const picture = { title: "Loop", width: 300, height: 200, svg: '<line x1="0" y1="0" x2="9" y2="9"/>' }, inputs = [];
+  const run = async ({ language, input }) => {
+    if (language !== "python") { inputs.push(input); return JSON.stringify(input.n * 2); }
+    return JSON.stringify({ n: input + 1, picture });
+  };
+  const { save, execute } = await setup(t, { host: run, workspace: run });
+  const reply = await execute((await save()).flow.id);
+  assert.deepEqual(JSON.parse(reply.outputs[0]), { n: 4, picture });
+  assert.equal(reply.outputs[1], "8");
+  assert.ok(inputs.length && inputs.every(x => Object.keys(x).join() === "n"));
+});
+
 test("local planning ranks matches and never offers disabled tools, source or private metadata", async t => {
   const { store, settings, steps, policy, calls, prompts } = await setup(t);
   const tool = await store.save({ name: "Calculate speed", language: "python", source: "secret" });

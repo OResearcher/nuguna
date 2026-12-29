@@ -156,7 +156,9 @@
   /* 지금 보는 해설을 만든 AI. 누르면 제작 기록（record.js） */
   function byHtml() {
     const by = cur.state === "ready" && !cur.peek && cur.lesson ? PR.studyRecord.who(cur.lesson.by) : "";
-    return by ? '<button type="button" class="st-by" data-st-record="' + esc(cur.id) + '" title="' + esc(by + " · " + t("制作记录")) + '">' + PR.icon("log", "sm") + "<span>" + esc(by) + "</span></button>" : "";
+    // 부탁한 도구를 쓰지 못한 해설은 까닭이 적힌 제작 기록으로 안내한다
+    const missed = by && cur.lesson.toolUnused, text = missed ? t("没有用上指定的工具") : by;
+    return by ? '<button type="button" class="st-by' + (missed ? " st-missed" : "") + '" data-st-record="' + esc(cur.id) + '" title="' + esc(text + " · " + t("制作记录")) + '">' + PR.icon("log", "sm") + "<span>" + esc(text) + "</span></button>" : "";
   }
   function footHtml() {
     const last = cur.idx >= cur.steps.length - 1, more = cur.board ? cur.board.more() > 0 : false, prevP = neighbor(-1), nextP = neighbor(1), draft = cur.state !== "ready" || cur.peek;

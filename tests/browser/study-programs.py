@@ -114,6 +114,8 @@ with ThreadingHTTPServer(("127.0.0.1", 0), TestHandler) as httpd:
         child = json.loads(call("save", language="python", source=revised, name="Rounded", requireVerified=True))
         assert child["revision"] == 2 and child["baseId"] == saved["id"]
         matches = json.loads(call("suggest", task="Rounded"))
+        inputs = matches["tools"][0].pop("inputs")
+        assert [(f["key"], f["type"]) for f in inputs] == [("L", "number"), ("R", "number")], inputs
         assert matches["tools"] == [child] and matches["mode"] == "workspace"
         assert json.loads(call("verify", toolId=child["id"], cases=examples))["passed"] == 2
         assert not session.results.items
@@ -127,9 +129,21 @@ with ThreadingHTTPServer(("127.0.0.1", 0), TestHandler) as httpd:
                                 source='import json; print(json.dumps(dict(title="Data", columns=["Label"], rows=[["<b>raw</b>"]])))'))
         series = json.loads(call("run", language="javascript", output="series",
                                  source='console.log(JSON.stringify({title:"Distance",columns:["s","m"],rows:[[0,0],[1,3],[2,6]]}))'))
+        # A tool that draws: the examples hold only numbers, the run gives the AI a cell and the values.
+        circuit = (Path(__file__).parents[1] / "fixtures/circuit_tool.py").read_text(encoding="utf-8")
+        divider = {"circuit": "V1 a 0 12; R1 a b 2k; R2 b 0 4k", "frequency": 0}
+        values = {"V(a)": 12, "V(b)": 8, "I(V1)": 0.002, "I(R1)": 0.002, "I(R2)": 0.002}
+        assert json.loads(call("verify", language="python", source=circuit,
+                               cases=[{"input": divider, "expected": values}]))["passed"] == 1
+        loop = json.loads(call("run", language="python", source=circuit, input=divider))
+        assert loop["value"] == values and loop["kind"] == "picture" and "R1 2 kΩ" in loop["labels"], loop
+        broken = json.loads(call("run", language="javascript", source='console.log(JSON.stringify({n: 1, picture: '
+                                 '{title: "Bad", width: 300, height: 200, svg: "<g>\\n<image/></g>"}}))'))
+        assert broken["n"] == 1 and "line 2: <image>" in broken["picture"]["problem"], broken
+        print("PASS tool picture: numbers compared, picture stored, fault explained", flush=True)
         chart = ('=== graph View\np = 1 in [0, 3] step 0.1\n\ntext Before\n---\nplot\n'
                  '  point (p, 1)\n  view x [0, 2] y [0, 2]\n')
-        board = f"title Test\n=== data Results\n{table['cell']}\n{series['cell']}\n" + chart
+        board = f"title Test\n=== data Results\n{table['cell']}\n{series['cell']}\n=== loop Circuit\n{loop['cell']}\n" + chart
         with Session(app.board_room, session.ws, session.pid, "chat", {}) as edit:
             # A reference cannot import data from another session.
             bad = edit.call("edit", {"source": board})
@@ -137,7 +151,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), TestHandler) as httpd:
         written = session.call("edit", {"source": board})
         assert not session.problems and not written["error"], written
         draft = store.load_draft(session.ws, session.pid)
-        assert len(draft["results"]) == 2
+        assert len(draft["results"]) == 3
         shots = session.call("look", {"shots": [{"step": "data"}, {"step": "graph", "values": {"p": 2.3}},
                                                {"step": "data", "phone": True, "dark": True},
                                                {"step": "graph", "parts": 1, "values": {"p": 2.3}}]})
@@ -146,6 +160,9 @@ with ThreadingHTTPServer(("127.0.0.1", 0), TestHandler) as httpd:
         assert rows == ["data", "graph", "data", "graph"], shots["text"]
         assert shots["text"].count("check the plot at these values") == 1, shots["text"]
         assert any(item["kind"] == "visual" for item in session.trace.rows()[-1]["found"])
+        drawn = session.call("look", {"shots": [{"step": "loop"}, {"step": "loop", "phone": True, "dark": True}]})
+        assert not drawn["error"] and len(drawn["images"]) == 2, drawn["text"]
+        assert not any(word in drawn["text"] for word in ("overlaps", "cut off")), drawn["text"]
         print("PASS ordered previews and exact slider feedback", flush=True)
         store.save(session.ws, session.pid, session.source, session.title, session.steps, {}, "make",
                    **session.results.attached(session.steps))
@@ -154,7 +171,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), TestHandler) as httpd:
         with Session(app.board_room, session.ws, session.pid, "chat", {}) as edit:
             changed = edit.call("edit", {"source": board.replace(table["cell"], "text Revised")})
             assert not changed["error"], changed
-            assert len(store.load(session.ws, session.pid)["results"]) == 1
+            assert len(store.load(session.ws, session.pid)["results"]) == 2
             assert store.back(session.ws, session.pid)["results"] == draft["results"]
         print("PASS MCP, Python, saved tool, JavaScript", flush=True)
         print("REPLAY", flush=True)

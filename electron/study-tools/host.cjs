@@ -1,7 +1,7 @@
 // Full-access host execution adapter for study tools.
 // Callers must require explicit, trusted-user full host access before using
 // this module; workspace execution must use a restricted adapter instead.
-const { spawn } = require("child_process");
+const { spawn, execFile } = require("child_process");
 const path = require("path");
 
 const MAX_OUTPUT_BYTES = 64 * 1024;
@@ -73,6 +73,29 @@ function commandFor(language, platform = process.platform) {
     return { command: "node", args: ["-e", JS_BOOTSTRAP] };
   }
   throw new Error(`Unsupported language: ${String(language)}`);
+}
+
+function launchEnvironment(runtimePath) {
+  return { ...hostEnvironment(), ...(runtimePath ? { PATH: runtimePath } : {}) };
+}
+
+// Windows answers "python" with a Microsoft Store shortcut when Python is not
+// installed, so the command has to run something. Only success is remembered:
+// the user may install the language while the app is open.
+const working = new Set();
+function hostReady(language, runtimePath) {
+  const { command } = commandFor(language);
+  const env = launchEnvironment(runtimePath);
+  const key = JSON.stringify([command, runtimePath || ""]);
+  if (working.has(key)) return Promise.resolve(true);
+  const args = command === "node" ? ["-p", "1"] : ["-I", "-c", "print(1)"];
+  return new Promise(resolve => {
+    execFile(command, args, { env, timeout: 10000, windowsHide: true }, (error, stdout) => {
+      const ready = !error && stdout.trim() === "1";
+      if (ready) working.add(key);
+      resolve(ready);
+    });
+  });
 }
 
 function abortError() {
@@ -197,7 +220,7 @@ async function runHost({ language, source, input, cwd, signal, timeoutMs, jobBac
     try {
       child = spawn(launch.command, launch.args, {
         cwd: path.resolve(cwd),
-        env: { ...hostEnvironment(), ...(runtimePath ? { PATH: runtimePath } : {}) },
+        env: launchEnvironment(runtimePath),
         shell: false,
         windowsHide: true,
         detached: process.platform !== "win32",
@@ -251,4 +274,4 @@ async function runHost({ language, source, input, cwd, signal, timeoutMs, jobBac
   });
 }
 
-module.exports = { runHost };
+module.exports = { runHost, hostReady };

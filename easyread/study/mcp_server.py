@@ -98,6 +98,8 @@ _PROGRAM = {
         "use finite numbers within +/- 9007199254740991, and fit in at most 24000 UTF-8 bytes of compact ensure_ascii=False JSON. "
         "Read the report {passed,total,failedCase,reason}. failedCase is the first mismatch (1-based) or null on success. "
         "List entries may include revision, baseId and checks (examples passed at save time, never a guarantee). "
+        "inputs lists the fields a tool takes; build input from it, and pass a bare value when its key is empty. "
+        "A tool may draw: when it prints an object with picture, run returns the picture as a cell line plus the other values. "
         "Verify a saved candidate by toolId when uncertain. If it fails, author a correction and save with its baseId. "
         "Only on a mismatch, follow nextAction: repair takes only corrected source and the same language. "
         "The session reuses the original cases at most twice (repairsLeft); do not start another verify to retry. "

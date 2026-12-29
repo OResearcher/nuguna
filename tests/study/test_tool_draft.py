@@ -1,4 +1,5 @@
 import json
+import re
 import threading
 import unittest
 import uuid
@@ -63,6 +64,19 @@ class ToolDraftTest(unittest.TestCase):
         self.assertIn("print(json.dumps(", prompt)
         self.assertFalse(cwd.exists())
         self.assertEqual(self.drafts.running, {})
+
+    def test_a_tool_learns_how_to_draw_with_the_tags_the_page_accepts(self):
+        self.answers = [json.dumps(GOOD), json.dumps({"source": FIXED})]
+        self.post(ask())
+        self.post(ask(repair=repair()))
+        engine = (Path(__file__).parents[2] / "easyread/web/js/study/board-picture.js").read_text(encoding="utf-8")
+        words = {name: re.findall(r'"(\w+)"', re.search(rf"const {name} = \[([^\]]+)\]", engine)[1]) for name in ("TAGS", "PARTS", "COLORS")}
+        self.assertEqual(len(words["TAGS"]), 10)
+        for prompt, _ in self.calls:
+            self.assertIn('"picture": {"title": "...", "width": 600', prompt)
+            rules = prompt[prompt.index('"picture"'):]
+            for word in sum(words.values(), []):
+                self.assertRegex(rules, rf"\b{word}\b")
 
     def test_javascript_asks_for_its_own_output(self):
         self.answers = ["Here it is:\n```json\n" + json.dumps({**GOOD, "source": "console.log(1)"}) + "\n```"]

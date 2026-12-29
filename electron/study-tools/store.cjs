@@ -483,11 +483,13 @@ function createStore(dir) {
     { maxBytes: MAX_FLOW_BYTES, empty: () => ({ version: STATE_VERSION, flows: [] }), validate: validateFlows, error: flowError });
 
   return {
-    async snapshot({ contracts = false } = {}) {
+    async snapshot({ contracts = false, forms = false } = {}) {
       return enqueue(async () => {
         const { policy, tools, history } = await readState();
         return { ...policy, tools: tools.map(tool => ({ ...metadata(tool), ...organization(tool),
-          ...(contracts && summary(tool)) })), history,
+          ...(contracts && summary(tool)),
+          // What the form asks for, for the AI that fills it in. Never example values.
+          ...(forms && tool.inputSchema && { inputs: tool.inputSchema.fields }) })), history,
           canUndoRemove: removed !== null && !tools.some(tool => tool.id === removed.tool.id) };
       });
     },

@@ -81,9 +81,9 @@ async function main() {
     assert.match(output, /PASS MCP/);
     console.log(output.trim());
     const view = await tools.settings();
-    assert.equal(prompts, 13);
-    assert.equal(view.history.length, 11);
-    assert.equal(view.history.filter(r => r.status === "verified").length, 4);
+    assert.equal(prompts, 16);
+    assert.equal(view.history.length, 14);
+    assert.equal(view.history.filter(r => r.status === "verified").length, 5);
     assert.equal(view.history.filter(r => r.status === "mismatch").length, 2);
     assert.equal(view.tools.length, 2);
     const search = await win.webContents.executeJavaScript(`(async () => {
@@ -158,7 +158,7 @@ async function main() {
       return [source.length > 0, !!doc.querySelector("dialog.tool-library"), keys, values, labeled, fits, result];
     })()`);
     assert.deepEqual(library, [true, false, ["L", "R"], { L: 12, R: 3 }, true, true, "6.0"]);
-    assert.equal(prompts, 14);
+    assert.equal(prompts, 17);
     const updated = await tools.settings();
     assert.equal(updated.history.length, view.history.length + 1);
     console.log("PASS inferred input form, narrow layout, JSON round trip, slider, step validation and Python run");
@@ -203,7 +203,7 @@ async function main() {
       return [before, pending, after, expected, preview, manual];
     })()`);
     assert.deepEqual(author, [2, 2, 3, "12", "4", true]);
-    assert.equal(prompts, 16);
+    assert.equal(prompts, 19);
     const created = await tools.settings();
     assert.equal(created.history.length, updated.history.length + 2);
     console.log("PASS cancel, generate, mismatch, repair with fixed cases, preview and save without rerunning");
@@ -249,7 +249,7 @@ async function main() {
       return [prefilled, !PR.study.jobFor("lesson", "p012-02"), blank, copied];
     })()`);
     assert.deepEqual(draft, [true, true, true, true]);
-    assert.equal(prompts, 16);
+    assert.equal(prompts, 19);
     console.log("PASS tool details, finder, and lesson draft without automatic execution");
     await tools.settings({ action: "set", policy: { mode: "off", approval: "always", python: false, javascript: false } });
     await win.loadURL(url + "/study/demo0study01");
@@ -266,11 +266,16 @@ async function main() {
       await until(() => document.querySelector(".st-board [data-result-id] polyline"));
       if (!await PR.flushProgress()) throw Error("Playback progress was not saved");
       const first = document.querySelector(".st-board [data-result-id] td");
-      return [first.textContent, first.childElementCount, document.querySelectorAll(".st-board [data-result-id]").length];
+      const table = [first.textContent, first.childElementCount, document.querySelectorAll(".st-board [data-result-id]").length];
+      PR.study.go({ mode: "learn", problem: "p012-02", scene: "loop" });
+      await until(() => document.querySelector(".st-board .bd-drawn svg"));
+      const loop = document.querySelector(".st-board .bd-drawn"), svg = loop.querySelector("svg");
+      return [...table, svg.getAttribute("role"), loop.querySelector("figcaption").textContent,
+        [...svg.querySelectorAll("text")].some(el => el.textContent === "b: 8 V"), svg.getBoundingClientRect().width > 200];
     })()`);
-    assert.deepEqual(played, ["<b>raw</b>", 0, 2]);
+    assert.deepEqual(played, ["<b>raw</b>", 0, 2, "img", "회로도: 직류", true, true]);
     assert.equal((await tools.settings()).history.length, created.history.length);
-    assert.equal(prompts, 16);
+    assert.equal(prompts, 19);
     console.log("PASS saved table and chart playback with execution disabled");
     await tools.settings({ action: "set", policy: { mode: "workspace", approval: "auto", javascript: true, python: false } });
     const saved = await tools.settings({ action: "verifyAndSave", language: "javascript", name: "Plot",
@@ -357,6 +362,45 @@ async function main() {
     assert.equal((await tools.settings()).history.length, baseline + 3);
     console.log("PASS narrow line, scatter, bar, table, raw, live coalescing, lazy 3D and close");
     await tools.settings({ action: "set", policy: { mode: "workspace", approval: "auto", javascript: true, python: true } });
+    const circuit = await tools.settings({ action: "verifyAndSave", language: "python", name: "Circuit",
+      source: fs.readFileSync(path.join(__dirname, "../fixtures/circuit_tool.py"), "utf8"),
+      cases: [{ input: { circuit: "V1 a 0 9; R1 a 0 3k", frequency: 0 }, expected: { "V(a)": 9, "I(V1)": 0.003, "I(R1)": 0.003 } }] });
+    assert.ok(circuit.ok, circuit.text);
+    const drawn = await win.webContents.executeJavaScript(`(async () => {
+      const lib = document.querySelector("#panes iframe").contentWindow;
+      const get = s => lib.document.querySelector(s);
+      const wait = async predicate => {
+        for (let i = 0; i < 400; i++) {
+          if (predicate()) return;
+          await new Promise(done => setTimeout(done, 25));
+        }
+        throw Error("Picture timeout " + predicate + " " + get(".tool-library footer")?.textContent + get("#tlResult")?.textContent);
+      };
+      const run = async (circuit, done) => {
+        get('#tlInputs [data-field="circuit"]').value = circuit;
+        get('#tlInputs [data-field="frequency"]').value = "0";
+        get('[data-lib="try"]').click();
+        await wait(done);
+      };
+      lib.PR.toolLibrary.open(${JSON.stringify(JSON.parse(circuit.text).id)});
+      await wait(() => get('#tlInputs [data-field="circuit"]') && !get(".tool-library > section").inert);
+      await run("V1 a 0 12; L1 a b 1m; R1 b c 2k; R2 c 0 4k", () => get("#tlPreview .bd-drawn svg"));
+      const svg = get("#tlPreview .bd-drawn svg"), area = get(".tool-library > section");
+      const words = [...svg.querySelectorAll("text")].map(el => el.textContent);
+      const look = [words.includes("c: 8 V"), svg.getBoundingClientRect().width > 100, area.scrollWidth <= area.clientWidth + 1,
+        lib.getComputedStyle(svg.querySelector("text")).fill !== "rgb(0, 0, 0)", !!get("#tlPreview .tl-picture .hint")];
+      const views = [...lib.document.querySelectorAll("#tlPreview [data-view]")].map(el => el.dataset.view);
+      get('[data-view="table"]').click();
+      const row = get("#tlPreview tbody tr").textContent;
+      await run("R1 a 0 5", () => get("#tlPreview tbody tr")?.textContent.startsWith("error전원"));
+      const cleared = !get("#tlPreview .bd-drawn");
+      get('[data-lib="close"]').click();
+      return [look, views, row, cleared];
+    })()`);
+    assert.deepEqual(drawn, [[true, true, true, true, false], ["picture", "bar", "table", "raw"], "V(a)12", true]);
+    await tools.settings({ action: "remove", id: JSON.parse(circuit.text).id });
+    console.log("PASS circuit tool draws in the library on a narrow window and explains a circuit it cannot solve");
+    await tools.settings({ action: "set", policy: { mode: "workspace", approval: "auto", javascript: true, python: true } });
     // The IME search above selected v2. Use that same annotated revision.
     const first = view.tools.find(tool => tool.language === "python" && tool.revision === 2);
     const flow = await win.webContents.executeJavaScript(`(async () => {
@@ -412,7 +456,7 @@ async function main() {
       return [fits, ratio, plot, cleared, !get("dialog.tool-library")];
     })()`);
     assert.deepEqual(flow, [true, "4.0", true, true, true]);
-    assert.equal((await tools.settings()).history.length, baseline + 7);
+    assert.equal((await tools.settings()).history.length, baseline + 10);
     console.log("PASS Python to JS flow, reorder, verification, reopen, intermediate result and chart");
     const planned = await win.webContents.executeJavaScript(`(async () => {
       const lib = document.querySelector("#panes iframe").contentWindow;
