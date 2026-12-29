@@ -53,7 +53,8 @@
     });
     paint();
     refreshPresets();
-    return { el: transport.el, paint, destroy: transport.destroy };
+    return { el: transport.el, paint, destroy: transport.destroy,
+      presets: () => store ? store.list() : [] };
   }
   root.StudyBoardSimulation = { mount };
 })(typeof self !== "undefined" ? self : this);

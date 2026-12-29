@@ -60,6 +60,36 @@
 .st-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr)); gap: 16px; padding: 16px; }
 .st-pair figure { margin: 0; min-width: 0; }
 .st-pair figcaption { margin-bottom: 8px; color: var(--st-ink2); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.st-sync, .st-measure-head, .st-pair figcaption:has(select) { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.st-sync { padding: 12px 16px 0; font-variant-numeric: tabular-nums; container: board-controls / inline-size; }
+.st-sync .bt { width: auto; max-width: 100%; }
+.st-sync .bt-saved[hidden] { display: none; }
+.st-position { overflow-wrap: anywhere; }
+.st-seek { flex: 1 1 150px; min-width: 0; max-width: 100%; accent-color: var(--st-t); min-height: 36px; }
+.st-pair strong, .st-measures tr > :nth-child(2) { color: var(--st-t); }
+.st-pair figure + figure strong, .st-measures tr > :nth-child(3) { color: var(--st-a); }
+.st-comparison .input:not(.bt-select) { flex: 1; width: 0; min-width: 0; min-height: 36px; text-overflow: ellipsis; }
+.st-settings { flex-basis: 100%; font-size: .88rem; }
+.st-settings:empty, .st-hits:empty { display: none; }
+.st-measure { padding: 14px 16px; border-top: 1px solid var(--st-hair); font-variant-numeric: tabular-nums; }
+.st-measure .st-quantity { flex: 1 1 130px; max-width: 340px; }
+.st-measure-status, .st-hits, .st-traces { font-size: .85rem; color: var(--st-ink2); overflow-wrap: anywhere; }
+.st-measure-result { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 345px), 1fr)); gap: 16px; align-items: center; }
+.st-readings, .st-traces { min-width: 0; margin-top: 10px; }
+.st-traces svg { width: 100%; max-height: 230px; display: block; fill: var(--st-ink); }
+.st-traces path { fill: none; vector-effect: non-scaling-stroke; stroke-width: 2; }
+.st-traces .grid { stroke: var(--st-hair); stroke-width: 1; }
+.st-traces .trace-a { stroke: var(--st-t); }
+.st-traces .trace-b { stroke: var(--st-a); stroke-dasharray: 7 4; }
+.st-traces .cursor { stroke: var(--st-ink); stroke-width: 1; }
+.st-axis { display: flex; justify-content: space-between; gap: 6px; }
+.st-measures { width: 100%; border-collapse: collapse; font-size: .89rem; overflow-wrap: anywhere; }
+.st-measures :is(th, td) { text-align: end; padding: 6px 3px; border-bottom: 1px solid var(--st-hair); }
+.st-measures th:first-child { text-align: start; }
+.st-hits, .st-readings button { margin-top: 10px; }
+@media (pointer: coarse) {
+  .st-comparison .input:not(.bt-select), .st-seek, .st-readings button { min-height: 44px; }
+}
 .bd .bd-compare { display: block; margin-inline-start: auto; min-height: 36px; }
 .bd-change { flex-basis: 100%; color: var(--st-ink); font-size: .87rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 @supports (backdrop-filter: blur(12px)) {
