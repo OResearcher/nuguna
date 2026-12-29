@@ -1,10 +1,11 @@
-import { BufferGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, ShapeUtils, Vector2, Vector3 } from 'three';
+import { BufferGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, Vector3 } from 'three';
 import { annotate, blockAlong, segmentSamples, type Placement } from './annotate';
 import type { ElementContext, Style } from './context';
 import { extentOf, type Extent, type Frame, type PlotElement, type Snap } from './frame';
 import { nearestOnSegments, snapRadius } from './hover';
 import { Layer, layer } from './layers';
 import { Marker } from './markers';
+import { triangulate } from './solidShape';
 import { polylineSegments, Stroke } from './strokes';
 
 export type Coordinates = () => [number, number, number];
@@ -106,10 +107,8 @@ export class PathElement implements PlotElement {
 
   private updateFill(finite: boolean): void {
     if (!this.fill) return;
-    const contour = this.points.slice(0, -1).map(point => new Vector2(point[0], point[1]));
-    const triangles = finite && contour.length >= 3 ? ShapeUtils.triangulateShape(contour, []) : [];
-    const z = this.points[0]?.[2] ?? 0;
-    const positions = triangles.flat().flatMap(index => [contour[index].x, contour[index].y, z]);
+    const outline = this.points.slice(0, -1).map(point => new Vector3().fromArray(point));
+    const positions = finite ? triangulate(outline).flat().flatMap(index => outline[index].toArray()) : [];
     this.fill.geometry.dispose();
     this.fill.geometry = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(positions, 3));
   }

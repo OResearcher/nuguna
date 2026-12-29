@@ -1,31 +1,28 @@
-import { namedColors, parametricVariables, type Attributes, type Color, type Comparison, type Expr, type PlotDocument, type PlotError, type Point, type Range,
-  type Statement, type StatementBody } from './types';
-import { PlotSyntaxError, TokenStream, isSymbol, tokenize, type Token } from './tokenize';
-import { ExpressionParser, createContext, isBuiltinFunction, isConstant, isBindOp, isReserved, keywords, references, splitNames,
-  type NameContext } from './expression';
-
-interface SourceLine { number: number; text: string; tokens: Token[]; }
-
-interface DocumentContext extends NameContext { definedOn: ReadonlyMap<string, number>; }
+import { isSolid, motionNames, parametricVariables, solidKeywords, type Comparison, type Expr, type PlotDocument, type PlotError, type Point,
+  type Range, type Statement, type StatementBody } from './types';
+import { PlotSyntaxError, isSymbol, tokenize, type Token } from './tokenize';
+import { createContext, isBuiltinFunction, isConstant, isBindOp, isReserved, keywords, references, withNames, type NameContext } from './expression';
+import { splitAttributes } from './attributes';
+import { groupMotions, motionReferences, outline, parseMotion } from './motion';
+import { LineReader, attempt, requireNames, requireOwnDefinition, type DocumentContext, type Report, type SourceLine } from './reader';
 
 interface Signature { name: string; params: string[]; length: number; }
 
-type Report = (line: number, message: string) => void;
-
-export type Definition = Extract<Statement, { type: 'parameter' | 'function' }>;
+export type Definition = Extract<Statement, { type: 'parameter' | 'function' | 'motion' }>;
 
 const geometryKeywords = ['point', 'segment', 'vector', 'circle', 'arc', 'polygon', 'label', 'view', 'points', 'area', 'bars', 'stems'] as const;
 type GeometryKeyword = typeof geometryKeywords[number];
 const axes = ['x', 'y', 'z'] as const;
 type Axis = typeof axes[number];
-const comparisons: readonly Comparison[] = ['=', '<', '<=', '>', '>='];
 
 export function parsePlot(source: string): PlotDocument {
   const errors: PlotError[] = [];
   const report: Report = (line, message) => errors.push({ line, message });
-  const lines = readLines(source, report);
-  const context = collectDefinitions(lines);
-  const parsed = lines.flatMap(line => attempt(line.number, report, () => parseStatement(line, context)));
+  const { lines, motions } = groupMotions(readLines(source, report));
+  const context = collectDefinitions(lines, motions);
+  const plain = lines.flatMap(line => attempt(line.number, report, () => parseStatement(line, context)));
+  const moving = motions.flatMap(block => parseMotion(block, context, plain, report));
+  const parsed = [...plain, ...moving].sort((a, b) => a.line - b.line);
   const acyclic = withoutCycles(parsed, report);
   const dimension = acyclic.some(isThreeDimensional) ? 3 : 2;
   const statements = withDimension(acyclic, dimension, report);
@@ -44,7 +41,7 @@ function numericRange(min: number, max: number): Range {
 }
 
 export function definitionOrder(statements: readonly Statement[]): { ordered: Definition[]; cyclic: Definition[] } {
-  const definitions = new Map(statements.filter(isDefinition).map(definition => [definition.name, definition]));
+  const definitions = new Map(statements.filter(isDefinition).flatMap(definition => definedNames(definition).map(name => [name, definition] as const)));
   const finished = new Set<Definition>();
   const stack: Definition[] = [];
   const ordered: Definition[] = [];
@@ -69,10 +66,15 @@ export function definitionOrder(statements: readonly Statement[]): { ordered: De
 }
 
 function isDefinition(statement: Statement): statement is Definition {
-  return statement.type === 'parameter' || statement.type === 'function';
+  return statement.type === 'parameter' || statement.type === 'function' || statement.type === 'motion';
+}
+
+export function definedNames(definition: Definition): string[] {
+  return definition.type === 'motion' ? motionNames(definition) : [definition.name];
 }
 
 function dependenciesOf(definition: Definition): string[] {
+  if (definition.type === 'motion') return motionReferences(definition);
   if (definition.type === 'parameter') {
     const { names, calls } = references(definition.value);
     return [...names, ...calls];
@@ -81,23 +83,13 @@ function dependenciesOf(definition: Definition): string[] {
   return [...[...names].filter(name => !definition.params.includes(name)), ...calls];
 }
 
-function attempt<T>(line: number, report: Report, read: () => T): T[] {
-  try {
-    return [read()];
-  } catch (error) {
-    if (!(error instanceof PlotSyntaxError)) throw error;
-    report(line, error.message);
-    return [];
-  }
-}
-
 function readLines(source: string, report: Report): SourceLine[] {
   return source.split(/\r?\n/)
-    .flatMap((text, index) => attempt(index + 1, report, () => ({ number: index + 1, text: text.trim(), tokens: tokenize(text) })))
+    .flatMap((text, index) => attempt(index + 1, report, () => ({ number: index + 1, indent: text.length - text.trimStart().length, text: text.trim(), tokens: tokenize(text) })))
     .filter(line => line.tokens.length > 0);
 }
 
-function collectDefinitions(lines: readonly SourceLine[]): DocumentContext {
+function collectDefinitions(lines: readonly SourceLine[], motions: ReturnType<typeof groupMotions>['motions']): DocumentContext {
   const parameters: string[] = [];
   const functions: [string, number][] = [];
   const definedOn = new Map<string, number>();
@@ -109,11 +101,16 @@ function collectDefinitions(lines: readonly SourceLine[]): DocumentContext {
     if (signature) functions.push([name, signature.params.length]);
     else parameters.push(name);
   }
+  for (const { name, orders, line } of motions.flatMap(outline)) {
+    if (!isDefinable(name) || definedOn.has(name)) continue;
+    definedOn.set(name, line);
+    for (let order = 0; order <= Math.max(1, ...orders); order++) functions.push([name + "'".repeat(order), 1]);
+  }
   return { ...createContext(parameters, functions), definedOn };
 }
 
-function isDefinable(name: string): boolean {
-  return !isReserved(name) && !isConstant(name) && !isBuiltinFunction(name) && !isBindOp(name) && !keywords.includes(name);
+export function isDefinable(name: string): boolean {
+  return !name.includes("'") && !isReserved(name) && !isConstant(name) && !isBuiltinFunction(name) && !isBindOp(name) && !keywords.includes(name);
 }
 
 function parameterName([head, equals]: readonly Token[]): string | undefined {
@@ -139,110 +136,25 @@ function functionSignature(tokens: readonly Token[]): Signature | undefined {
 
 function parseStatement(line: SourceLine, context: DocumentContext): Statement {
   const { body, attributes } = splitAttributes(line.tokens);
-  return { line: line.number, source: line.text, attributes, ...parseBody(body, context, line.number) };
+  const statement: Statement = { line: line.number, source: line.text, attributes, ...parseBody(body, context, line.number) };
+  if (attributes.opacity !== undefined && !isSolid(statement)) throw new PlotSyntaxError(`opacity belongs to solids: ${solidKeywords.join(', ')}`);
+  return statement;
 }
 
 function parseBody(tokens: Token[], context: DocumentContext, line: number): StatementBody {
   const [head] = tokens;
   if (!head) throw new PlotSyntaxError('Expected a statement before "{"');
+  if (head.kind === 'name' && head.text.includes("'") && isSymbol(tokens[1], '=')) {
+    throw new PlotSyntaxError(`"${head.text}" is a rate; it belongs under a motion line (motion t, then indented lines q = …, q' = …)`);
+  }
   const geometry = geometryKeywords.find(keyword => head.kind === 'name' && head.text === keyword);
   if (geometry) return parseGeometry(geometry, new LineReader(tokens.slice(1), context));
   const signature = functionSignature(tokens);
   if (signature) return parseFunction(signature, tokens.slice(signature.length), context, line);
+  const solid = solidKeywords.find(keyword => head.kind === 'name' && head.text === keyword);
+  if (solid && isSymbol(tokens[1], '(')) return parseSolid(solid, tokens.slice(1), context);
   const reader = new LineReader(tokens, context);
   return isTuple(tokens) ? parseTuple(reader) : parseEquation(reader, context, line);
-}
-
-class LineReader {
-  readonly stream: TokenStream;
-  private readonly parser: ExpressionParser;
-
-  constructor(tokens: readonly Token[], readonly context: NameContext) {
-    this.stream = new TokenStream(splitNames(tokens, context));
-    this.parser = new ExpressionParser(this.stream, context);
-  }
-
-  expression(): Expr {
-    return this.parser.expression();
-  }
-
-  constant(): Expr {
-    const expr = this.expression();
-    requireNames([expr], [], this.context);
-    return expr;
-  }
-
-  name(): string {
-    const token = this.stream.next();
-    if (token.kind !== 'name') throw new PlotSyntaxError(`Expected a name but found "${token.text}"`);
-    return token.text;
-  }
-
-  text(): string {
-    const token = this.stream.next();
-    if (token.kind !== 'string') throw new PlotSyntaxError(`Expected quoted text but found "${token.text}"`);
-    return token.text;
-  }
-
-  comparison(): Comparison {
-    const token = this.stream.peek();
-    const comparison = comparisons.find(candidate => isSymbol(token, candidate));
-    if (!comparison) throw new PlotSyntaxError(`Expected "=", "<" or ">" ${token ? `but found "${token.text}"` : 'at the end of the line'}`);
-    this.stream.next();
-    return comparison;
-  }
-
-  tuple(): Expr[] {
-    this.stream.expect('(');
-    const components = [this.expression()];
-    while (this.stream.accept(',')) components.push(this.expression());
-    this.stream.expect(')');
-    if (components.length < 2 || components.length > 3) throw new PlotSyntaxError('A point needs 2 or 3 coordinates');
-    return components;
-  }
-
-  point(): Point {
-    const coords = this.tuple();
-    requireNames(coords, [], this.context);
-    return { coords };
-  }
-
-  range(): Range {
-    this.stream.expect('[');
-    const min = this.constant();
-    this.stream.expect(',');
-    const max = this.constant();
-    this.stream.expect(']');
-    return { min, max };
-  }
-
-  domains(variables: readonly string[]): Record<string, Range> {
-    const domains: Record<string, Range> = {};
-    if (!this.stream.accept('for')) return domains;
-    do {
-      const name = this.name();
-      if (!variables.includes(name)) throw new PlotSyntaxError(`"${name}" is not a variable here; use ${variables.join(' or ')}`);
-      if (Object.hasOwn(domains, name)) throw new PlotSyntaxError(`The domain of "${name}" is given twice`);
-      this.stream.expect('in');
-      domains[name] = this.range();
-    } while (this.stream.accept(','));
-    return domains;
-  }
-}
-
-function requireNames(exprs: readonly Expr[], variables: readonly string[], context: NameContext): void {
-  for (const expr of exprs) {
-    for (const name of references(expr).names) {
-      if (variables.includes(name) || context.parameters.has(name) || isConstant(name)) continue;
-      throw new PlotSyntaxError(isReserved(name) ? `"${name}" cannot be used here` : `Unknown name "${name}"; define it with a line like ${name} = 1`);
-    }
-  }
-}
-
-function requireOwnDefinition(name: string, line: number, context: DocumentContext): void {
-  const definedOn = context.definedOn.get(name);
-  if (definedOn === undefined) throw new PlotSyntaxError(`"${name}" is a built-in name and cannot be redefined`);
-  if (definedOn !== line) throw new PlotSyntaxError(`"${name}" is already defined on line ${definedOn}`);
 }
 
 function parseEquation(reader: LineReader, context: DocumentContext, line: number): StatementBody {
@@ -297,7 +209,7 @@ function parseFunction({ name, params }: Signature, tokens: readonly Token[], co
   const invalid = params.find(param => !isReserved(param) && !isDefinable(param));
   if (invalid) throw new PlotSyntaxError(`"${invalid}" cannot be a function parameter`);
   if (new Set(params).size !== params.length) throw new PlotSyntaxError(`The parameters of ${name} must be different names`);
-  const reader = new LineReader(tokens, { ...context, parameters: new Set([...context.parameters, ...params]) });
+  const reader = new LineReader(tokens, withNames(context, params));
   const body = reader.expression();
   requireNames([body], params, reader.context);
   const domains = reader.domains(params);
@@ -418,6 +330,55 @@ function readGeometry(keyword: GeometryKeyword, reader: LineReader): StatementBo
   }
 }
 
+const solidUsage: Record<typeof solidKeywords[number], string> = {
+  sphere: 'sphere (0, 0, 1) radius 0.3',
+  box: 'box (0, 0, 1) size (2, 1, 0.5) rotate pi/6 about (0, 1, 0)',
+  cylinder: 'cylinder (0, 0, 0) to (0, 0, 2) radius 0.3',
+  cone: 'cone (0, 0, 0) to (0, 0, 2) radius 0.3',
+  prism: 'prism (0, 0, 0) (3, 0, 0) (3, 0, 2) by (0, 1, 0)',
+};
+
+function parseSolid(keyword: typeof solidKeywords[number], tokens: readonly Token[], context: NameContext): StatementBody {
+  const reader = new LineReader(tokens, { ...context, words: ['size', 'rotate', 'about', 'by'] });
+  const usage = `, e.g. ${solidUsage[keyword]}`;
+  const place = (): Point => {
+    const point = reader.point();
+    if (point.coords.length !== 3) throw new PlotSyntaxError(`A ${keyword} stands in space and needs 3 coordinates${usage}`);
+    return point;
+  };
+  const expect = (word: string) => { if (!reader.stream.accept(word)) throw new PlotSyntaxError(`A ${keyword} needs "${word}"${usage}`); };
+  const read = (): StatementBody => {
+    const first = place();
+    switch (keyword) {
+      case 'sphere': expect('radius'); return { type: 'sphere', center: first, radius: reader.constant() };
+      case 'box': {
+        expect('size');
+        const size = place();
+        if (!reader.stream.accept('rotate')) return { type: 'box', center: first, size };
+        const angle = reader.constant();
+        expect('about');
+        return { type: 'box', center: first, size, turn: { angle, axis: place() } };
+      }
+      case 'cylinder': case 'cone': {
+        expect('to');
+        const to = place();
+        expect('radius');
+        return { type: keyword, from: first, to, radius: reader.constant() };
+      }
+      case 'prism': {
+        const points = [first];
+        while (isSymbol(reader.stream.peek(), '(')) points.push(place());
+        if (points.length < 3) throw new PlotSyntaxError(`A prism needs at least 3 points${usage}`);
+        expect('by');
+        return { type: 'prism', points, by: place() };
+      }
+    }
+  };
+  const body = read();
+  reader.stream.end();
+  return body;
+}
+
 function overX(reader: LineReader): Expr {
   const expr = reader.expression();
   requireNames([expr], ['x'], reader.context);
@@ -460,51 +421,10 @@ function viewOf(reader: LineReader): Extract<StatementBody, { type: 'view' }> {
   return view;
 }
 
-function splitAttributes(tokens: readonly Token[]): { body: Token[]; attributes: Attributes } {
-  const open = tokens.findIndex(token => isSymbol(token, '{'));
-  if (open < 0) return { body: [...tokens], attributes: {} };
-  const close = tokens.findIndex(token => isSymbol(token, '}'));
-  if (close < 0) throw new PlotSyntaxError('Missing "}" after the attributes');
-  if (close !== tokens.length - 1) throw new PlotSyntaxError('Attributes in { } must end the line');
-  return { body: tokens.slice(0, open), attributes: parseAttributes(new TokenStream(tokens.slice(open + 1, close))) };
-}
-
-function parseAttributes(stream: TokenStream): Attributes {
-  const attributes: Attributes = {};
-  while (!stream.done) {
-    const token = stream.next();
-    const name = token.kind === 'name' ? token.text : '';
-    if (name === 'label') attributes.label = readAttributeText(stream);
-    else if (name === 'color') attributes.color = readColor(stream);
-    else if (name === 'dashed') attributes.dashed = true;
-    else if (name === 'hidden') attributes.hidden = true;
-    else if (name === 'play') attributes.play = true;
-    else throw new PlotSyntaxError(`Unknown attribute "${token.text}"; use label, color, dashed, hidden or play`);
-    if (!stream.done) stream.expect(',');
-  }
-  return attributes;
-}
-
-function readAttributeText(stream: TokenStream): string {
-  stream.expect(':');
-  const token = stream.next();
-  if (token.kind !== 'string') throw new PlotSyntaxError('label takes quoted text, e.g. label: "tangent"');
-  return token.text;
-}
-
-function readColor(stream: TokenStream): Color {
-  stream.expect(':');
-  const token = stream.next();
-  if (token.kind === 'color') return `#${token.text.slice(1)}`;
-  const named = namedColors.find(color => token.kind === 'name' && color === token.text);
-  if (!named) throw new PlotSyntaxError(`Unknown color "${token.text}"; use ${namedColors.join(', ')} or #rrggbb`);
-  return named;
-}
-
 function withoutCycles(statements: readonly Statement[], report: Report): Statement[] {
   const cyclic = new Set<Statement>(definitionOrder(statements).cyclic);
   for (const statement of cyclic) {
-    if (isDefinition(statement)) report(statement.line, `"${statement.name}" is defined in terms of itself`);
+    if (isDefinition(statement)) report(statement.line, `"${definedNames(statement)[0]}" is defined in terms of itself`);
   }
   return statements.filter(statement => !cyclic.has(statement));
 }
@@ -515,6 +435,7 @@ function isThreeDimensional(statement: Statement): boolean {
     case 'implicit': return statement.dimension === 3;
     case 'parametric': return statement.components.length === 3;
     case 'view': return statement.ranges.z !== undefined;
+    case 'sphere': case 'box': case 'cylinder': case 'cone': case 'prism': return true;
     default: return pointsOf(statement).some(point => point.coords.length === 3);
   }
 }

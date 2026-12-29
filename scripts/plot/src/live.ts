@@ -1,7 +1,7 @@
 import { scopeOf, toJs } from './compile';
 import type { Scope } from './compile/types';
 import { createContext, parseExpression, references, type NameContext } from './language/expression';
-import { builtinConstants, type PlotDocument } from './language/types';
+import { builtinConstants, motionNames, type PlotDocument } from './language/types';
 import { PlotSyntaxError } from './language/tokenize';
 
 /** Expressions outside a plot (live text, conditions) read the same names and functions as the plots. */
@@ -10,6 +10,7 @@ export function contextOf(document: PlotDocument): NameContext {
   for (const statement of document.statements) {
     if (statement.type === 'parameter') parameters.push(statement.name);
     if (statement.type === 'function') functions.push([statement.name, statement.params.length]);
+    if (statement.type === 'motion') motionNames(statement).forEach(name => functions.push([name, 1]));
   }
   return createContext(parameters, functions);
 }

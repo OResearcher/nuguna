@@ -105,10 +105,10 @@ export class PlotScene {
     this.viewKey = viewKey;
     const stage = this.stageFor(document.dimension);
     const box: Box = stage instanceof Stage3D ? fitBox(document, bindings, ranges) : { min: [0, 0, 0], max: [1, 1, 1] };
-    if (stage instanceof Stage3D) stage.configure(palette, box, keepView, cameraAngles(document, bindings), axisNames(document));
+    if (stage instanceof Stage3D) stage.configure(palette, box, keepView, equalScale(document), cameraAngles(document, bindings), axisNames(document));
     this.handles = handlesOf(document, this.options.sliders?.() ?? {}, bindings);
     const context: ElementContext = {
-      bindings, palette, box, dimension: document.dimension, swatches: assignSwatches(document, palette), steps: stage instanceof Stage3D ? stage.steps : [],
+      bindings, palette, box, clipping: stage instanceof Stage3D ? stage.clipping : undefined, dimension: document.dimension, swatches: assignSwatches(document, palette), steps: stage instanceof Stage3D ? stage.steps : [],
       values: () => this.parameters, handles: new Set(this.handles.map(handle => handle.statement)),
     };
     const { built, failed } = buildElements(document, context);

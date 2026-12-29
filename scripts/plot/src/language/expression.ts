@@ -9,6 +9,8 @@ export interface Arity { min: number; max: number; }
 export interface NameContext {
   functions: ReadonlyMap<string, Arity>;
   parameters: ReadonlySet<string>;
+  /** Words this statement gives a meaning to (size, about, …). They stay free as names everywhere else. */
+  words?: readonly string[];
 }
 
 type BinaryOp = Extract<Expr, { kind: 'binary' }>['op'];
@@ -45,8 +47,21 @@ export function isBuiltinFunction(name: string): boolean {
   return builtinFunctions.some(builtin => builtin === name);
 }
 
+function isKeyword(name: string, context: NameContext): boolean {
+  return keywords.includes(name) || !!context.words?.includes(name);
+}
+
+/** Names bound here (a function's own letters, the quantities of a motion) win over functions of the same name. */
+export function withNames<T extends NameContext>(context: T, names: readonly string[]): T {
+  return {
+    ...context,
+    parameters: new Set([...context.parameters, ...names]),
+    functions: new Map([...context.functions].filter(([name]) => !names.includes(name) || isBuiltinFunction(name))),
+  };
+}
+
 function isKnown(name: string, context: NameContext): boolean {
-  return context.functions.has(name) || context.parameters.has(name) || isConstant(name) || isReserved(name) || keywords.includes(name)
+  return context.functions.has(name) || context.parameters.has(name) || isConstant(name) || isReserved(name) || isKeyword(name, context)
     || isBindOp(name) || parametricVariables.some(variable => variable === name);
 }
 
@@ -69,7 +84,7 @@ function splitLetters(letters: string, context: NameContext): string[] | undefin
   if (letters === '') return [];
   for (let length = letters.length; length > 0; length -= 1) {
     const head = letters.slice(0, length);
-    if (!isKnown(head, context) || keywords.includes(head)) continue;
+    if (!isKnown(head, context) || isKeyword(head, context)) continue;
     const rest = splitLetters(letters.slice(length), context);
     if (rest) return [head, ...rest];
   }
@@ -100,7 +115,7 @@ export class ExpressionParser {
   }
 
   private startsImplicitFactor(token: Token, argument: boolean): boolean {
-    if (token.kind === 'name') return !keywords.includes(token.text) && !(argument && this.context.functions.has(token.text));
+    if (token.kind === 'name') return !isKeyword(token.text, this.context) && !(argument && this.context.functions.has(token.text));
     return isSymbol(token, '(') || (isSymbol(token, '|') && this.absDepth === 0);
   }
 
@@ -117,7 +132,7 @@ export class ExpressionParser {
   }
 
   private name(name: string): Expr {
-    if (keywords.includes(name)) throw new PlotSyntaxError(`Expected an expression before "${name}"`);
+    if (isKeyword(name, this.context)) throw new PlotSyntaxError(`Expected an expression before "${name}"`);
     if (isBindOp(name) && this.stream.at('(')) return this.bind(name);
     const arity = this.context.functions.get(name);
     return arity ? this.application(name, arity) : { kind: 'name', name };
@@ -140,7 +155,7 @@ export class ExpressionParser {
 
   private bareArgument(name: string): Expr {
     const token = this.stream.peek();
-    const startsOperand = token !== undefined && (token.kind === 'number' || (token.kind === 'name' && !keywords.includes(token.text))
+    const startsOperand = token !== undefined && (token.kind === 'number' || (token.kind === 'name' && !isKeyword(token.text, this.context))
       || isSymbol(token, '-') || isSymbol(token, '|'));
     if (!startsOperand) throw new PlotSyntaxError(`${name} needs an argument, e.g. ${name}(x)`);
     return this.expression(0, true);

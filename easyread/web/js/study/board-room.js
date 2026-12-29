@@ -55,7 +55,8 @@
         const wide = [...room.querySelectorAll(".bd-cell")].find((c) => c.scrollWidth > c.clientWidth + 6 && !c.classList.contains("bd-plot") && !c.classList.contains("bd-row"));
         if (wide) problems.push({ line: +wide.dataset.line, message: "This cell is wider than its place and gets cut; shorten it or give it its own line" });
         tight.push(...crowded(board, step, first));
-        if (!doc.errors.length) doc.unclear.push(...window.StudyBoardAudit.audit(step));
+        /* 원고 첫머리의 운동은 모든 단계가 함께 쓴다: 같은 말을 단계마다 되풀이하지 않는다 */
+        if (!doc.errors.length) doc.unclear.push(...window.StudyBoardAudit.audit(step).filter((p) => !doc.unclear.some((x) => x.line === p.line && x.message === p.message)));
       } catch (e) { problems.push({ line: step.line, message: "This step could not be drawn: " + (e.message || e) }); }
     }
     clear();

@@ -21,7 +21,7 @@ const unicodeTokens = new Map<string, Token>([
 ]);
 
 const numberPattern = /\d+(?:\.\d*)?|\.\d+/y;
-const namePattern = /[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9_]+)?/y;
+const namePattern = /[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9_]+)?'{0,2}/y;
 const colorPattern = /#[0-9a-fA-F]{6}(?![0-9A-Za-z])/y;
 const stringPattern = /"[^"]*"/y;
 

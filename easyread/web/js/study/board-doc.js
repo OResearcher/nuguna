@@ -17,6 +17,8 @@
   const indentOf = (line) => /^[ \t]*/.exec(line)[0].replace(/\t/g, "  ").length;
   const isBlank = (line) => !line.trim();
   const isComment = (line) => /^\s*#(?!#)/.test(line);
+  /* "motion t" 과 그 아래 들여쓴 줄들. "motion = 3" 은 값이다 */
+  const isMotion = (line) => /^\s*motion(\s+[A-Za-z]|\s*$)/.test(line);
   const wordOf = (line) => (/^\s*([a-z][a-z0-9]*)(?=\s|$)/.exec(line) || [])[1] || "";
 
   /* ---------- 값과 식 ---------- */
@@ -24,13 +26,20 @@
   function envOf(defs) {
     const doc = Plot.parsePlot(defs.map((d) => d.text).join("\n"));
     const at = (line) => (defs[line - 1] || {}).n || 0;
-    const errors = doc.errors.map((e) => ({ line: at(e.line), message: e.message }));
-    const params = [], colors = {};
+    const errors = doc.errors.map((e) => ({ line: at(e.line), message: e.message.replace(/\bon line (\d+)$/, (_, n) => "on line " + at(+n)) }));
+    const params = [], colors = {}, states = [];
     let auto = 0;
     const number = (expr) => { try { return Plot.toJs(expr, [], Plot.scopeOf(doc)).evaluate(); } catch (e) { return NaN; } };
     for (const st of doc.statements) {
+      if (st.type === "motion") {
+        for (const s of st.states) {
+          states.push({ name: s.name, label: s.attributes.label || "", line: at(s.line) });
+          if (s.attributes.color) colors[s.name] = s.attributes.color;
+        }
+        continue;
+      }
       if (st.type !== "parameter" && st.type !== "function") {
-        errors.push({ line: at(st.line), message: "Only values (a = 1) and functions (f(t) = …) can stand here; put drawings inside a plot cell" });
+        errors.push({ line: at(st.line), message: "Only values (a = 1), functions (f(t) = …) and motions can stand here; put drawings inside a plot cell" });
         continue;
       }
       if (st.attributes.color) colors[st.name] = st.attributes.color;
@@ -46,7 +55,7 @@
       }
       params.push({ name: st.name, min, max, value, step: given > 0 ? given : niceStep(min, max), label: (st.attributes.label || "").replace(new RegExp("^" + st.name + "\\s*[:=]\\s*"), ""), play: !!st.attributes.play, line: at(st.line) });
     }
-    return { doc, errors, params, colors, defs, names: doc.statements.filter((s) => s.name).map((s) => ({ name: s.name, line: at(s.line) })) };
+    return { doc, errors, params, states, colors, defs, names: doc.statements.filter((s) => s.name).map((s) => ({ name: s.name, line: at(s.line) })).concat(states) };
   }
   function niceStep(min, max) {
     const raw = (max - min) / 100, p = Math.pow(10, Math.floor(Math.log10(raw)));
@@ -147,6 +156,9 @@
     return Object.assign(cell, { rows });
   }
 
+  /* 운동 묶음은 줄마다 정의 하나로 두고 들여쓰기만 남긴다: 오류가 제 줄을 가리킨다 */
+  const motionLines = (lines) => lines.filter((l) => !isBlank(l.text) && !isComment(l.text)).map((l, i) => ({ n: l.n, text: (i ? "  " : "") + l.text.trim() }));
+
   /* 들여쓴 줄 묶음 → 칸 목록. base 는 칸이 시작하는 들여쓰기 */
   function readCells(lines, ctx) {
     const cells = [], defs = [];
@@ -158,6 +170,10 @@
       if (/^\s*---+\s*$/.test(text)) { cells.push({ kind: "break", line: n }); i++; continue; }
       let j = i + 1;
       while (j < lines.length && (isBlank(lines[j].text) || indentOf(lines[j].text) > indent)) j++;
+      if (isMotion(text)) {
+        defs.push(...motionLines(lines.slice(i, j)));
+        i = j; continue;
+      }
       /* "text = 1" 같은 줄은 칸이 아니라 정의다 */
       if (!CELLS.includes(word) || /^\s*[a-z0-9]+\s*=/.test(text)) {
         defs.push({ n, text: text.trim() });
@@ -201,9 +217,10 @@
       drawn.forEach((s) => {
         const n = cell.lines[s.line - 1 - cell.defines].n;
         if (s.type === "parameter" && s.range) fail(n, "Sliders belong to the step, not to one plot: move this line above the cells");
+        if (s.type === "motion") fail(n, "A motion belongs to the step, not to one plot: move this block above the cells");
         for (const text of [s.attributes.label, s.text]) if (text) try { Plot.liveText(text, doc); } catch (e) { fail(n, e.message); }
       });
-      if (cell.lines.length && !doc.errors.length && !drawn.some((s) => !["parameter", "view"].includes(s.type))) fail(cell.line, "This plot draws nothing");
+      if (cell.lines.length && !doc.errors.length && !drawn.some((s) => !["parameter", "motion", "view"].includes(s.type))) fail(cell.line, "This plot draws nothing");
       if (cell.kind === "plot3d" && drawn.length && doc.dimension !== 3) fail(cell.line, "Nothing here uses z; use plot for a 2D graph");
       cell.dimension = doc.dimension;
       return cell;
@@ -306,9 +323,11 @@
     const cut = lines.findIndex((l) => /^===/.test(l.text)), headEnd = cut < 0 ? lines.length : cut;
     let title = "";
     const top = [], symbolLines = [];
-    let inSymbols = false;
+    let inSymbols = false, motion = null;
     for (const l of lines.slice(0, headEnd)) {
       if (isBlank(l.text) || isComment(l.text)) continue;
+      if (motion && indentOf(l.text) > motion.indent) { top.push(...motionLines([motion, l]).slice(1)); continue; }
+      motion = isMotion(l.text) ? { n: l.n, text: l.text, indent: indentOf(l.text) } : null;
       if (inSymbols && indentOf(l.text)) { symbolLines.push(l); continue; }
       inSymbols = /^symbols$/.test(l.text);
       if (inSymbols) continue;
@@ -338,7 +357,7 @@
       const env = own.length ? envOf(top.concat(own)) : base;
       if (env !== base) env.errors.filter((e) => own.some((d) => d.n === e.line)).forEach((e) => fail(e.line, unknown(e.message)));
       const known = new Map(), parts = [[]];
-      env.params.forEach((p) => { const one = saysMore(p) && Symbols.letters(Symbols.nameTex(p.name))[0]; if (one) known.set(one.key, { key: one.key, tex: Symbols.nameTex(p.name), meaning: p.label, unit: "", n: p.line }); });
+      env.params.concat(env.states).forEach((p) => { const one = saysMore(p) && Symbols.letters(Symbols.nameTex(p.name))[0]; if (one) known.set(one.key, { key: one.key, tex: Symbols.nameTex(p.name), meaning: p.label, unit: "", n: p.line }); });
       meanings.forEach((s, key) => known.set(key, s));
       raw.cells = raw.cells.filter((c) => c.kind !== "symbols" || (readSymbols(c.lines, env, known, fail), false));
       raw.cells.forEach((c) => { if (c.kind === "break") parts.push([]); else parts[parts.length - 1].push(readCell(c, env, ctx)); });
@@ -414,6 +433,7 @@
   function paramResolver(step) {
     const defs = new Map();
     step.env.defs.forEach((d) => { const m = /^([A-Za-z]\w*)\s*(?:=|\()(.*)$/.exec(d.text); if (m) defs.set(m[1], m[2]); });
+    step.env.doc.statements.filter((st) => st.type === "motion").forEach((st) => st.states.forEach((s) => defs.set(s.name, Plot.motionReferences(st).join(" "))));
     const names = [...defs.keys()].sort((a, b) => b.length - a.length), used = new Set();
     const visit = (text) => names.forEach((name) => {
       if (!used.has(name) && new RegExp("(^|[^A-Za-z_])" + name + "(?![A-Za-z0-9_])").test(text)) { used.add(name); visit(defs.get(name)); }

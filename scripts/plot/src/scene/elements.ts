@@ -7,6 +7,7 @@ import type { PlotElement } from './frame';
 import { circlePath, PathElement, PointElement, TextElement, VectorElement, type Coordinates } from './geometry';
 import { Implicit2DElement } from './implicit2d';
 import { Implicit3DElement } from './implicit3d';
+import { SolidElement } from './solids';
 import { SurfaceElement, type SurfaceSource } from './surfaces';
 
 type Bounds = () => [number, number];
@@ -211,7 +212,17 @@ function build(statement: Statement, index: number, context: ElementContext, doc
       const color = statement.attributes.color ? context.palette.pick(statement.attributes.color).css : context.palette.foreground.css;
       return new TextElement(live(statement.text), coordinates(statement.at), color);
     }
+    case 'sphere': case 'box': case 'cylinder': case 'cone': case 'prism': {
+      const compiled = new Map<Expr, () => number>();
+      const read = (expr: Expr) => {
+        const known = compiled.get(expr) ?? bindings.constant(expr);
+        compiled.set(expr, known);
+        return known();
+      };
+      return new SolidElement(statement, read, style(), context, statement.attributes.opacity ?? 1);
+    }
     case 'parameter':
+    case 'motion':
     case 'view':
       return null;
   }

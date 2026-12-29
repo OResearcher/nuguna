@@ -5,7 +5,6 @@ import type { Extent, Frame, PlotElement, Snap } from './frame';
 import { nearestOnSegments } from './hover';
 import { Layer } from './layers';
 import { clipSegment, sampleCurve, type Point, type Rect } from './sampling';
-import { unitClipping } from './stage3d';
 import { Stroke } from './strokes';
 import type { View2D } from './view2d';
 
@@ -30,7 +29,7 @@ export class CurveElement implements PlotElement {
   constructor(private readonly source: CurveSource, private readonly style: Style, private readonly context: ElementContext) {
     this.stroke = new Stroke(style.color.color, {
       dashed: style.dashed, dimension: context.dimension, layer: Layer.stroke,
-      clipping: context.dimension === 3 ? unitClipping : undefined,
+      clipping: context.clipping,
     });
   }
 

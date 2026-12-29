@@ -1,6 +1,7 @@
-import type { PlotDocument, Point, Range, Statement } from '../language/types';
+import { isSolid, type PlotDocument, type Point, type Range, type Statement } from '../language/types';
 import type { Box } from './axes3d';
 import type { Bindings, Evaluate } from './bindings';
+import { solidBounds } from './solidShape';
 import type { Ranges } from './stage2d';
 import { decimalStep } from './ticks';
 
@@ -133,6 +134,8 @@ export function fitBox(document: PlotDocument, bindings: Bindings, ranges: Range
         grid(statement.variables.map(variable => bounds(statement.domains[variable], surfaceDefault)), surfaceSamples, point => points.push(parts.map(part => part(...point))));
       }
       [0, 1, 2].forEach(axis => samples.add(axis, spread(points.map(point => point[axis] ?? 0))));
+    } else if (isSolid(statement)) {
+      if (!statement.attributes.hidden) solidBounds(statement, expr => bindings.constant(expr)())?.forEach((interval, axis) => samples.add(axis, interval));
     } else if (geometryPoints(statement).length) {
       const points = geometryPoints(statement).map(point => point.coords.map(coord => bindings.constant(coord)()));
       [0, 1, 2].forEach(axis => samples.add(axis, spread(points.map(point => point[axis] ?? 0))));

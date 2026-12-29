@@ -20,12 +20,14 @@ async function bundle() {
   console.log("study-plot.js " + Math.round(out.outputFiles[0].text.length / 1024) + " KB");
 }
 
+const tests = ["language", "compile", "live", "motion", "solids"];
+
 async function test() {
   const dir = mkdtempSync(path.join(os.tmpdir(), "nuguna-plot-"));
   try {
-    await build({ entryPoints: ["language", "compile", "live"].map((name) => from("test", name + ".test.ts")), bundle: true, platform: "node",
+    await build({ entryPoints: tests.map((name) => from("test", name + ".test.ts")), bundle: true, platform: "node",
       format: "cjs", outdir: dir, nodePaths, logLevel: "warning" });
-    const run = spawnSync(process.execPath, ["--test", ...["language", "compile", "live"].map((name) => path.join(dir, name + ".test.js"))],
+    const run = spawnSync(process.execPath, ["--test", ...tests.map((name) => path.join(dir, name + ".test.js"))],
       { cwd: root, stdio: "inherit" });
     process.exitCode = run.status || 0;
   } finally { rmSync(dir, { recursive: true, force: true }); }

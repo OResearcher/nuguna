@@ -27,6 +27,19 @@ export function annotate(frame: Frame, point: Vector3, text: string, color: stri
   frame.labels.choose(places[placement].map(({ dx, dy, alignX, alignY }) => ({ text, color, x: x + dx, y: y + dy, alignX, alignY })));
 }
 
+/** Names a body from outside: above, beside or below everything it covers on screen. */
+export function annotateBody(frame: Frame, corners: readonly Vector3[], text: string, color: string): void {
+  const screens = corners.map(corner => frame.toScreen(corner)), gap = 5;
+  if (!screens.some(screen => onScreen(screen, frame))) return;
+  const xs = screens.map(({ x }) => x), ys = screens.map(({ y }) => y);
+  const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys), x = (left + right) / 2, y = (top + bottom) / 2;
+  frame.labels.choose([
+    { text, color, x, y: top - gap, alignX: 0.5, alignY: 1 }, { text, color, x: right + gap, y, alignX: 0, alignY: 0.5 },
+    { text, color, x: left - gap, y, alignX: 1, alignY: 0.5 }, { text, color, x, y: bottom + gap, alignX: 0.5, alignY: 0 },
+    { text, color, x, y, alignX: 0.5, alignY: 0.5 },
+  ]);
+}
+
 /** Keeps labels off a line that was drawn through these screen samples. */
 export function blockAlong(frame: Frame, samples: readonly ScreenSample[]): void {
   for (const { x, y, dx, dy } of samples) {

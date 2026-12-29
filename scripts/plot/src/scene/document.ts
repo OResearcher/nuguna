@@ -1,4 +1,4 @@
-import type { Expr, PlotDocument, Statement } from '../language/types';
+import { isSolid, type Expr, type PlotDocument, type Statement } from '../language/types';
 import type { Bindings } from './bindings';
 import type { Ranges } from './stage2d';
 import type { Palette, Swatch } from './theme';
@@ -35,7 +35,8 @@ export function drawsInColor(statement: Statement, dimension: 2 | 3): boolean {
     }
     case 'implicit': return statement.dimension === dimension && (dimension === 2 || statement.comparison === '=');
     case 'point': case 'segment': case 'vector': case 'circle': case 'arc': case 'polygon': case 'points': case 'area': case 'bars': return true;
-    case 'label': case 'parameter': case 'view': return false;
+    case 'sphere': case 'box': case 'cylinder': case 'cone': case 'prism': return dimension === 3;
+    case 'label': case 'parameter': case 'motion': case 'view': return false;
   }
 }
 
@@ -43,10 +44,11 @@ export function assignSwatches(document: PlotDocument, palette: Palette): (Swatc
   return document.statements.map(statement => drawsInColor(statement, document.dimension) ? palette.pick(statement.attributes.color) : null);
 }
 
-/** Circles, angles and shapes only look right when one unit is as long across as it is up; graphs of functions should fill the frame. */
+/** Circles, angles, shapes and solids only look right when one unit is as long across as it is up; graphs of functions should fill the frame. */
 export function equalScale(document: PlotDocument): boolean {
   const asked = document.statements.reduce<'equal' | 'free' | undefined>((fit, statement) => statement.type === 'view' ? statement.fit ?? fit : fit, undefined);
   if (asked) return asked === 'equal';
+  if (document.dimension === 3) return document.statements.some(statement => !statement.attributes.hidden && isSolid(statement));
   return document.statements.some(({ type, attributes }) => !attributes.hidden && ['circle', 'arc', 'polygon', 'polar', 'implicit', 'parametric'].includes(type));
 }
 
