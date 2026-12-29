@@ -2,6 +2,7 @@
 const { validateFlow } = require("./store.cjs");
 const { validateCases, compareOutput, flowValue } = require("./verify.cjs");
 const { connect, apply } = require("../../easyread/web/js/common/tool-contract.js");
+const { split } = require("../../easyread/web/js/study/board-picture.js");
 
 // Only the desktop library can compose tools. No renderer-supplied source,
 // proofs, check counts, or intermediate values are accepted.
@@ -95,7 +96,8 @@ function createFlows({ store, begin, check, abort, checked, confirm, place, run,
             }
             check(job);
             let output;
-            try { output = flowValue(JSON.parse(text)); }
+            // The next tool gets the numbers. The picture stays with the step that drew it.
+            try { output = flowValue(split(JSON.parse(text)).value); }
             catch { return fail("Invalid flow output"); }
             const link = flow.links?.[index];
             try { next.push(link ? flowValue(apply(link, output)) : output); }

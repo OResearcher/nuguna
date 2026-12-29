@@ -5,6 +5,7 @@ const { validateCases, verifyCases } = require("./verify.cjs");
 const { recommendTools } = require("./recommend.cjs");
 const { createFlows } = require("./flow.cjs");
 const { infer, normalize, matches } = require("../../easyread/web/js/common/tool-schema.js");
+const { split } = require("../../easyread/web/js/study/board-picture.js");
 
 const limit = 64 * 1024;
 const languages = ["python", "javascript"];
@@ -48,6 +49,15 @@ function withInputs(tools, forms) {
     room -= size;
     return { ...tool, inputs };
   });
+}
+
+// A lesson keeps a picture as it is, so a broken one becomes the reason for the AI to fix.
+function checkedPicture(text) {
+  if (!text.includes('"picture"')) return text;
+  let value;
+  try { value = JSON.parse(text); } catch { return text; }
+  try { split(value); return text; }
+  catch (error) { return JSON.stringify({ ...value, picture: { problem: error.message.slice(0, 400) } }); }
 }
 
 function elevates(old, next) {
@@ -346,7 +356,8 @@ function createEngine({ store, workspace, host, confirm, installed = async () =>
         return text;
       };
       const report = cases && await verifyCases(cases, executeInput);
-      const text = report ? JSON.stringify(report) : await executeInput(input);
+      const output = report ? JSON.stringify(report) : await executeInput(input);
+      const text = !report && work.session ? checkedPicture(output) : output;
       check();
       if (report?.failedCase) {
         status = "mismatch";

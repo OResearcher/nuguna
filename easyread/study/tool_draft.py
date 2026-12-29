@@ -39,7 +39,14 @@ Rules for the program:
 - Print exactly one JSON value and nothing else: {output}
 - The printed value is compared with the expected value exactly, including every digit of a number. Round non-integer results to a fixed number of decimals in the program, and never print NaN or infinity.
 - Solve the general task. Never special-case the examples.
-- It must finish within a few seconds and stay under {source} characters."""
+- It must finish within a few seconds and stay under {source} characters.
+- When the request is about something to look at (a circuit, a figure, a diagram, a force, a layout), print an object that holds the calculated values and also "picture": {{"title": "...", "width": 600, "height": 320, "svg": "..."}}. Never draw with text characters.
+  - Build svg in the program from the input and the calculated values, so that directions, sizes and numbers in the picture always match them. Write it without the outer <svg> tag, one element per line.
+  - Tags: g, path, line, rect, circle, ellipse, polyline, polygon, text, tspan. Ready-made parts drawn between two points x1 y1 x2 y2: arrow, coil, spring, resistor, capacitor, battery (its longer plate, the + side, is nearer x2 y2). tex x y holds a formula.
+  - fill and stroke take red, orange, yellow, green, teal, blue, purple, pink, gray, ink, soft, paper or none. There is no style, class, id, marker, link or script. Write & as &amp; and < as &lt; in text.
+  - Text is 17 high, a Korean character is about 17 wide and a Latin one about 9. Keep every text inside the frame, off the lines and apart from other text. Lay parts out by computing positions, for any allowed number of parts.
+  - Join parts with straight horizontal and vertical wires, mark where three or more wires meet with a small filled circle, and leave no loose ends.
+  - The expected values of the examples never contain the picture: it is checked separately."""
 
 _OUTPUT = {
     "python": "`import json`, then `print(json.dumps(result, ensure_ascii=False))`.",

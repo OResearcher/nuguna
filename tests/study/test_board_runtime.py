@@ -156,6 +156,21 @@ class ProgramToolTest(Base):
         self.room.result = {"ok": False, "text": "declined"}
         self.assertIn("declined", self.call_bad(s, args, room_called=True))
 
+    @mock.patch.dict(os.environ, {runtime.ENV: "1"})
+    def test_a_plain_run_with_a_picture_returns_a_cell_even_when_it_is_long(self):
+        s = self.open()
+        picture = {"title": "Loop", "width": 300, "height": 200, "svg": '<line x1="1" y1="2" x2="3" y2="4"/>\n' * 900}
+        self.room.result = {"ok": True, "text": json.dumps({"I": 2, "picture": picture})}
+        self.assertGreater(len(self.room.result["text"]), runtime.MAX_OUTPUT)
+        told = json.loads(self.call_ok(s, {"action": "run", "toolId": "tool-1"}))
+        self.assertEqual((told["kind"], told["value"]), ("picture", {"I": 2}))
+        self.assertEqual(s.results.items[told["cell"].split()[1]]["svg"], picture["svg"])
+        broken = {"I": 2, "picture": {"problem": "Picture line 3: no"}}
+        self.room.result = {"ok": True, "text": json.dumps(broken)}
+        self.assertEqual(json.loads(self.call_ok(s, {"action": "run", "toolId": "tool-1"})), broken)
+        self.room.result = {"ok": True, "text": "x" * (runtime.MAX_OUTPUT + 5)}
+        self.assertTrue(self.call_ok(s, {"action": "run", "toolId": "tool-1"}).endswith("(output shortened)"))
+
     def call_ok(self, s, args):
         res = s.call("program", args)
         self.assertFalse(res["error"], res["text"])

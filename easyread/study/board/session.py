@@ -238,7 +238,9 @@ class Session:
         text = self.repairs.execute(
             work, lambda job: self.room.run(job, cancel=self.cancel, limit=runtime.LIMIT),
             lambda **facts: self.trace.note(self._row, **facts))
-        return self.results.add(work["output"], text) if "output" in work else text
+        if "output" in work:
+            return self.results.add(work["output"], text)
+        return (self.results.drawn(text) or runtime.short(text)) if work["action"] == "run" else text
 
     def tool_finish(self, args: dict) -> str:
         if not self.source:

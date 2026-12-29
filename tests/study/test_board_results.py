@@ -10,6 +10,8 @@ from tests.study import sample
 
 
 DATA = {"title": "Distance", "columns": ["s", "m"], "rows": [[0, 0], [1, 3]]}
+PICTURE = {"title": "Loop", "width": 300, "height": 200,
+           "svg": '<resistor x1="20" y1="40" x2="90" y2="40"/>\n<text x="20" y="80">R1 2 kΩ</text>\n<text x="20" y="110">2 mA</text>'}
 
 
 class ResultsTest(unittest.TestCase):
@@ -77,6 +79,40 @@ class ResultsTest(unittest.TestCase):
         summary, = results.step_data({"results": pool.items}, {"resultIds": list(pool.items)})
         self.assertEqual(summary["rowCount"], 400)
         self.assertNotIn("rows", summary)
+
+    def test_a_tool_picture_is_kept_and_the_ai_gets_its_cell_and_values(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ws, pid = Workspace(sample.make(Path(folder))), "p012-02"
+            pool = results.Results({})
+            answer = json.loads(pool.drawn(json.dumps({"I": 0.002, "picture": PICTURE})))
+            key = answer["cell"].split()[1]
+            self.assertEqual(answer["value"], {"I": 0.002})
+            self.assertEqual(answer["labels"], ["R1 2 kΩ", "2 mA"])
+            self.assertNotIn("svg", answer)
+            self.assertEqual(pool.items[key], {"id": key, "kind": "picture", **PICTURE})
+            steps = [{"id": "a", "title": "A", "resultIds": [key]}]
+            store.save(ws, pid, "title Data\n=== a A\n" + answer["cell"], "Data", steps, {}, "make", **pool.attached(steps))
+            board = store.load(ws, pid)
+            shown = results.playback(board)
+            self.assertEqual(shown["results"][key]["svg"], PICTURE["svg"])
+            told, = results.step_data(board, steps[0])
+            self.assertEqual((told["labels"], "svg" in told), (["R1 2 kΩ", "2 mA"], False))
+            again = results.Results(board["results"])
+            self.assertEqual(json.loads(again.drawn(json.dumps({"picture": PICTURE})))["cell"], answer["cell"])
+            shown["results"][key]["svg"] += " "
+            self.assertEqual(results.playback(shown)["results"], {})
+
+    def test_only_a_usable_picture_is_stored(self):
+        pool = results.Results({})
+        for text in ("42", "[1]", "not json", '{"picture": null}', '{"picture": {"problem": "line 2"}}', json.dumps({"a": "picture"})):
+            self.assertIsNone(pool.drawn(text), text)
+        for patch in ({"width": 99}, {"width": 300.5}, {"width": True}, {"height": 1401}, {"svg": " "}, {"svg": 3}, {"title": ""},
+                      {"svg": "<text>{{a}}</text>"}, {"svg": "x" * (results.MAX_SVG + 1)}, {"extra": 1}):
+            with self.subTest(patch=str(patch)[:40]), self.assertRaises(ValueError):
+                pool.drawn(json.dumps({"picture": {**PICTURE, **patch}}))
+        self.assertFalse(pool.items)
+        with self.assertRaises(ValueError):
+            pool.add("picture", json.dumps(PICTURE))
 
     def test_full_session_still_allows_reuse(self):
         pool = results.Results({})

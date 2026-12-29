@@ -1,10 +1,9 @@
 /* Infer a view from a single JSON value. Never evaluate expressions, sort
    samples, fill missing rows or silently truncate a program's output. */
 (function (create) {
-  const api = create();
-  if (typeof module === "object" && module.exports) module.exports = api;
-  else window.PR.toolResult = api;
-})(function () {
+  if (typeof module === "object" && module.exports) module.exports = create(require("../study/board-picture.js"));
+  else window.PR.toolResult = create(window.StudyPicture);
+})(function (pictures) {
   "use strict";
   const number = x => Number.isFinite(x) && Math.abs(x) <= Number.MAX_SAFE_INTEGER;
   const cell = x => number(x) || typeof x === "boolean" || typeof x === "string" || x === null;
@@ -45,6 +44,13 @@
     let value;
     try { value = JSON.parse(text); } catch { return null; }
     if (number(value)) return { views: ["number"], text };
+    if (!record(value) || !Object.hasOwn(value, "picture")) return tabulate(value, text, t);
+    const { picture, ...rest } = value, known = tabulate(rest, text, t);
+    try { return { ...known, picture: pictures.read(picture), views: ["picture", ...(known?.views || [])], text }; }
+    catch (error) { return { ...known, problem: error.message, views: known?.views || ["raw"], text }; }
+  }
+
+  function tabulate(value, text, t) {
     const data = matrix(value, t);
     if (!data) return null;
     let { columns, rows } = data;

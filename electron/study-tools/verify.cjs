@@ -4,6 +4,8 @@
 // These functions never evaluate code and never echo raw output or expected
 // values in comparison diagnostics.
 
+const { split } = require("../../easyread/web/js/study/board-picture.js");
+
 const MAX_CASES = 5;
 const MAX_DEPTH = 16;
 const MAX_CASE_BYTES = 24000;
@@ -261,6 +263,12 @@ function compareOutput(text, expected) {
     expectedCopy = cloneJson(expected, "expected", 0, new Set(), EXPECTED_OPTIONS);
   } catch {
     return failure("Expected value is not valid JSON");
+  }
+
+  // A picture is checked for how it is written, never for what it shows, and
+  // stays out of the comparison unless the example itself expects one.
+  if (!(isPlainObject(expectedCopy) && hasOwn(expectedCopy, "picture"))) {
+    try { actual = split(actual).value; } catch (error) { return failure(error.message); }
   }
 
   const result = compareValues(actual, expectedCopy, "$");

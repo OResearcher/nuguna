@@ -80,7 +80,8 @@ class RepairLoop:
             if verifying and work.get("toolId") and isinstance(response, dict) and response.get("crashed") is True:
                 self.crashes += 1
                 retry = self.crashes <= MAX_REPAIRS
-            text = runtime.result(response, structured="output" in work)
+            # The session shortens a plain run itself, after taking out a picture.
+            text = runtime.result(response, structured=work["action"] == "run")
             if work["action"] == "save" and self.revised:
                 self.revised.pop(_identity(work), None)
             if not verifying:

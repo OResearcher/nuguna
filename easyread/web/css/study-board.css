@@ -1,14 +1,5 @@
 /* 보드（해설 한 단계）의 모양. 색은 뜻에만 쓴다: 같은 이름은 수식·글·슬라이더·그래프에서 같은 색이다.
    --bd-* 는 그림과 선, --bd-*-text 자리에는 글자용으로 먹색을 섞는다（아래 .bd-c-*）. */
-:root {
-  --bd-blue: #1f6fd6; --bd-red: #d2383a; --bd-green: #26863c; --bd-purple: #7a4fd0; --bd-orange: #d96300; --bd-teal: #0a877b; --bd-pink: #cf3479; --bd-yellow: #a57800; --bd-gray: #7b7f88;
-  --bd-paper: var(--ng-sheet); --bd-ink: var(--ng-text); --bd-soft: var(--ng-muted); --bd-grid: #dfe2e8; --bd-grid-minor: #f0f2f5; --bd-axis: #6d727c;
-  --bd-lit: color-mix(in srgb, var(--bd-c, var(--ng-accent)) 16%, transparent);
-}
-:root[data-theme="dark"] {
-  --bd-blue: #6fb0ff; --bd-red: #ff8583; --bd-green: #72d08d; --bd-purple: #bda3ff; --bd-orange: #ff9d45; --bd-teal: #52d0bf; --bd-pink: #ff8bb7; --bd-yellow: #e6c14e; --bd-gray: #9da2ac;
-  --bd-grid: #3b3e47; --bd-grid-minor: #2b2e35; --bd-axis: #a4a8b3;
-}
 .bd-c-blue { --bd-c: var(--bd-blue); } .bd-c-red { --bd-c: var(--bd-red); } .bd-c-green { --bd-c: var(--bd-green); } .bd-c-purple { --bd-c: var(--bd-purple); } .bd-c-orange { --bd-c: var(--bd-orange); }
 .bd-c-teal { --bd-c: var(--bd-teal); } .bd-c-pink { --bd-c: var(--bd-pink); } .bd-c-yellow { --bd-c: var(--bd-yellow); } .bd-c-gray { --bd-c: var(--bd-gray); }
 
@@ -80,12 +71,6 @@ b.bd-ref { font-weight: 650; }
 .bd-row.is-2 { grid-template-columns: var(--cols, repeat(2, minmax(0, 1fr))); }
 .bd-row.is-3 { grid-template-columns: var(--cols, repeat(3, minmax(0, 1fr))); }
 
-.bd-figure { display: flex; justify-content: center; }
-/* 원고가 적은 속성（fill, font-size, stroke-width）이 언제나 이긴다 */
-.bd .bd-svg { width: 100%; height: auto; display: block; font-family: var(--ng-system); fill: var(--bd-ink); stroke: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.bd-svg text:not([font-size]) { font-size: 17px; }
-.bd-svg foreignObject { overflow: visible; pointer-events: none; }
-.bd-svgtex { display: flex; align-items: center; height: 100%; white-space: nowrap; line-height: 1; }
 .bd-code { display: block; width: 100%; border: 0; background: transparent; color-scheme: light dark; }
 
 .bd-table { overflow-x: auto; }

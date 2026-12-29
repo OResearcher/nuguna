@@ -3,6 +3,18 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { validateCases, compareOutput } = require("../../electron/study-tools/verify.cjs");
 
+test("compareOutput checks a picture on its own and compares the values beside it", () => {
+  const picture = { title: "Loop", width: 300, height: 200, svg: '<line x1="0" y1="0" x2="9" y2="9"/>' };
+  const out = (value) => JSON.stringify(value);
+  assert.deepEqual(compareOutput(out({ I: 2, picture }), { I: 2 }), { ok: true });
+  assert.deepEqual(compareOutput(out({ I: 2, picture }), { I: 2, picture }), { ok: true });
+  assert.equal(compareOutput(out({ I: 3, picture }), { I: 2 }).ok, false);
+  assert.equal(compareOutput(out({ I: 2 }), { I: 2, picture }).ok, false);
+  const broken = compareOutput(out({ I: 2, picture: { ...picture, svg: '<line x1="0"/>\n<b>1</b>' } }), { I: 2 });
+  assert.equal(broken.ok, false);
+  assert.match(broken.reason, /line 2/);
+});
+
 function nestedObjects(depth, leaf = 1) {
   let value = leaf;
   for (let index = 0; index < depth; index += 1) value = { next: value };

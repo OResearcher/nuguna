@@ -21,6 +21,22 @@ async function setup(t, options = {}) {
   return { calls, engine, set, run, dir };
 }
 
+test("the AI learns why a picture cannot be drawn, while a library run shows the output as it is", async t => {
+  const picture = { title: "Loop", width: 300, height: 200, svg: '<line x1="0" y1="0" x2="9" y2="9"/>' };
+  let output = { I: 2, picture };
+  const { engine, set, run, dir } = await setup(t, { workspace: async () => JSON.stringify(output) });
+  await set({ mode: "workspace" });
+  assert.deepEqual(JSON.parse((await run()).text), output);
+  output = { I: 2, picture: { ...picture, svg: "<b>1</b>" } };
+  const told = JSON.parse((await run()).text);
+  assert.equal(told.I, 2);
+  assert.deepEqual(Object.keys(told.picture), ["problem"]);
+  assert.match(told.picture.problem, /line 1/);
+  const tool = await createStore(dir).save({ name: "Loop", language: "python", source: "print(1)" });
+  const tried = await engine.settings({ action: "tryTool", id: tool.id, input: 1 });
+  assert.deepEqual(JSON.parse(tried.text), output);
+});
+
 async function listSetup(t, tools = [], policyPatch = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "nuguna-test-"));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
