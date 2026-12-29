@@ -32,6 +32,7 @@
     const $ = selector => dialog.querySelector(selector);
     const body = $("section"), status = $('[role="status"]'), stop = $('[data-lib="stop"]');
     let snap, tool, busy = false, dirty = false, query = "", favorites = false, previousId, inputs, editorSchema, cancelTask;
+    let preview, liveRunning = false, formVisible = false;
     document.body.appendChild(dialog);
     dialog.showModal();
     function say(message = "", error = false) {
@@ -39,6 +40,10 @@
       status.classList.toggle("bad", error);
     }
     function page(title, html) {
+      preview?.destroy();
+      preview = null;
+      liveRunning = false;
+      if (!busy) stop.hidden = true;
       dirty = false;
       say();
       $("#tlTitle").textContent = title;
@@ -48,6 +53,7 @@
     }
     async function task(fn, running = false) {
       if (busy) return;
+      preview?.cancel();
       busy = true;
       cancelTask = typeof running === "function" ? running : null;
       stop.textContent = cancelTask ? t("取消生成") : t("停止所有程序");
@@ -60,7 +66,7 @@
       finally {
         busy = false;
         cancelTask = null;
-        stop.hidden = true;
+        stop.hidden = !liveRunning;
         body.inert = false;
         if (body.contains(focus)) focus.focus({ preventScroll: !status.classList.contains("bad") });
       }
@@ -70,6 +76,8 @@
       fn();
     }
     function close() {
+      preview?.destroy();
+      preview = null;
       dialog.close();
       dialog.remove();
       onClose?.();
@@ -119,15 +127,28 @@
         '<hr><div id="tlRunPolicy"></div>' +
         '<div id="tlInputs"></div>' +
         actions(button("try", t("试运行"), "accent", !enabled) +
+          '<label hidden><input type="checkbox" id="tlLive"> ' + esc(t("输入变化时自动运行")) + '</label>' +
           (draft ? button("use", t("请 AI 使用此工具"), "line", !enabled) : "")) +
-        '<pre id="tlResult" tabindex="0" hidden></pre>');
+        '<div id="tlPreview" hidden></div>');
+      const current = preview = PR.toolPreview.live({
+        host: $("#tlPreview"), say, read: () => inputs.read(),
+        execute: input => execute(input, true),
+        running(value) {
+          if (current !== preview) return;
+          liveRunning = value;
+          if (!busy) stop.hidden = !value;
+          updateTrial();
+        },
+      });
+      formVisible = false;
       updateRunPolicy();
       inputs = PR.toolInput.mount($("#tlInputs"), tool, {
         task, say, parse,
-        changed(editing) {
-          $('[data-lib="try"]').disabled = editing || !allowed(tool.language) || !!tool.disabled;
+        changed(editing, useForm) {
+          formVisible = !editing && useForm;
+          updateTrial(editing);
           $('[data-lib="organize"]').disabled = editing;
-          $("#tlResult").hidden = true;
+          preview.changed(false);
         },
         async saveSchema(inputSchema) {
           tool = await api.callTools({ action: "setInputSchema", id: tool.id, inputSchema });
@@ -138,8 +159,14 @@
     function updateRunPolicy() {
       $("#tlRunPolicy").innerHTML = policy(tool.language) +
         (snap.mode === "full" ? hint(t("试运行会在本机执行，可读写文件和访问网络。")) : "");
+      updateTrial(false);
+    }
+    function updateTrial(editing = inputs?.editing()) {
       const enabled = allowed(tool.language) && !tool.disabled;
-      $('[data-lib="try"]').disabled = !enabled;
+      $('[data-lib="try"]').disabled = editing || !enabled || liveRunning;
+      const toggle = $("#tlLive");
+      toggle.parentElement.hidden = !enabled || !formVisible || snap.mode !== "workspace" || snap.approval !== "auto";
+      if (toggle.parentElement.hidden) toggle.checked = false;
       if (draft) $('[data-lib="use"]').disabled = !enabled;
     }
     function example(input = "", expected = "") {
@@ -212,13 +239,13 @@
       await detail(saved.id);
       say(existing ? t("验证通过，已打开相同代码的工具。") : t("验证通过，工具已保存。"));
     }
+    async function execute(input, live) {
+      return result(await api.callTools({ action: "tryTool", id: tool.id, input, live, expectedMode: snap.mode }));
+    }
     async function run() {
-      const output = $("#tlResult");
-      output.hidden = true;
-      const response = await api.callTools({ action: "tryTool", id: tool.id, input: inputs.read(), expectedMode: snap.mode });
-      output.textContent = result(response);
-      output.hidden = false;
-      output.scrollIntoView({ block: "nearest" });
+      preview.clear();
+      preview.show(await execute(inputs.read(), false));
+      $("#tlPreview").scrollIntoView({ block: "nearest" });
       say(t("运行完成"));
     }
     async function manage(action) {
@@ -239,10 +266,16 @@
     }
     dialog.addEventListener("cancel", e => { e.preventDefault(); if (cancelTask) cancelTask(); else leave(close); });
     dialog.addEventListener("keydown", e => e.stopPropagation());
+    dialog.addEventListener("compositionend", e => {
+      if (e.target.closest("#tlInputs") && $("#tlLive").checked) preview.changed(true);
+    });
     dialog.addEventListener("input", e => {
       if ($("#tlAuthor")) author.invalidate();
       if (e.target.id === "tlSearch") { query = e.target.value; rows(); }
-      else if (e.target.closest("#tlInputs")) { $("#tlResult").hidden = true; say(); }
+      else if (e.target.id === "tlLive") {
+        if (!e.target.checked) { preview.cancel(); say(); }
+      }
+      else if (e.target.closest("#tlInputs")) preview.changed($("#tlLive").checked && !e.isComposing);
       else if (e.target.id !== "tlFile") dirty = true;
       if (e.target.id === "tlSource" && previousId) updateEditor();
     });
@@ -267,6 +300,7 @@
       const key = b.dataset.lib;
       if (key === "stop") {
         if (cancelTask) return cancelTask();
+        if (preview) { $("#tlLive").checked = false; preview.cancel(); say(); }
         return void api.callTools({ action: "stop" }).catch(err => say(err.message, true));
       }
       if (key === "close" && cancelTask) return cancelTask();

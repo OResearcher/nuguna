@@ -1,4 +1,4 @@
-/* A form is a local view of inputData. Only the Run button executes code. */
+/* A form is a local view of inputData. Its owner controls execution. */
 (function (PR) {
   "use strict";
   const { t, el, toolSchema: schema } = PR;
@@ -206,7 +206,7 @@
       clear.hidden = !spec || editing;
       grid.hidden = editing || !useForm;
       raw.hidden = editing || useForm;
-      changed(editing);
+      changed(editing, useForm);
     }
     const read = () => useForm ? readForm() : parse(json);
     async function persist(next) {

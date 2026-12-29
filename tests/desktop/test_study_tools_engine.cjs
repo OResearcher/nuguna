@@ -476,6 +476,19 @@ test("a stale workspace button cannot run a saved tool on the host after a polic
   assert.deepEqual(calls, []);
 });
 
+test("live previews require the current offline auto-approval policy even with a stale renderer", async t => {
+  const { set, engine, dir, calls } = await setup(t);
+  const { id } = await createStore(dir).save({ name: "Preview", language: "python", source: "print(42)" });
+  const preview = () => engine.settings({ action: "tryTool", id, live: true });
+  await set({ approval: "auto" });
+  assert.equal((await preview()).ok, true);
+  await set();
+  assert.equal((await preview()).ok, false);
+  await set({ mode: "full", approval: "auto" });
+  assert.equal((await preview()).ok, false);
+  assert.deepEqual(calls, ["workspace"]);
+});
+
 test("the settings page tries saved tools only, under the same policy, approval and history", async t => {
   const requests = [], inputs = [];
   let accept = true;

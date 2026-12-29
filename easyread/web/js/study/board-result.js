@@ -1,4 +1,4 @@
-/* Verified study data renderer: a compact accessible table and an optional SVG series chart.
+/* Verified study data renderer: a compact accessible table and SVG line, scatter and bar charts.
    Artifact strings are written only through textContent; SVG attributes are fixed or numeric. */
 (function (root, make) {
   if (typeof module === "object" && module.exports) module.exports = make();
@@ -8,6 +8,11 @@
 
   const SVG_NS = "http://www.w3.org/2000/svg";
   const CHART = { w: 480, h: 260, left: 64, right: 16, top: 18, bottom: 46 };
+  const CHART_KINDS = ["line", "scatter", "bar"];
+  const MAX_CHART_ROWS = 512;
+  const MIN_WIDTH = 240, MAX_WIDTH = 720;
+  const REDRAW = 24;     // Wider than a scrollbar, so a chart cannot make its own container flicker.
+  const LABEL_SLOT = 48; // The least room for one bar label.
 
   const isArray = Array.isArray;
   const isFiniteNumber = (value) => typeof value === "number" && Number.isFinite(value);
@@ -52,20 +57,18 @@
     return String(value);
   }
 
-  /* A series must have two columns, two finite numbers per row, and strictly increasing x. */
-  function readSeries(artifact) {
-    if (!artifact || artifact.kind !== "series") return null;
-    const columns = artifact.columns, rows = artifact.rows;
-    if (!isArray(columns) || columns.length !== 2 || !isArray(rows) || rows.length < 2 || rows.length > 500) return null;
+  /* Reads [x, y] rows, or returns null when they cannot be drawn exactly as given.
+     A line needs strictly increasing x. A bar takes text or a number as its label. */
+  function readRows(columns, rows, kind) {
+    if (!isArray(columns) || columns.length !== 2 || !isArray(rows) || !rows.length) return null;
     const points = [];
-    let xMin = Infinity, xMax = -Infinity, yMin = Infinity, yMax = -Infinity, previousX = -Infinity;
+    let xMin = Infinity, xMax = -Infinity, yMin = Infinity, yMax = -Infinity;
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
       if (!isArray(row) || row.length !== 2) return null;
       const x = row[0], y = row[1];
-      if (!isFiniteNumber(x) || !isFiniteNumber(y)) return null;
-      if (i > 0 && !(x > previousX)) return null;
-      previousX = x;
+      if (!isFiniteNumber(y) || !(isFiniteNumber(x) || (kind === "bar" && typeof x === "string"))) return null;
+      if (kind === "line" && i > 0 && !(x > rows[i - 1][0])) return null;
       points.push([x, y]);
       if (x < xMin) xMin = x;
       if (x > xMax) xMax = x;
@@ -73,10 +76,41 @@
       if (y > yMax) yMax = y;
     }
     return {
-      points, xMin, xMax, yMin, yMax,
+      kind, points, xMin, xMax, yMin, yMax,
       xName: textOf(columns[0]),
       yName: textOf(columns[1]),
     };
+  }
+
+  function readSeries(artifact) {
+    const rows = artifact.rows;
+    if (!isArray(rows) || rows.length < 2 || rows.length > 500) return null;
+    return readRows(artifact.columns, rows, "line");
+  }
+
+  /* One line of at most `limit` characters; the full text stays in the table or a tooltip. */
+  function short(value, limit) {
+    const chars = Array.from(textOf(value).slice(0, limit * 4).replace(/\s+/g, " ").trim());
+    return chars.length > limit ? chars.slice(0, Math.max(1, limit - 1)).join("") + "…" : chars.join("");
+  }
+
+  /* Rough width at the chart's font size, erring on the wide side. */
+  function textWidth(text) {
+    let width = 0;
+    for (const char of text) width += char.codePointAt(0) > 0x2e7f ? 13 : 7.5;
+    return width;
+  }
+
+  /* Shortens a label to its room, keeping its start or, with `tail`, its end. */
+  function fit(value, room, tail) {
+    const text = short(value, 200);
+    if (textWidth(text) <= room) return text;
+    const chars = Array.from(text);
+    for (let keep = chars.length - 1; keep > 0; keep--) {
+      const cut = tail ? "…" + chars.slice(-keep).join("") : chars.slice(0, keep).join("") + "…";
+      if (textWidth(cut) <= room) return cut;
+    }
+    return "…";
   }
 
   function columnIsNumeric(rows, index) {
@@ -90,6 +124,14 @@
     return seen;
   }
 
+  /* Value → 0…1. Halving first keeps the widest finite ranges from overflowing. */
+  function scale(min, max) {
+    const span = max - min;
+    if (span === 0) return () => 0.5;
+    return Number.isFinite(span) ? (value) => (value - min) / span
+      : (value) => (value / 2 - min / 2) / (max / 2 - min / 2);
+  }
+
   function ticks(min, max) {
     if (min === max) return [{ value: min, pos: 0.5, mid: false }];
     return [
@@ -99,18 +141,64 @@
     ];
   }
 
-  function buildChart(series, title) {
-    const w = CHART.w, h = CHART.h;
-    const left = CHART.left, top = CHART.top;
-    const pw = w - left - CHART.right;
-    const ph = h - top - CHART.bottom;
-    const xSpan = series.xMax - series.xMin;
-    const ySpan = series.yMax - series.yMin;
-    const xAt = (value) => left + (xSpan === 0 ? 0.5 : (value - series.xMin) / xSpan) * pw;
-    const yAt = (value) => top + (1 - (ySpan === 0 ? 0.5 : (value - series.yMin) / ySpan)) * ph;
-    const description = (title ? title + "; " : "") +
-      series.xName + " [" + formatTick(series.xMin) + ", " + formatTick(series.xMax) + "]; " +
-      series.yName + " [" + formatTick(series.yMin) + ", " + formatTick(series.yMax) + "]";
+  /* Bars grow from zero, so zero is always marked; an end too close to it gives way. */
+  function barTicks(min, max) {
+    if (min >= 0 || max <= 0) return ticks(min, max);
+    const zero = scale(min, max)(0);
+    return ticks(min, max).filter((tick) => !tick.mid && Math.abs(tick.pos - zero) > 0.08)
+      .concat({ value: 0, pos: zero, mid: false });
+  }
+
+  /* Neighbouring ticks never share a text: close values get more digits. */
+  function labelled(list) {
+    let texts = list.map((tick) => formatTick(tick.value));
+    for (let digits = 7; digits <= 17 && new Set(texts).size < texts.length; digits++) {
+      texts = list.map((tick) => String(Number(tick.value.toPrecision(digits))));
+    }
+    return list.map((tick, i) => Object.assign({ text: texts[i] }, tick));
+  }
+
+  /* Every bar label that has room, evenly thinned and shortened to its own space. */
+  function barLabels(points, left, slot, width) {
+    const step = Math.max(1, Math.ceil(LABEL_SLOT / slot));
+    const spots = [];
+    for (let i = 0; i < points.length; i += step) {
+      const x = left + (i + 0.5) * slot;
+      const value = points[i][0];
+      spots.push({ x, name: typeof value === "number" ? formatTick(value) : value,
+        room: Math.min(step * slot - 6, 2 * (x - 2), 2 * (width - x - 2)) });
+    }
+    const cut = (tail) => spots.map(({ x, name, room }) => ({ x, text: fit(name, room, tail) }));
+    const kinds = (list) => new Set(list.map((label) => label.text)).size;
+    // "Item 1", "Item 2"… differ at the end, so show the end when the starts look alike.
+    const starts = cut(false), ends = kinds(starts) < spots.length ? cut(true) : starts;
+    return kinds(ends) > kinds(starts) ? ends : starts;
+  }
+
+  /* size: a fixed frame (mount) or one sized to its container (chart). */
+  function buildChart(data, title, size) {
+    const bar = data.kind === "bar";
+    const count = data.points.length;
+    const low = bar ? Math.min(0, data.yMin) : data.yMin;
+    const high = bar ? Math.max(0, data.yMax) : data.yMax;
+    const yTicks = labelled((bar ? barTicks : ticks)(low, high));
+
+    const w = size.w, h = size.h, top = size.top;
+    const left = size.left || Math.min(w * 0.4, Math.max(36, 14 + Math.max(...yTicks.map((tick) => textWidth(tick.text)))));
+    const pw = w - left - size.right;
+    const ph = h - top - size.bottom;
+    const slot = pw / count;
+    const xPos = bar ? null : scale(data.xMin, data.xMax);
+    const yPos = scale(low, high);
+    const xAt = (value, i) => left + (bar ? (i + 0.5) / count : xPos(value)) * pw;
+    const yAt = (value) => top + (1 - yPos(value)) * ph;
+    const xName = short(data.xName, 80), yName = short(data.yName, 80);
+    const range = (min, max) => {
+      const ends = labelled(ticks(min, max)).map((tick) => tick.text);
+      return " [" + ends[0] + ", " + ends[ends.length - 1] + "]";
+    };
+    const description = (title ? title + "; " : "") + xName + (bar ? " (" + count + ")" : range(data.xMin, data.xMax)) + "; " +
+      yName + range(data.yMin, data.yMax);
 
     const wrap = el("div", "br-chart");
     const legend = el("div", "br-legend");
@@ -121,7 +209,7 @@
       item.append(mark, el("span", "br-axis-col", name));
       return item;
     };
-    legend.append(legendItem("x", series.xName), legendItem("y", series.yName));
+    legend.append(legendItem("x", xName), legendItem("y", yName));
     wrap.append(legend);
 
     const chart = svgEl("svg", {
@@ -136,8 +224,8 @@
     const plot = svgEl("g", { "class": "br-plot", "aria-hidden": "true" });
     plot.append(svgEl("rect", { "class": "br-plot-bg", x: left, y: top, width: pw, height: ph }));
 
-    const yTicks = ticks(series.yMin, series.yMax);
-    const xTicks = ticks(series.xMin, series.xMax);
+    let xTicks = bar ? [] : labelled(ticks(data.xMin, data.xMax));
+    if (xTicks.reduce((sum, tick) => sum + textWidth(tick.text) + 8, 0) > pw) xTicks = xTicks.filter((tick) => !tick.mid);
 
     for (const tick of yTicks) {
       const y = top + (1 - tick.pos) * ph;
@@ -147,12 +235,37 @@
       const x = left + tick.pos * pw;
       plot.append(svgEl("line", { "class": "br-grid-line", x1: x.toFixed(2), x2: x.toFixed(2), y1: top, y2: top + ph }));
     }
-    plot.append(svgEl("line", { "class": "br-axis-line", x1: left, x2: left, y1: top, y2: top + ph }));
-    plot.append(svgEl("line", { "class": "br-axis-line", x1: left, x2: left + pw, y1: top + ph, y2: top + ph }));
 
-    const coords = series.points.map(([x, y]) => [xAt(x), yAt(y)]);
-    const points = coords.map(([x, y]) => x.toFixed(2) + "," + y.toFixed(2)).join(" ");
-    plot.append(svgEl("polyline", { "class": "br-polyline", points: points }));
+    const zero = bar ? yAt(0) : top + ph;
+    if (bar) {
+      const thick = Math.min(slot >= 4 ? slot * 0.76 : slot, 72);
+      data.points.forEach(([x, y], i) => {
+        const at = yAt(y);
+        const tall = y === 0 ? 0 : Math.max(1, Math.abs(at - zero)); // A tiny value still leaves a mark.
+        const rect = svgEl("rect", {
+          "class": "br-bar",
+          x: (xAt(x, i) - thick / 2).toFixed(2),
+          y: (y < 0 ? zero : zero - tall).toFixed(2),
+          width: thick.toFixed(2),
+          height: tall.toFixed(2),
+        });
+        rect.append(svgEl("title", null, short(x, 200) + ": " + cellText(y)));
+        plot.append(rect);
+      });
+    }
+    plot.append(svgEl("line", { "class": "br-axis-line", x1: left, x2: left, y1: top, y2: top + ph }));
+    plot.append(svgEl("line", { "class": "br-axis-line", x1: left, x2: left + pw, y1: +zero.toFixed(2), y2: +zero.toFixed(2) }));
+
+    if (data.kind === "line" && count > 1) {
+      const points = data.points.map(([x, y]) => xAt(x).toFixed(2) + "," + yAt(y).toFixed(2)).join(" ");
+      plot.append(svgEl("polyline", { "class": "br-polyline", points: points }));
+    } else if (!bar) {
+      for (const [x, y] of data.points) {
+        const dot = svgEl("circle", { "class": "br-dot", cx: xAt(x).toFixed(2), cy: yAt(y).toFixed(2), r: count > 150 ? 2.5 : 3.5 });
+        dot.append(svgEl("title", null, cellText(x) + ", " + cellText(y)));
+        plot.append(dot);
+      }
+    }
 
     for (const tick of yTicks) {
       const y = top + (1 - tick.pos) * ph;
@@ -162,7 +275,7 @@
         y: y.toFixed(2),
         "text-anchor": "end",
         "dominant-baseline": "middle",
-      }, formatTick(tick.value)));
+      }, tick.text));
     }
     for (const tick of xTicks) {
       const x = left + tick.pos * pw;
@@ -172,7 +285,12 @@
         x: x.toFixed(2),
         y: top + ph + 18,
         "text-anchor": anchor,
-      }, formatTick(tick.value)));
+      }, tick.text));
+    }
+    if (bar) {
+      for (const { x, text } of barLabels(data.points, left, slot, w)) {
+        plot.append(svgEl("text", { "class": "br-tick br-tick-x", x: x.toFixed(2), y: top + ph + 18, "text-anchor": "middle" }, text));
+      }
     }
 
     chart.append(plot);
@@ -249,7 +367,7 @@
 
     if (kind === "series") {
       const series = readSeries(art);
-      if (series) root.append(buildChart(series, displayTitle));
+      if (series) root.append(buildChart(series, displayTitle, CHART));
       else root.append(notice());
       if (isArray(art.columns) && isArray(art.rows)) root.append(buildTable(art, displayTitle, label));
     } else if (kind === "table") {
@@ -264,5 +382,47 @@
     return root;
   }
 
-  return { mount };
+  /* Draws only a chart, at the width of its container so its text never shrinks.
+     Returns null and leaves the host empty when the rows do not suit the kind.
+     Call destroy() on the returned element when it is no longer shown. */
+  function chart(host, spec) {
+    if (!host) return null;
+    host.textContent = "";
+    const { kind, columns, rows, title } = spec && typeof spec === "object" ? spec : {};
+    if (!CHART_KINDS.includes(kind) || !isArray(columns) || !columns.every((name) => typeof name === "string") ||
+        !isArray(rows) || rows.length > MAX_CHART_ROWS) return null;
+    const data = readRows(columns, rows, kind);
+    if (!data) return null;
+
+    const root = el("div", "br br-bare");
+    root.setAttribute("data-kind", kind);
+    append(host, root);
+    const name = short(title, 120);
+    let drawn = 0;
+    const draw = () => {
+      const wide = Number(root.clientWidth) || drawn || CHART.w; // Hidden containers have no width yet.
+      if (drawn && Math.abs(wide - drawn) < REDRAW) return;
+      drawn = wide;
+      const w = Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, wide)));
+      const h = Math.round(Math.min(320, Math.max(200, w * CHART.h / CHART.w)));
+      root.textContent = "";
+      root.append(buildChart(data, name, Object.assign({}, CHART, { w, h, left: 0, bottom: 28 })));
+    };
+    draw();
+    let watch = null;
+    root.destroy = () => {
+      if (watch) watch.disconnect();
+      watch = null;
+    };
+    if (typeof ResizeObserver === "function") {
+      watch = new ResizeObserver(() => {
+        if (root.parentNode) draw();
+        else root.destroy();
+      });
+      watch.observe(root);
+    }
+    return root;
+  }
+
+  return { mount, chart };
 });

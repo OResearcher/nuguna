@@ -65,9 +65,9 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
     for (const job of active.keys()) job.abort();
   }
   // Runs a saved tool only: whatever source the request carries is never read.
-  async function tryTool({ id, input, expectedMode }) {
+  async function tryTool({ id, input, expectedMode, live }) {
     if (typeof id !== "string" || !id) throw new Error("Missing tool id");
-    return perform({ action: "run", toolId: id, input, expectedMode }, new AbortController().signal);
+    return perform({ action: "run", toolId: id, input, expectedMode, live }, new AbortController().signal);
   }
   // The renderer may pause between verification and saving. Keep only a
   // short-lived digest of the exact draft in the existing bounded proof cache.
@@ -191,7 +191,8 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
       if (extra.length) throw new Error(`${extra.join(", ")} can only be used with action "list"`);
       policy = await store.getPolicy();
       // A second tab may have switched to full access since the button was drawn.
-      if (work.expectedMode !== undefined && work.expectedMode !== policy.mode)
+      if ((work.expectedMode !== undefined && work.expectedMode !== policy.mode) ||
+          (work.live && (policy.mode !== "workspace" || policy.approval !== "auto")))
         throw new Error("Execution mode changed");
       if (policy.mode === "off") {
         blocked = true;

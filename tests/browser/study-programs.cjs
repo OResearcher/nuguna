@@ -192,10 +192,11 @@ async function main() {
       click("saveDraft");
       await wait(() => get("#tlInputs"));
       const after = await count();
+      const manual = get("#tlLive").parentElement.hidden;
       click("close");
-      return [before, pending, after, expected, preview];
+      return [before, pending, after, expected, preview, manual];
     })()`);
-    assert.deepEqual(author, [2, 2, 3, "12", "4"]);
+    assert.deepEqual(author, [2, 2, 3, "12", "4", true]);
     assert.equal(prompts, 16);
     const created = await tools.settings();
     assert.equal(created.history.length, updated.history.length + 2);
@@ -228,6 +229,7 @@ async function main() {
       await until(() => get('[data-lib="use"]'));
       get('[data-lib="use"]').click();
       await until(() => get("#stRedo"));
+      if (!await PR.flushProgress()) throw Error("Workbook progress was not saved");
       return [get("#stRedo").value.includes(id), !PR.study.jobFor("lesson", "p012-02")];
     })()`);
     assert.deepEqual(draft, [true, true]);
@@ -246,6 +248,7 @@ async function main() {
       await until(() => window.PR?.study?.data);
       PR.study.go({ mode: "learn", problem: "p012-02", scene: "data" });
       await until(() => document.querySelector(".st-board [data-result-id] polyline"));
+      if (!await PR.flushProgress()) throw Error("Playback progress was not saved");
       const first = document.querySelector(".st-board [data-result-id] td");
       return [first.textContent, first.childElementCount, document.querySelectorAll(".st-board [data-result-id]").length];
     })()`);
@@ -253,6 +256,90 @@ async function main() {
     assert.equal((await tools.settings()).history.length, created.history.length);
     assert.equal(prompts, 16);
     console.log("PASS saved table and chart playback with execution disabled");
+    await tools.settings({ action: "set", policy: { mode: "workspace", approval: "auto", javascript: true, python: false } });
+    const saved = await tools.settings({ action: "verifyAndSave", language: "javascript", name: "Plot",
+      source: "const x = inputData; console.log(JSON.stringify(x < 0 ? [[0,0,0],[1,2,3]] : [[0,0],[1,x],[2,4*x]]));",
+      cases: [{ input: 2, expected: [[0,0],[1,2],[2,8]] }] });
+    assert.ok(saved.ok, saved.text);
+    const baseline = (await tools.settings()).history.length;
+    win.setContentSize(370, 720);
+    await win.loadURL(shellUrl(url));
+    const chart = await win.webContents.executeJavaScript(`(async () => {
+      const lib = document.querySelector("#panes iframe").contentWindow;
+      const get = s => lib.document.querySelector(s);
+      const wait = async predicate => {
+        for (let i = 0; i < 400; i++) {
+          if (predicate()) return;
+          await new Promise(done => setTimeout(done, 25));
+        }
+        throw Error("Chart timeout " + predicate + " " + get(".tool-library footer")?.textContent);
+      };
+      await wait(() => lib.PR?.toolLibrary);
+      lib.PR.toolLibrary.open(${JSON.stringify(JSON.parse(saved.text).id)});
+      await wait(() => get("#tlLive") && !get(".tool-library > section").inert);
+      const field = get("#tlInputs [data-field]");
+      const edit = value => {
+        field.value = value;
+        field.dispatchEvent(new lib.Event("input", { bubbles: true }));
+      };
+      edit(1);
+      get('[data-lib="try"]').click();
+      await wait(() => get("#tlPreview polyline"));
+      await wait(() => get("#tlPreview svg").viewBox.baseVal.width < 370);
+      const fits = () => {
+        const area = get(".tool-library > section");
+        return area.clientWidth > 0 && area.scrollWidth <= area.clientWidth + 1;
+      };
+      const narrow = fits();
+      const view = key => get('[data-view="' + key + '"]').click();
+      view("scatter");
+      const dots = get("#tlPreview svg").querySelectorAll(".br-dot").length;
+      view("bar");
+      const bars = get("#tlPreview svg").querySelectorAll(".br-bar").length;
+      view("table");
+      const last = () => get("#tlPreview tbody tr:last-child td:last-child")?.textContent;
+      const original = last();
+      view("raw");
+      const raw = get("#tlResult").textContent.trim();
+      view("table");
+      if (get("#tlLive").parentElement.hidden) throw Error("Missing live switch");
+      get("#tlLive").click();
+      edit(2); edit(3); edit(4);
+      await wait(() => last() === "16");
+      edit(-1);
+      await wait(() => get('[data-view="space"]'));
+      view("space");
+      await wait(() => get("#tlPreview .plot-stage canvas"));
+      const spaceFits = fits();
+      view("table");
+      const disposed = !get("#tlPreview .plot-root");
+      edit(42);
+      get('[data-lib="close"]').click();
+      const closed = !get("dialog.tool-library");
+
+      // Resolve a slow run only after a newer edit has already settled.
+      const host = lib.document.createElement("div");
+      host.hidden = true;
+      const requests = [];
+      let input = 0;
+      const slow = lib.PR.toolPreview.live({ host, read: () => ++input, say() {}, running() {},
+        execute: () => new Promise(done => requests.push(done)) });
+      slow.changed(true);
+      await wait(() => requests.length === 1);
+      slow.changed(true);
+      await new Promise(done => setTimeout(done, 450));
+      const serial = requests.length === 1;
+      requests[0]("1");
+      await wait(() => requests.length === 2);
+      const stale = host.hidden;
+      requests[1]("2");
+      await wait(() => !host.hidden && host.textContent === "2");
+      slow.destroy();
+      return [narrow, dots, bars, original, raw, spaceFits, disposed, closed, serial, stale];
+    })()`);
+    assert.deepEqual(chart, [true, 3, 3, "4", "[[0,0],[1,1],[2,4]]", true, true, true, true, true]);
+    assert.equal((await tools.settings()).history.length, baseline + 3);
+    console.log("PASS narrow line, scatter, bar, table, raw, live coalescing, lazy 3D and close");
     proc.stdin.end("done\n");
     assert.equal(await finished, 0);
     const js = (source, timeoutMs = 5000) => runWorkspace({ language: "javascript", source,

@@ -349,3 +349,184 @@ test("stylesheet keeps compact scrolling, sticky headers, narrow rules, and shar
   assert.match(css, /var\(--ng-text/);
   assert.match(css, /var\(--ng-system/);
 });
+
+function charted(spec, width) {
+  const loaded = loadModule();
+  if (width != null) {
+    // The chart measures its own root, so every new element answers with the container's width.
+    const create = loaded.dom.document.createElement;
+    loaded.dom.document.createElement = (tag) => Object.assign(create(tag), { clientWidth: width });
+  }
+  const returned = loaded.api.chart(loaded.host, Object.assign({ title: "T", columns: ["x", "y"] }, spec));
+  return Object.assign(loaded, { returned });
+}
+const num = (node, name) => Number(node.getAttribute(name));
+const viewWidth = (svg) => Number(svg.getAttribute("viewBox").split(" ")[2]);
+function assertInside(host) {
+  const svg = one(host, "svg");
+  const [, , w, h] = svg.getAttribute("viewBox").split(" ").map(Number);
+  for (const node of walk(svg)) {
+    for (const [name, value] of node._attrs) assert.ok(!/NaN|Infinity|undefined/.test(value), name + "=" + value);
+    for (const name of ["x", "x1", "x2", "cx"]) if (node.hasAttribute(name)) assert.ok(num(node, name) >= 0 && num(node, name) <= w, name);
+    for (const name of ["y", "y1", "y2", "cy"]) if (node.hasAttribute(name)) assert.ok(num(node, name) >= 0 && num(node, name) <= h, name);
+  }
+}
+
+test("chart draws only a line, without a card title or a table", () => {
+  const { host, returned } = charted({ kind: "line", title: "Signal", columns: ["time", "level"], rows: [[0, 0], [1, 4], [3, 9]] });
+  assert.equal(host.childNodes[0], returned);
+  assert.deepEqual(classes(returned), ["br", "br-bare"]);
+  assert.equal(returned.getAttribute("data-kind"), "line");
+  for (const tag of ["table", "h2", "section"]) assert.equal(all(host, tag).length, 0);
+  const svg = one(host, "svg");
+  assert.equal(svg.getAttribute("role"), "img");
+  assert.equal(svg.getAttribute("aria-label"), "Signal; time [0, 3]; level [0, 9]");
+  assert.equal(one(svg, "polyline").getAttribute("points").split(" ").length, 3);
+  assert.deepEqual(byClass(host, "br-axis-col").map(textOf), ["time", "level"]);
+  assertInside(host);
+  assert.equal(all(charted({ kind: "line", rows: [[2, 5]] }).host, "circle").length, 1, "a single point is still visible");
+});
+
+test("scatter keeps every point in any order, including repeated x", () => {
+  const rows = [[3, 1], [1, 2], [1, -4], [2, 0]];
+  const { host } = charted({ kind: "scatter", rows });
+  const dots = all(host, "circle");
+  assert.equal(dots.length, 4);
+  assert.ok(num(dots[0], "cx") > num(dots[3], "cx") && num(dots[3], "cx") > num(dots[1], "cx"));
+  assert.equal(num(dots[1], "cx"), num(dots[2], "cx"));
+  assert.ok(num(dots[1], "cy") < num(dots[2], "cy"));
+  assert.equal(textOf(one(dots[2], "title")), "1, -4");
+  assert.equal(all(host, "polyline").length, 0);
+  assertInside(host);
+});
+
+test("bars grow from a marked zero, up and down, with text or number labels", () => {
+  const { host } = charted({ kind: "bar", rows: [["가", 4], ["나", -2], ["다", 0], [2024, 0.0000001]] });
+  const bars = byClass(host, "br-bar");
+  assert.equal(bars.length, 4);
+  const [up, down, none, tiny] = bars;
+  const zero = num(up, "y") + num(up, "height");
+  assert.ok(Math.abs(num(down, "y") - zero) < 0.02);
+  assert.ok(Math.abs(num(up, "height") - 2 * num(down, "height")) < 0.05);
+  assert.equal(num(none, "height"), 0);
+  assert.equal(num(tiny, "height"), 1);
+  assert.ok(byClass(host, "br-axis-line").some((line) => Math.abs(num(line, "y1") - zero) < 0.02 && line.getAttribute("y1") === line.getAttribute("y2")));
+  assert.deepEqual(byClass(host, "br-tick-y").map(textOf).sort(), ["-2", "0", "4"]);
+  assert.deepEqual(byClass(host, "br-tick-x").map(textOf), ["가", "나", "다", "2024"]);
+  assert.equal(one(host, "svg").getAttribute("aria-label"), "T; x (4); y [-2, 4]");
+  assertInside(host);
+
+  // All-positive and all-negative bars still start at zero, not at the smallest value.
+  for (const sign of [1, -1]) {
+    const heights = byClass(charted({ kind: "bar", rows: [["a", 100 * sign], ["b", 50 * sign]] }).host, "br-bar").map((bar) => num(bar, "height"));
+    assert.ok(Math.abs(heights[0] - 2 * heights[1]) < 0.05);
+  }
+  // An end that would sit on top of zero is left out.
+  assert.deepEqual(byClass(charted({ kind: "bar", rows: [["a", 100], ["b", -1]] }).host, "br-tick-y").map(textOf).sort(), ["0", "100"]);
+  assertInside(charted({ kind: "bar", rows: [["a", 0], ["b", 0]] }).host);
+});
+
+test("chart refuses rows it cannot draw as given and leaves the host empty", () => {
+  const good = { kind: "scatter", rows: [[0, 1], [1, 2]] };
+  assert.ok(charted(good).returned);
+  assert.ok(charted({ kind: "bar", rows: Array.from({ length: 512 }, (_, i) => ["r" + i, i]) }).returned);
+  const bad = [{ kind: "pie" }, { kind: undefined }, { kind: "series" }, { columns: ["x"] }, { columns: ["x", 2] }, { columns: null },
+    { rows: [] }, { rows: null }, { rows: [[1]] }, { rows: [[1, 2, 3]] }, { rows: [[1, null]] }, { rows: [[1, "2"]] }, { rows: [["a", 2]] },
+    { rows: [[1, Infinity]] }, { rows: [[NaN, 1]] }, { kind: "line", rows: [[1, 1], [0, 2]] }, { kind: "line", rows: [[1, 1], [1, 2]] },
+    { kind: "bar", rows: [[null, 1]] }, { kind: "bar", rows: [["a", NaN]] }, { rows: Array.from({ length: 513 }, (_, i) => [i, i]) }];
+  for (const patch of bad) {
+    const { api, host } = loadModule();
+    api.mount(host, { id: "old", kind: "table", title: "Old", columns: ["x"], rows: [[1]] });
+    assert.equal(api.chart(host, Object.assign({ title: "T", columns: ["x", "y"] }, good, patch)), null, JSON.stringify(patch).slice(0, 80));
+    assert.equal(host.childNodes.length, 0);
+  }
+  const { api, host } = loadModule();
+  assert.equal(api.chart(host, null), null);
+  assert.equal(api.chart(null, good), null);
+});
+
+test("constant, extreme and nearly equal values stay finite, inside, and told apart", () => {
+  const max = Number.MAX_VALUE, min = Number.MIN_VALUE;
+  const sets = [[[0, 5], [1, 5]], [[-max, -max], [0, 0], [max, max]], [[0, 0], [min, min]], [[1e-300, 1e300], [2e-300, -1e300]], [[-0, -0], [1, 1]]];
+  for (const kind of ["line", "scatter", "bar"]) for (const rows of sets) for (const width of [100, 480, 3000])
+    assertInside(charted({ kind, rows }, width).host);
+  assertInside(charted({ kind: "scatter", rows: [[1, 1], [1, 1]] }).host);
+  const close = charted({ kind: "line", rows: [[0, 100000.1], [1, 100000.4]] });
+  const texts = byClass(close.host, "br-tick-y").map(textOf);
+  assert.equal(new Set(texts).size, 3, texts.join(","));
+});
+
+test("chart text keeps its size in narrow containers and long labels are shortened in place", () => {
+  const long = "아주아주 긴 이름 ".repeat(40) + "\n<b>끝</b>";
+  for (const [width, view] of [[0, 480], [180, 240], [320, 320], [640, 640], [2000, 720]])
+    assert.equal(viewWidth(one(charted({ kind: "line", rows: [[0, 1], [1, 2]] }, width).host, "svg")), view);
+  for (const width of [240, 320, 720]) for (const n of [1, 3, 12, 60, 512]) {
+    const { host } = charted({ kind: "bar", title: long, columns: [long, "y"], rows: Array.from({ length: n }, (_, i) => [i + long, i - 2]) }, width);
+    assertInside(host);
+    const labels = byClass(host, "br-tick-x");
+    assert.ok(labels.length >= 1 && labels.length <= width / 48);
+    let edge = -Infinity;
+    for (const label of labels) {
+      const half = [...textOf(label)].reduce((sum, c) => sum + (c.codePointAt(0) > 0x2e7f ? 13 : 7.5), 0) / 2;
+      assert.ok(num(label, "x") - half >= Math.max(0, edge) - 0.01, "labels overlap at " + width + "/" + n);
+      edge = num(label, "x") + half;
+      assert.ok(edge <= width + 0.01, "label leaves the chart at " + width + "/" + n);
+    }
+    assert.ok([...textOf(byClass(host, "br-axis-col")[0])].length <= 80);
+    assert.ok(textOf(one(byClass(host, "br-bar")[0], "title")).startsWith("0아주아주 긴 이름"));
+  }
+});
+
+test("chart redraws when its container really changes width, and stops watching once removed", () => {
+  const dom = makeDom();
+  let width = 0, resized, stopped = 0;
+  const create = dom.document.createElement;
+  dom.document.createElement = (tag) => Object.defineProperty(create(tag), "clientWidth", { get: () => width });
+  const context = vm.createContext({ document: dom.document, ResizeObserver: class {
+    constructor(fn) { resized = fn; }
+    observe() {}
+    disconnect() { stopped++; }
+  } });
+  context.window = context;
+  vm.runInContext(read("easyread/web/js/study/board-result.js"), context);
+  const host = dom.document.createElement("div");
+  context.StudyBoardResult.chart(host, { kind: "line", title: "T", columns: ["x", "y"], rows: [[0, 1], [1, 2]] });
+  const seen = () => viewWidth(one(host, "svg"));
+  assert.equal(seen(), 480);
+  for (const [next, expected] of [[320, 320], [337, 320], [0, 320], [600, 600]]) {
+    width = next;
+    resized();
+    assert.equal(seen(), expected);
+  }
+  host.textContent = "";
+  host.appendChild(create("p"));
+  const root = context.StudyBoardResult.chart(host, { kind: "line", title: "T", columns: ["x", "y"], rows: [[0, 1], [1, 2]] });
+  host.removeChild(root);
+  resized();
+  assert.equal(stopped, 1);
+
+  const next = context.StudyBoardResult.chart(host, { kind: "line", title: "T", columns: ["x", "y"], rows: [[0, 1], [1, 2]] });
+  next.destroy();
+  next.destroy();
+  assert.equal(stopped, 2);
+  assert.doesNotThrow(() => charted({ kind: "scatter", rows: [[0, 1]] }).returned.destroy(), "also without ResizeObserver");
+});
+
+test("labels that only differ at the end keep their end", () => {
+  const names = (rows) => byClass(charted({ kind: "bar", rows }, 250).host, "br-tick-x").map(textOf);
+  const items = names(Array.from({ length: 14 }, (_, i) => ["항목 번호 " + i, i]));
+  assert.equal(new Set(items).size, items.length, items.join("|"));
+  assert.ok(items.every((name) => name.startsWith("…")));
+  assert.deepEqual(names([["과학 탐구 영역 선택 과목", 1], ["국어", 2], ["수학", 3]]).slice(1), ["국어", "수학"]);
+  assert.ok(names([["과학 탐구 영역 선택 과목", 1], ["국어", 2], ["수학", 3]])[0].startsWith("과학"));
+});
+
+test("chart text from a tool is never markup or an attribute that loads something", () => {
+  const payload = '<img src=x onerror="boom()">';
+  const { host, dom } = charted({ kind: "bar", title: payload, columns: [payload, payload], rows: [[payload, 1]] });
+  assert.equal(textOf(one(one(host, "svg"), "desc")).includes(payload), true);
+  for (const node of dom.elements) {
+    assert.ok(["div", "span", "svg", "title", "desc", "g", "rect", "line", "text"].includes(node.localName), node.localName);
+    for (const [name] of node._attrs) assert.ok(!/^on|^(href|src|xlink:href|style)$/i.test(name), name);
+  }
+});

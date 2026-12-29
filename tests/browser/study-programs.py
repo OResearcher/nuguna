@@ -44,6 +44,18 @@ def draft_model(cfg, prompt, cwd, cancel):
                        "inputSchema": {"kind": "scalar", "fields": [{"key": "", "type": "number", "label": "N"}]}})
 
 
+unexpected_jobs = []
+
+
+def offline_submit(ws, kind, keys, *args, ahead=False, **kwargs):
+    # Opening a saved lesson prefetches the next one through chat.agent,
+    # independently of engines.run. Never launch an installed CLI from this fixture.
+    if kind != "lesson" or not ahead:
+        unexpected_jobs.append((kind, keys))
+    return []
+
+
+app.study.submit = offline_submit
 app.study.drafts.engine = lambda: ({"engine": "draft-test"}, {"model": "Draft test"})
 engines.run = draft_model
 with ThreadingHTTPServer(("127.0.0.1", 0), TestHandler) as httpd:
@@ -133,4 +145,5 @@ with ThreadingHTTPServer(("127.0.0.1", 0), TestHandler) as httpd:
         print("PASS MCP, Python, saved tool, JavaScript", flush=True)
         print("REPLAY", flush=True)
         assert sys.stdin.readline().strip() == "done"
+        assert not unexpected_jobs, unexpected_jobs
     httpd.shutdown()
