@@ -59,7 +59,8 @@
     document.querySelector("#stLesson .st-route").append(el);
     button().setAttribute("aria-expanded", "true");
     const making = !!S.jobFor("lesson", id);
-    fill((making ? "" : item("redo", t("重新生成…"))) + item("versions", t("以前的讲解…")) + item("record", t("制作记录")) + item("drop", t("删除讲解")) + '<hr>' + item("manage", t("讲解管理")));
+    fill((making ? "" : item("redo", t("重新生成…"))) + item("versions", t("以前的讲解…")) + item("record", t("制作记录")) +
+      (PR.toolLibrary ? item("tools", t("工具库")) : "") + item("drop", t("删除讲解")) + '<hr>' + item("manage", t("讲解管理")));
   }
   function redoHtml() {
     return '<form class="st-more-form"><label for="stRedo">' + esc(t("想怎么改？（可以不写）")) + '</label><textarea id="stRedo" rows="3" maxlength="500" placeholder="' + esc(t("例：从更简单的例子开始，多用 3D 图")) + '"></textarea>' +
@@ -78,6 +79,18 @@
     if (what === "redo") return fill(redoHtml());
     if (what === "versions") return versions(id);
     if (what === "record") { close(true); return PR.studyRecord.open(id); }
+    if (what === "tools") {
+      close(true);
+      const draft = S.jobFor("lesson", id) ? null : async request => {
+        if (S.now.mode !== "learn" || S.now.problem !== id || S.jobFor("lesson", id)) return;
+        await open();
+        fill(redoHtml());
+        const input = box().querySelector("textarea");
+        input.value = request;
+        input.focus();
+      };
+      return PR.toolLibrary.open(null, null, draft);
+    }
     if (what === "manage") { close(); return PR.studyManage.open(); }
     b.disabled = true;
     try {

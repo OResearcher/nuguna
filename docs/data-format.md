@@ -183,6 +183,10 @@ PDF 的 `paper.json` 在同一次写入中保存正文、`translation.done_pages
 
 桌面端把代码工具单独保存在用户数据目录的 `study-tools/study-tools.json`。旧工具保留 `id`、`name`、`language`、`source`。通过样例后保存的工具还记录样例数 `checks`（1–5）和版本 `revision`（从 1 开始）。修订版用 `baseId` 引用同语言的上一版，版本号加 1，旧工具按第 1 版计算。删除上一版不影响已保存的修订版。历史记录只含时间、语言、模式和状态，`verified` 表示本组全部通过，`mismatch` 表示结果与预期不符。工具库不保存样例、预期值和运行输出。
 
+工具可选字段为 `favorite: true`、`disabled: true` 和 `category`（去除首尾空白后 1–40 个 UTF-16 单元）。默认值省略。1.21 及更早版本不能读取带这些字段的文件。最近移除的一个工具只在内存中保留至撤销或退出。
+
+单工具交换文件 `.nuguna-tool.json` 仅包含 `format: "nuguna-tool"`、`version: 1`、`name`、`language` 和 `source`。导入为待验证的草稿，不继承来源设备的权限、验证记录和版本关系。
+
 1.7 及以前的 `lessons/`、`concepts.json`、`media/`、`edits/`、`old/` 不再读取，也不会自动删除；在「讲解管理」里点一下就能清掉。
 
 坐标一律是相对页宽、页高的 0~1 比例，`[x0, y0, x1, y1]`，保留四位小数。

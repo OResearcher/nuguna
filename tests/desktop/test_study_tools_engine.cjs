@@ -414,3 +414,177 @@ test("the desktop bridge never accepts execution requests or untrusted frames", 
   event.senderFrame.url = "http://127.0.0.1:1234/";
   await assert.rejects(handle(event, { action: "get" }), /desktop shell/);
 });
+
+const examples = [{ input: null, expected: 42 }, { input: { n: 7 }, expected: 42 }];
+const authored = { action: "verifyAndSave", language: "python", source: "print(42)", name: "Authored", cases: examples };
+
+test("a stale workspace button cannot run a saved tool on the host after a policy change", async t => {
+  const { engine, set, calls, dir } = await setup(t);
+  const { id } = await createStore(dir).save({ name: "Saved", language: "python", source: "print(42)" });
+  await set({ mode: "full", approval: "auto" });
+  const reply = await engine.settings({ action: "tryTool", id, expectedMode: "workspace" });
+  assert.equal(reply.ok, false);
+  assert.match(reply.text, /mode changed/);
+  assert.deepEqual(calls, []);
+});
+
+test("the settings page tries saved tools only, under the same policy, approval and history", async t => {
+  const requests = [], inputs = [];
+  let accept = true;
+  const { set, engine, dir } = await setup(t, {
+    confirm: async request => { if (request.source) requests.push(request); return request.source ? accept : true; },
+    workspace: async ({ source, input }) => { inputs.push([source, input]); return "42"; } });
+  const saved = await createStore(dir).save({ name: "Saved", language: "python", source: "print(42)" });
+  const attempt = patch => engine.settings({ action: "tryTool", id: saved.id, input: { n: 1 }, ...patch });
+  assert.equal((await attempt()).blocked, true);
+  await set();
+  assert.deepEqual(await attempt({ source: "print('injected')", language: "javascript" }), { ok: true, text: "42" });
+  assert.deepEqual(inputs, [["print(42)", { n: 1 }]]);
+  assert.equal(requests[0].paper, undefined);
+  accept = false;
+  assert.deepEqual(await attempt(), { ok: false, text: "Permission declined", blocked: true });
+  await set({ python: false });
+  assert.equal((await attempt()).blocked, true);
+  await assert.rejects(engine.settings({ action: "tryTool", source: "print(1)", language: "python" }), /Missing tool id/);
+  assert.deepEqual(await attempt({ id: "a".repeat(64) }), { ok: false, text: "Tool not found" });
+  assert.equal(inputs.length, 1);
+  const { history } = await engine.settings();
+  assert.deepEqual(history.map(row => row.status).sort(), ["denied", "success"]);
+  // Leaving out the workbook is a right of the settings page, not of a request.
+  assert.equal((await engine.execute({ action: "run", toolId: saved.id }, new AbortController().signal)).ok, false);
+});
+
+test("stopping cancels a try from the settings page", async t => {
+  let started;
+  const running = new Promise(resolve => { started = resolve; });
+  const { set, engine, dir } = await setup(t, { workspace: ({ signal }) => new Promise((_, reject) => {
+    signal.addEventListener("abort", () => reject(new Error("cancelled")));
+    started();
+  }) });
+  const saved = await createStore(dir).save({ name: "Saved", language: "python", source: "print(42)" });
+  await set({ approval: "auto" });
+  const result = engine.settings({ action: "tryTool", id: saved.id });
+  await running;
+  await engine.settings({ action: "stop" });
+  assert.equal((await result).ok, false);
+  const view = await engine.settings();
+  assert.equal(view.running, 0);
+  assert.equal(view.history[0].status, "cancelled");
+});
+
+test("verifyAndSave stores the exact source once every example passes and leaves no proof behind", async t => {
+  const approvals = [];
+  const { set, run, engine, calls } = await setup(t, { confirm: async r => { if (r.source) approvals.push(r); return true; } });
+  assert.equal((await engine.settings(authored)).blocked, true);
+  await set({ mode: "full" });
+  const first = await engine.settings(authored);
+  assert.equal(first.ok, true, first.text);
+  const meta = JSON.parse(first.text);
+  assert.deepEqual({ ...meta, id: "" }, { id: "", name: "Authored", language: "python", checks: 2, revision: 1 });
+  assert.deepEqual(calls, ["workspace", "workspace"]);
+  assert.equal(approvals.length, 1);
+  assert.equal(approvals[0].caseCount, 2);
+  assert.equal((await engine.settings({ action: "detail", id: meta.id })).source, authored.source);
+  assert.equal((await run({ action: "save", name: "Stolen", requireVerified: true })).ok, false);
+  const next = JSON.parse((await engine.settings({ ...authored, source: "print(6*7)", baseId: meta.id })).text);
+  assert.equal(next.revision, 2);
+  assert.equal(next.baseId, meta.id);
+});
+
+test("verifyAndSave saves nothing after a mismatch, a refusal or a stop, and refuses hopeless saves before running", async t => {
+  let accept = true, during = () => {};
+  const { set, engine, calls } = await setup(t, { confirm: async r => r.source ? accept : true,
+    workspace: async () => { calls.push("workspace"); await during(); return "42"; } });
+  await set();
+  const wrong = await engine.settings({ ...authored, cases: [examples[0], { input: "private", expected: "SECRET" }] });
+  assert.equal(wrong.ok, false);
+  assert.equal(JSON.parse(wrong.text).failedCase, 2);
+  assert.doesNotMatch(wrong.text, /SECRET|private/);
+  calls.length = 0;
+  for (const patch of [{ name: " " }, { name: undefined }, { baseId: "a".repeat(64) }, { source: "" }, { language: "ruby" },
+    { cases: [] }, { cases: undefined }, { cases: Array(6).fill(examples[0]) }]) {
+    const result = await engine.settings({ ...authored, ...patch });
+    assert.equal(result.ok, false);
+    assert.ok(result.text);
+  }
+  accept = false;
+  assert.equal((await engine.settings(authored)).blocked, true);
+  assert.deepEqual(calls, []);
+  accept = true;
+  during = () => engine.stop();
+  assert.equal((await engine.settings(authored)).ok, false);
+  assert.deepEqual((await engine.settings()).tools, []);
+});
+
+test("a disabled tool is hidden from the agent and cannot run anywhere until enabled again", async t => {
+  const { store, saved, readList, callList, engine } = await listSetup(t, [
+    { name: "Area", source: "print(42)", language: "python", checks: 2 },
+    { name: "Area two", source: "print(43)", language: "python" },
+  ]);
+  const organize = patch => engine.settings({ action: "organize", id: saved[0].id, favorite: true, category: "넓이", disabled: true, ...patch });
+  const view = await organize();
+  assert.deepEqual(view.tools[0], { ...saved[0], favorite: true, category: "넓이", disabled: true });
+  assert.equal(view.canUndoRemove, false);
+  assert.equal(view.running, 0);
+  assert.deepEqual((await readList()).tools, [saved[1]]);
+  assert.deepEqual(JSON.parse((await callList({ action: "suggest", task: "Area" })).text).tools, [saved[1]]);
+  for (const patch of [{ action: "run" }, { action: "verify", cases: examples }])
+    assert.deepEqual(await callList({ ...patch, toolId: saved[0].id }), { ok: false, text: "This tool is disabled in settings" });
+  assert.match((await engine.settings({ action: "tryTool", id: saved[0].id })).text, /disabled/);
+  const detail = await engine.settings({ action: "detail", id: saved[0].id });
+  assert.deepEqual(detail, { ...saved[0], source: "print(42)", favorite: true, category: "넓이", disabled: true });
+  await assert.rejects(engine.settings({ action: "detail", id: "missing" }), /not found/);
+  await assert.rejects(organize({ category: 3 }), /category/);
+  await organize({ disabled: false });
+  // The agent sees the tool again, still without the user's own arrangement.
+  assert.deepEqual((await readList()).tools, saved);
+  assert.deepEqual(await store.list(), saved);
+});
+
+test("disabling a tool stops its run but not others", async t => {
+  let started, n = 0;
+  const both = new Promise(resolve => { started = resolve; });
+  const { set, engine, dir, run } = await setup(t, { workspace: ({ signal }) => new Promise((_, reject) => {
+    signal.addEventListener("abort", () => reject(new Error("cancelled")));
+    if (++n === 2) started();
+  }) });
+  const saved = await createStore(dir).save({ name: "Saved", language: "python", source: "print(1)" });
+  await set({ approval: "auto" });
+  const mine = engine.settings({ action: "tryTool", id: saved.id }), other = run();
+  await both;
+  const arrange = disabled => engine.settings({ action: "organize", id: saved.id, favorite: false, category: "", disabled });
+  assert.equal((await arrange(false)).running, 2);
+  await arrange(true);
+  assert.equal((await mine).ok, false);
+  assert.equal((await engine.settings()).running, 1);
+  engine.stop();
+  assert.equal((await other).ok, false);
+});
+
+test("a removal is undone through settings", async t => {
+  const { saved, engine } = await listSetup(t, [{ name: "Area", source: "print(42)", language: "python" }]);
+  const gone = await engine.settings({ action: "remove", id: saved[0].id });
+  assert.deepEqual([gone.tools, gone.canUndoRemove], [[], true]);
+  const back = await engine.settings({ action: "undoRemove" });
+  assert.deepEqual([back.tools, back.canUndoRemove], [saved, false]);
+  await assert.rejects(engine.settings({ action: "undoRemove" }), /No removed tool/);
+});
+
+test("the approval dialog for a settings run names no workbook", async t => {
+  const { dir } = await setup(t);
+  await fs.mkdir(path.join(dir, "study-tools"));
+  const store = createStore(path.join(dir, "study-tools"));
+  await store.setPolicy(policy);
+  const saved = await store.save({ name: "Saved", language: "python", source: "print(42)" });
+  let handle;
+  const shown = [];
+  registerStudyTools({ app: { getPath: () => dir, getLocale: () => "ko" }, trustedWindow: () => {},
+    ipcMain: { handle: (_, fn) => { handle = fn; } }, getWindow: () => ({ isDestroyed: () => false }),
+    dialog: { showMessageBox: async (_, options) => { shown.push(options.detail); return { response: 0 }; } } });
+  const { shellUrl } = require("../../electron/desktop-tabs.cjs");
+  const event = { senderFrame: { url: shellUrl("http://127.0.0.1:1234", "/read/other") } };
+  const result = await handle(event, { action: "tryTool", id: saved.id, input: 3 });
+  assert.deepEqual(result, { ok: false, text: "Permission declined", blocked: true });
+  assert.match(shown[0], /python\n\nprint\(42\)/);
+  assert.doesNotMatch(shown[0], /undefined|문제집/);
+});

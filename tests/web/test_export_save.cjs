@@ -18,6 +18,34 @@ function nativeHandler(choice, trusted = true, directory = os.tmpdir()) {
 }
 const payload = {filename:'answer.md', data:Buffer.from('# Answer\n\nText').toString('base64')};
 
+test('portable tools require a chosen destination and do not enable arbitrary JSON exports', async () => {
+  const handle = nativeHandler({canceled:true});
+  const tool = {...payload, filename:'sample.nuguna-tool.json'};
+  assert.equal(await handle({}, {...tool, choose:true}), false);
+  await assert.rejects(handle({}, {...tool, default:true}), /Unsupported/);
+  await assert.rejects(handle({}, {...tool, filename:'config.json'}), /Unsupported/);
+});
+
+test('tool files round-trip source only and reject injected settings or invalid code', async () => {
+  let blob, filename;
+  const PR = { t:key=>key, chooseExportFile:async name => {
+    filename = name;
+    return { save: file => { blob = file; return 'saved'; } };
+  }};
+  vm.runInNewContext(await fs.readFile(path.join(__dirname, '../../easyread/web/js/common/tool-file.js'), 'utf8'),
+    { window:{PR}, Blob, TextEncoder });
+  const source = { name:'거리/시간', language:'javascript', source:'console.log(inputData)' };
+  await PR.toolFile.write({...source, id:'private', disabled:true, checks:3, history:[1]});
+  assert.equal(filename, 'Nuguna-거리_시간.nuguna-tool.json');
+  const data = await PR.toolFile.read(blob);
+  assert.deepEqual({...data}, {format:'nuguna-tool', version:1, ...source});
+  for (const patch of [{approval:'auto'}, {version:2}, {language:'html'}, {source:'가'.repeat(22000)}, {source:''}]) {
+    await assert.rejects(PR.toolFile.read(new Blob([JSON.stringify({...data,...patch})])));
+  }
+  await assert.rejects(PR.toolFile.read(new Blob(['{'])));
+  await assert.rejects(PR.toolFile.read({size:400001}));
+});
+
 test('desktop default directory preserves existing exports and needs no picker', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'easyread-export-'));
   try {

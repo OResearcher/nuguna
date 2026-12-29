@@ -88,7 +88,9 @@
     const weak = topics.slice(0, 3).map(({ topic, count, id }) =>
       '<button class="st-quiet" data-open="' + esc(id) + '">' + esc(t("再练习：{topic} · {n} 题", { topic, n: count })) + '</button>').join("");
     const html = '<div>' + resume + review + '<button class="sf-btn" data-st-answers aria-pressed="' + S.showAnswers + '">' +
-      esc(S.showAnswers ? t("隐藏答案") : t("显示答案")) + '</button></div>' + (weak ? '<div>' + weak + '</div>' : "");
+      esc(S.showAnswers ? t("隐藏答案") : t("显示答案")) + '</button>' +
+      (PR.toolLibrary ? '<button type="button" class="sf-btn" data-tool-library>' + esc(t("工具库")) + '</button>' : "") +
+      '</div>' + (weak ? '<div>' + weak + '</div>' : "");
     if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
   }
   PR.on("study-now", now => { if (now.mode === "find") quickStart(); });
@@ -244,6 +246,7 @@
   root.addEventListener("click", (e) => {
     const b = e.target.closest("button"), d = b && b.dataset;
     if (!b) return;
+    if ("toolLibrary" in d) return PR.toolLibrary.open();
     if (d.unpick) return F.toggle(+d.unpick);
     if (d.picker !== undefined) { pickOpen = $("#sfPicker").hidden; picker(); if (pickOpen && PR.studyBook && !PR.studyBook.isOpen()) PR.studyBook.show(true); return; }
     if (d.cancel) return S.cancel(d.cancel);

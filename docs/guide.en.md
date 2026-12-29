@@ -150,6 +150,12 @@ Select text in interactive Web layout to highlight or underline it in four color
 
 Ask the AI to show a calculation as a table or line chart. The table below the chart shows the exact values. Each version keeps its own results, so you can revisit them with code execution off. In the same settings panel, search saved tools by name, language or ID. Choose **Show more** to see the next 20 matches.
 
+Open **Tool library** from Code execution, the problem list or the **⋯** menu in an explanation. When the explanation is idle, choose **Ask AI to create a tool**, or open a tool and choose **Ask AI to use this tool**. Review and edit the draft before submitting it to regenerate the explanation.
+
+Choose **New tool**, name it and select Python or JavaScript. The starter code doubles `3` to give `6`. After editing the code, supply 1–5 JSON inputs and independently calculated expected values. Choose **Verify and save**. Creating a revision keeps the original. **Try tool** uses your current permissions, including local file and network access in full system mode.
+
+Open a tool to inspect its code, mark it as a favorite, set a category or disable it. Choose **Save settings** to apply changes. Disabled tools are unavailable to AI. You can undo the most recent removal until you quit. Check the full source before sharing an export. Importing a `.nuguna-tool.json` file opens the editor. Review the code and provide your own examples before verifying it.
+
 To check a reusable tool, ask the AI to try examples with known answers. Each example runs in a fresh offline workspace, even with full access enabled. If approval is on, review the inputs and code once for the whole group. The tool list shows how many examples passed when the tool was saved. Other inputs may give different results. Search for `v2` to find second versions. You can still use the earlier version by its ID.
 
 The AI can look for a saved tool by task before writing code. Searching runs no code. If a result differs from the expected answer, the AI can correct the code twice using the original examples. Each correction follows your approval settings. If you decline or both corrections fail, the AI can continue with the built-in explanation tools. The activity record shows each attempt.

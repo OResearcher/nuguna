@@ -74,6 +74,10 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 
 桌面端的 `look` 每次最多请求四张预览，最多两个独立的隐藏窗口同时绘制，结果按请求顺序返回。每张图的 `visual` 记录实际滑块取值下需要核对的图形所在行和原因。它只提示作者检查，不阻止有意裁剪。
 
+桌面工具库通过受信任的标签页外壳调用 `nuguna:study-tools`，不提供 HTTP 接口。`get` 和设置变更返回含 `canUndoRemove` 的快照。`detail(id)` 单独读取含源码的工具。`organize` 需要 `id`、布尔值 `favorite` 和 `disabled`、字符串 `category`。`undoRemove` 恢复最近移除的一项。停用的工具不参与 AI 查找和执行。
+
+`tryTool` 接受已保存的 `id`、JSON `input` 和界面显示的 `expectedMode`，模式已改变时拒绝运行。`verifyAndSave` 接受 `name`、`language`、`source`、`cases` 和可选的 `baseId`，全部样例通过后才保存。两者遵守执行权限和审批设置，返回 `{ok,text}`。验证保存成功时 text 是工具元数据的 JSON，样例不符时 ok 为 false，text 是下述验证报告的 JSON。
+
 桌面端的可选工具 `program` 支持以下参数。
 
 - `suggest` 用 `task`（去除首尾空白后 1–160 字）按名称、ID 和关键词匹配当前允许的工具。返回权限和最多 5 项 `tools` 元数据。匹配程度相同时优先已通过样例的工具，同一系列优先新版本。不会执行程序。
