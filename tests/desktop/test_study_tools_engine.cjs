@@ -710,3 +710,64 @@ test("setInputSchema edits any saved tool and never limits what it can run", asy
   assert.deepEqual(inputs, [[1, { deep: null }], "anything"]);
   assert.deepEqual(await edit(null), { ...saved, source: "print(42)" });
 });
+
+test("full access without the language runs in the workspace and says so", async t => {
+  let ready = false;
+  const { calls, engine, set, run } = await setup(t, { installed: async language => { assert.equal(language, "python"); return ready; } });
+  await set({ mode: "full", approval: "auto" });
+  assert.deepEqual(await run({}), { ok: true, text: "42", offline: "python" });
+  assert.deepEqual(calls, ["workspace"]);
+  assert.equal((await engine.settings({ action: "get" })).history.at(-1).mode, "workspace");
+  ready = true;
+  assert.deepEqual(await run({}), { ok: true, text: "host" });
+  assert.deepEqual(calls, ["workspace", "host"]);
+});
+
+test("a failed fallback explains where the program ran", async t => {
+  const { set, run } = await setup(t, { installed: async () => false, workspace: async () => { throw new Error("no file"); } });
+  await set({ mode: "full", approval: "auto" });
+  const result = await run({});
+  assert.equal(result.ok, false);
+  assert.match(result.text, /^no file\nPython was not found on this computer, so this ran in the offline workspace\.$/);
+});
+
+const circuitForm = { kind: "object", fields: [{ key: "circuit", type: "string", label: "name from to value; ..." }] };
+test("suggest and list tell the AI what a tool takes", async t => {
+  const { saved, callList, readList } = await listSetup(t, [
+    { name: "Circuit", source: "print(1)", language: "python", checks: 1, inputSchema: circuitForm },
+    { name: "Circuit plain", source: "print(2)", language: "python", checks: 1 },
+  ]);
+  const { tools } = JSON.parse((await callList({ action: "suggest", task: "Circuit" })).text);
+  assert.deepEqual(tools.find(tool => tool.id === saved[0].id).inputs, circuitForm.fields);
+  assert.equal("inputs" in tools.find(tool => tool.id === saved[1].id), false);
+  assert.deepEqual((await readList({ query: saved[0].id })).tools[0].inputs, circuitForm.fields);
+});
+
+test("a long list drops whole forms instead of growing past the reply limit", async t => {
+  const fields = Array.from({ length: 24 }, (_, i) => ({ key: "k" + i, type: "string", label: "가".repeat(60) }));
+  const { readList } = await listSetup(t, Array.from({ length: 25 }, (_, i) => ({ name: "Tool " + i, source: `print(${i})`,
+    language: "python", checks: 1, inputSchema: { kind: "object", fields } })));
+  const { text, tools } = await readList({ limit: 25 });
+  assert.ok(text.length < 20000, String(text.length));
+  assert.ok(tools.some(tool => tool.inputs?.length === 24) && tools.some(tool => !tool.inputs));
+});
+
+test("a saved tool that crashes on a wrong input explains its form, only to the AI", async t => {
+  const { engine, set, run } = await setup(t, { workspace: async ({ input }) => {
+    if (!input?.circuit) throw new Error("KeyError: 'circuit'");
+    return "1";
+  } });
+  await set({ approval: "auto" });
+  const saved = JSON.parse((await engine.settings({ action: "verifyAndSave", name: "Circuit", language: "python", source: "print(1)",
+    cases: [{ input: { circuit: "R1 a 0 1" }, expected: 1 }] })).text);
+  const asked = { source: undefined, language: undefined, toolId: saved.id };
+  const failed = await run({ ...asked, action: "verify", cases: [{ input: { secret: "x" }, expected: 1 }] });
+  assert.equal(failed.crashed, true);
+  assert.match(failed.text, /^Program failed while checking an example\nThe input does not fit this tool\. It takes: \[\{"key":"circuit"/);
+  assert.equal(failed.text.includes("secret"), false);
+  const ran = await run({ ...asked, input: { L1: 20 } });
+  assert.match(ran.text, /KeyError: 'circuit'\nThe input does not fit/);
+  assert.equal("crashed" in ran, false);
+  assert.equal((await run({ ...asked, input: { circuit: "R1 a 0 1" } })).ok, true);
+  assert.equal((await engine.settings({ action: "tryTool", id: saved.id, input: {}, expectedMode: "workspace" })).text, "KeyError: 'circuit'");
+});

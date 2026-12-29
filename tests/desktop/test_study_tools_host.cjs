@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const fsPromises = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
-const { runHost } = require("../../electron/study-tools/host.cjs");
+const { runHost, hostReady } = require("../../electron/study-tools/host.cjs");
 
 async function privateDir(t) {
   const dir = await fsPromises.mkdtemp(path.join(os.tmpdir(), "nuguna-host-"));
@@ -289,4 +289,19 @@ test("does not leak secrets or source/input through argv or environment", async 
     Object.values(output.env).some(value => typeof value === "string" && value.includes("secret")),
     false
   );
+});
+
+test("hostReady needs a command that really runs and forgets failures", async t => {
+  const empty = await privateDir(t);
+  for (const language of ["python", "javascript"]) {
+    assert.equal(await hostReady(language, empty), false);
+    assert.equal(await hostReady(language, process.env.PATH), true);
+  }
+});
+
+test("hostReady rejects the Microsoft Store shortcut", { skip: process.platform !== "win32" }, async t => {
+  // where.exe stands in for the shortcut: it starts, prints no result and fails, like the redirector does.
+  const dir = await privateDir(t);
+  await fsPromises.copyFile(path.join(process.env.SystemRoot, "System32", "where.exe"), path.join(dir, "python.exe"));
+  assert.equal(await hostReady("python", dir), false);
 });

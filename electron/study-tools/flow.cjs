@@ -5,7 +5,7 @@ const { connect, apply } = require("../../easyread/web/js/common/tool-contract.j
 
 // Only the desktop library can compose tools. No renderer-supplied source,
 // proofs, check counts, or intermediate values are accepted.
-function createFlows({ store, begin, check, abort, checked, confirm, run, record }) {
+function createFlows({ store, begin, check, abort, checked, confirm, place, run, record }) {
   async function find(id) {
     const flow = (await store.listFlows()).find(item => item.id === id);
     if (!flow) throw new Error("Flow not found");
@@ -70,7 +70,7 @@ function createFlows({ store, begin, check, abort, checked, confirm, run, record
         step = index + 1;
         failedCase = undefined;
         check(job);
-        let status = "denied";
+        let status = "denied", at = policy;
         try {
           if (policy.approval === "always") {
             const accepted = await confirm({ policy, ...code, signal,
@@ -78,6 +78,8 @@ function createFlows({ store, begin, check, abort, checked, confirm, run, record
             check(job);
             if (!accepted) return fail("Permission declined");
           }
+          at = await place(policy, code.language);
+          check(job);
           status = "failed";
           // Advance a whole example batch together. Each example has a
           // fresh workspace. Expected answers stay in the main process.
@@ -86,7 +88,7 @@ function createFlows({ store, begin, check, abort, checked, confirm, run, record
             if (cases) failedCase = i + 1;
             check(job);
             let text;
-            try { text = await run(policy, code, input, signal); }
+            try { text = await run(at, code, input, signal); }
             catch (error) {
               check(job);
               return fail(error.message === "Program timed out" ? error.message : "Flow step failed");
@@ -107,7 +109,7 @@ function createFlows({ store, begin, check, abort, checked, confirm, run, record
           inputs = next;
           status = cases && step === codes.length ? "verified" : "success";
         } finally {
-          await record(code.language, policy.mode, signal.aborted ? "cancelled" : status);
+          await record(code.language, at.mode, signal.aborted ? "cancelled" : status);
         }
       }
       step = failedCase = undefined;

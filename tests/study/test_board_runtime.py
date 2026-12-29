@@ -418,6 +418,28 @@ class ProgramToolTest(Base):
         self.assertFalse(s.results.items)
 
     @mock.patch.dict(os.environ, {runtime.ENV: "1"})
+    def test_a_wrong_input_for_a_saved_tool_can_be_corrected_twice(self):
+        s = self.open()
+        check = dict(action="verify", toolId="a" * 64, cases=[{"input": {"L1": 20}, "expected": 1}])
+        self.room.result = {"ok": False, "text": "The input does not fit this tool.", "crashed": True}
+        for _ in range(2):
+            self.assertIn("does not fit", self.call_bad(s, check, True))
+        self.room.result = {"ok": True, "text": json.dumps(dict(passed=1, total=1, failedCase=None, reason=""))}
+        self.call_ok(s, check)
+        self.room.result = {"ok": False, "text": "crash", "crashed": True}
+        self.call_bad(s, check, True)
+        self.assertIn("have ended", self.call_bad(s, check))
+        self.assertEqual(len(self.room.works), 4)
+
+    @mock.patch.dict(os.environ, {runtime.ENV: "1"})
+    def test_new_source_that_crashes_still_ends_the_attempts(self):
+        s = self.open()
+        self.room.result = {"ok": False, "text": "crash", "crashed": True}
+        check = dict(action="verify", language="python", source="x", cases=[{"input": 1, "expected": 1}])
+        self.call_bad(s, check, True)
+        self.assertIn("have ended", self.call_bad(s, check))
+
+    @mock.patch.dict(os.environ, {runtime.ENV: "1"})
     def test_repaired_saved_tool_keeps_parent_and_requires_proof(self):
         s = self.open()
         self.room.result = {"ok": True, "language": "python", "text": json.dumps(

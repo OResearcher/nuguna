@@ -9,6 +9,7 @@ const { infer, normalize, matches } = require("../../easyread/web/js/common/tool
 const limit = 64 * 1024;
 const languages = ["python", "javascript"];
 const listFields = ["query", "offset", "limit"];
+const languageNames = { python: "Python", javascript: "Node.js" };
 const listLimits = { query: 80, defaultLimit: 20, maxLimit: 25 };
 
 function listOptions(work) {
@@ -37,6 +38,18 @@ function listTools(tools, { query, offset, limit }) {
   return { tools: page, total, offset, nextOffset: next < total ? next : null };
 }
 
+// The AI has to know what a tool takes before it can use it. The backend cuts
+// long replies, so a form that does not fit is left out whole.
+function withInputs(tools, forms) {
+  let room = 18000 - JSON.stringify(tools).length;
+  return tools.map(tool => {
+    const inputs = forms.get(tool.id), size = inputs ? JSON.stringify(inputs).length + 10 : 0;
+    if (!size || size > room) return tool;
+    room -= size;
+    return { ...tool, inputs };
+  });
+}
+
 function elevates(old, next) {
   return next.mode !== "off" && (old.mode === "off" || (next.mode === "full" && old.mode !== "full") ||
     (next.approval === "auto" && old.approval !== "auto") || languages.some(k => next[k] && !old[k]));
@@ -55,7 +68,7 @@ function checked(program, policy) {
 function key(work, code) {
   return createHash("sha256").update(JSON.stringify([work.paper, work.session, code.language, code.source])).digest("hex");
 }
-function createEngine({ store, workspace, host, confirm, enabled = () => true }) {
+function createEngine({ store, workspace, host, confirm, installed = async () => true, enabled = () => true }) {
   // A proof holds how many examples passed and the form they share, never the examples.
   // Zero checks means a successful ordinary run. Only verify can grant a positive count.
   const active = new Map(), proofs = new Map(), busySources = new Set();
@@ -75,6 +88,12 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
   function abort(id) {
     for (const [controller, ids] of active) if (ids.has(id)) controller.abort();
   }
+  // Full access needs the language on this computer. Without it, run where every
+  // saved tool was checked: the offline workspace can do less, never more.
+  async function place(policy, language) {
+    if (policy.mode !== "full" || await installed(language)) return policy;
+    return { ...policy, mode: "workspace", missing: language };
+  }
   async function run(policy, code, input, signal) {
     const adapter = policy.mode === "workspace" ? workspace : host;
     const text = await adapter({ ...code, input, signal, timeoutMs: 20000 });
@@ -85,7 +104,7 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
     await store.record({ time: Date.now(), language, mode, status })
       .catch(() => console.warn("Could not save program history"));
   }
-  const flows = createFlows({ store, begin, check, abort, checked, confirm, run, record });
+  const flows = createFlows({ store, begin, check, abort, checked, confirm, place, run, record });
   function stop() {
     revision++;
     proofs.clear();
@@ -209,7 +228,7 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
   async function perform(work, external, pending = async () => true, reportFailedCase = false) {
     const version = revision;
     const verifying = work.action === "verify";
-    let status = "denied", policy, code, controller, reserved, blocked = false;
+    let status = "denied", policy, code, controller, reserved, form, blocked = false, crashed = false, misfit = false;
     try {
       if (!enabled() || changing || external.aborted) throw new Error("Program unavailable");
       if (!verifying && work.cases !== undefined) throw new Error("Only verify accepts cases");
@@ -222,12 +241,13 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
             [...listFields, "language", "toolId", "source", "input", "name", "output"].some(k => work[k] !== undefined)))
           throw new Error("suggest requires only task, 1 to 160 characters");
         const options = listOptions(work);
-        const { tools, mode, approval, python, javascript } = await store.snapshot();
+        const { tools, mode, approval, python, javascript } = await store.snapshot({ forms: true });
         if (version !== revision || changing || external.aborted || !enabled()) throw new Error("Program cancelled");
         const current = { mode, approval, python, javascript };
-        const allowed = mode === "off" ? [] : tools.filter(t => !t.disabled && current[t.language]).map(metadata);
-        if (suggest) return { ok: true, text: JSON.stringify({ ...current, tools: recommendTools(allowed, work.task.trim(), 5) }) };
-        return { ok: true, text: JSON.stringify({ ...current, ...listTools(allowed, options) }) };
+        const usable = mode === "off" ? [] : tools.filter(t => !t.disabled && current[t.language]);
+        const allowed = usable.map(metadata), forms = new Map(usable.map(t => [t.id, t.inputs]));
+        const page = suggest ? { tools: recommendTools(allowed, work.task.trim(), 5) } : listTools(allowed, options);
+        return { ok: true, text: JSON.stringify({ ...current, ...page, tools: withInputs(page.tools, forms) }) };
       }
       const extra = listFields.filter(field => work[field] !== undefined);
       if (extra.length) throw new Error(`${extra.join(", ")} can only be used with action "list"`);
@@ -259,6 +279,8 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
       if (work.toolId && program.disabled) throw new Error("This tool is disabled in settings");
       if (languages.includes(program?.language) && !policy[program.language]) blocked = true;
       code = checked(program, policy);
+      // Only an AI needs the reminder. People see the form itself.
+      form = work.session && work.toolId ? program.inputSchema : undefined;
       const check = () => {
         if (changing || version !== revision || !enabled() || external.aborted || controller?.signal.aborted)
           throw new Error("Program cancelled");
@@ -296,6 +318,8 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
         blocked = true;
         throw new Error("Permission declined");
       }
+      policy = await place(policy, code.language);
+      check();
       let attempted = 0;
       const executeInput = async value => {
         check();
@@ -308,6 +332,8 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
           text = await run(policy, code, value, signal);
         } catch (error) {
           check();
+          crashed = error.message !== "Program timed out";
+          misfit = crashed && !!form && !matches(form, value);
           // A program can throw its input. Never write its exception to the verification trace.
           if (verifying) {
             const reason = error.message === "Program timed out" ? "Verification timed out" : "Program failed while checking an example";
@@ -333,10 +359,14 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
         if (proofs.size > 128) proofs.delete(proofs.keys().next().value);
       }
       status = verifying ? "verified" : "success";
-      return { ok: true, text };
+      return { ok: true, text, ...(policy.missing ? { offline: policy.missing } : {}) };
     } catch (error) {
       if (controller?.signal.aborted || external.aborted) status = "cancelled";
-      return { ok: false, text: String(error.message || error).slice(0, 4096), ...(blocked ? { blocked: true } : {}) };
+      const cancelled = status === "cancelled";
+      const text = String(error.message || error).slice(0, 4096) +
+        (policy?.missing && !cancelled ? `\n${languageNames[policy.missing]} was not found on this computer, so this ran in the offline workspace.` : "") +
+        (misfit && !cancelled ? `\nThe input does not fit this tool. It takes: ${JSON.stringify(form.fields)}` : "");
+      return { ok: false, text, ...(blocked ? { blocked: true } : {}), ...(verifying && crashed && !cancelled ? { crashed: true } : {}) };
     } finally {
       if (reserved) busySources.delete(reserved);
       if (controller) active.delete(controller);

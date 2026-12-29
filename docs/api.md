@@ -102,8 +102,10 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 桌面端的可选工具 `program` 支持以下参数。
 
 - `suggest` 用 `task`（去除首尾空白后 1–160 字）按名称、ID 和关键词匹配当前允许的工具。返回权限和最多 5 项 `tools` 元数据。匹配程度相同时优先已通过样例的工具，同一系列优先新版本。不会执行程序。
+- `suggest` 和 `list` 的工具项附带 `inputs`，即输入表单的 `fields`（含 `label`、单位、范围和选项），供模型构造 `input`。没有表单时省略，回复过长时整项省略。不含样例值。
 - `list` 先按权限过滤，再按 `query`（最多 80 个字符，忽略大小写，匹配名称或 ID 前缀、语言片段）查找。用 `offset`（默认 0）和 `limit`（1–25，默认 20）分页。结果含权限、`tools`、`total`、`offset`、`nextOffset`，最后一页的 `nextOffset` 为 null。
 - `run` 可指定 `output` 为 `table` 或 `series`。程序只输出一个不超过 64 KiB 的 JSON 对象，含 `title`、`columns`、`rows`。验证成功后返回摘要和可直接写进讲解稿的 `cell`。省略 `output` 时仍返回文本。预览和回放只读取[保存的数据](data-format.md)。
+- 完整系统模式下，电脑上找不到 Python 或 Node.js 时改在离线工作区运行，成功的响应带 `offline: language`，运行记录的模式为 `workspace`。样例检查中已保存的工具因出错中断时，响应带 `crashed: true`，每次制作最多可换输入重试 2 次。
 
 - `verify` 接收 `language` 和 `source` 或已保存的 `toolId`，另需 1–5 个只含 `input` 和 `expected` 的 `cases`。两个值均可为 null，深度从 0 到 16，数字必须有限且绝对值不大于 2⁵³−1，整个数组的紧凑 JSON 不超过 24000 个 UTF-8 字节。按当前权限一次确认整组，每例在新的离线工作区运行，只传入 input。输出须为单个 JSON 值，比较时忽略对象键顺序，保留数组顺序。遇到首个不符的样例即停止。成功响应的 text 为 JSON `{passed,total,failedCase,reason}`，failedCase 从 1 开始，全通过时为 null。拒绝或执行异常返回 ok=false。验证不生成讲解数据。
 - 样例不符时，MCP 报告增加 `nextAction`、`language` 和 `repairsLeft`。当 `nextAction` 为 `repair`，只传 `action: "repair"`、相同的 `language` 和修正后的 `source`，由会话复用原样例并再次走工作区授权。每组最多修正两次，期间仍可查询工具，不能另开验证、直接运行或保存。两次均未通过（`use_board_tools`）、拒绝授权或验证异常后，本次会话只允许查询代码工具，仍可继续使用内置讲解工具。

@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 
 KINDS = ("table", "series")
 MAX_STDOUT = 64 * 1024  # Same UTF-8 limit as both desktop adapters.
@@ -131,6 +132,17 @@ def step_data(board, step):
     return out
 
 
+def _tool_unused(board):
+    """The learner asked for a saved tool by ID, and none of its runs gave a result."""
+    log = board.get("log")
+    if not isinstance(log, list):
+        return False
+    asked = set(re.findall(r"\b[0-9a-f]{64}\b", str(board.get("request") or "")))
+    ran = {row.get("toolId") for row in log if isinstance(row, dict) and row.get("do") == "program"
+           and row.get("action") in ("run", "verify") and "took" in row and not row.get("found")}
+    return bool(asked - ran)
+
+
 def playback(board):
     """Keep private logs and invalid saved data out of the reader."""
     if not board:
@@ -138,4 +150,6 @@ def playback(board):
     view = {k: v for k, v in board.items() if k not in ("results", "log")}
     if "results" in board:
         view["results"] = Results(board).items
+    if _tool_unused(board):
+        view["toolUnused"] = True
     return view

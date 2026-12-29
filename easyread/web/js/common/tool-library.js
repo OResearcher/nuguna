@@ -258,14 +258,17 @@
       await detail(saved.id);
       say(existing ? t("验证通过，已打开相同代码的工具。") : t("验证通过，工具已保存。"));
     }
+    let offline;
     async function execute(input, live) {
-      return result(await api.callTools({ action: "tryTool", id: tool.id, input, live, expectedMode: snap.mode }));
+      const response = await api.callTools({ action: "tryTool", id: tool.id, input, live, expectedMode: snap.mode });
+      offline = response.offline;
+      return result(response);
     }
     async function run() {
       preview.clear();
       preview.show(await execute(inputs.read(), false));
       $("#tlPreview").scrollIntoView({ block: "nearest" });
-      say(t("运行完成"));
+      say(offline ? t("此电脑上找不到 {name}，已在离线工作区运行。", { name: offline === "python" ? "Python" : "Node.js" }) : t("运行完成"));
     }
     async function manage(action) {
       if (action === "remove" && !await api.confirmRemoval(tool)) return;
@@ -364,7 +367,7 @@
         case "ask": case "use": return leave(() => {
           close();
           draft(key === "ask" ? t("请为这道题制作可复用工具，用独立样例验证后保存。我的要求：") :
-            t("请使用已保存的工具（ID：{id}）核对这道题并解释结果。", { id: tool.id }));
+            t("请使用已保存的工具（ID：{id}）核对这道题，并把结果画进图里讲解。", { id: tool.id }));
         });
         case "remove": case "undoRemove": case "organize": return task(() => manage(key));
       }

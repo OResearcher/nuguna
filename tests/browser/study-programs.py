@@ -114,6 +114,8 @@ with ThreadingHTTPServer(("127.0.0.1", 0), TestHandler) as httpd:
         child = json.loads(call("save", language="python", source=revised, name="Rounded", requireVerified=True))
         assert child["revision"] == 2 and child["baseId"] == saved["id"]
         matches = json.loads(call("suggest", task="Rounded"))
+        inputs = matches["tools"][0].pop("inputs")
+        assert [(f["key"], f["type"]) for f in inputs] == [("L", "number"), ("R", "number")], inputs
         assert matches["tools"] == [child] and matches["mode"] == "workspace"
         assert json.loads(call("verify", toolId=child["id"], cases=examples))["passed"] == 2
         assert not session.results.items

@@ -13,6 +13,18 @@ DATA = {"title": "Distance", "columns": ["s", "m"], "rows": [[0, 0], [1, 3]]}
 
 
 class ResultsTest(unittest.TestCase):
+    def test_the_reader_learns_that_a_requested_tool_gave_nothing(self):
+        tool = "ab" * 32
+        ran = {"do": "program", "action": "run", "toolId": tool, "at": 1, "took": 0.2}
+        failed = {**ran, "found": [{"kind": "error", "text": "Python was not found"}]}
+        for log, unused in (([failed], True), ([], True), ([{**ran, "action": "list"}], True),
+                            ([failed, ran], False), ([{**ran, "action": "verify"}], False)):
+            view = results.playback({"request": f"Use the tool (ID {tool}).", "log": log})
+            self.assertEqual(view.get("toolUnused", False), unused, log)
+            self.assertNotIn("log", view)
+        for board in ({"request": "Draw it bigger", "log": []}, {"request": f"ID {tool}"}, {"log": []}):
+            self.assertNotIn("toolUnused", results.playback(board))
+
     def test_structure_and_bounds(self):
         pool = results.Results({})
         for kind, patch in [

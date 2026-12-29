@@ -5,7 +5,7 @@ const os = require("node:os");
 const { shellPath } = require("../desktop-tabs.cjs");
 const { createEngine } = require("./engine.cjs");
 const { runWorkspace } = require("./workspace.cjs");
-const { runHost } = require("./host.cjs");
+const { runHost, hostReady } = require("./host.cjs");
 const { createStore } = require("./store.cjs");
 
 async function host(options) {
@@ -58,7 +58,8 @@ function registerStudyTools({ app, ipcMain, dialog, trustedWindow, getWindow, jo
     return response === 1 && !signal?.aborted;
   }
   const engine = createEngine({ store, workspace: runWorkspace,
-    host: options => host({ ...options, jobBackend, runtimePath: getRuntimePath?.() }), confirm, enabled });
+    host: options => host({ ...options, jobBackend, runtimePath: getRuntimePath?.() }),
+    installed: language => hostReady(language, getRuntimePath?.()), confirm, enabled });
   ipcMain.handle("nuguna:study-tools", async (event, request) => {
     trustedWindow(event);
     if (new URL(event.senderFrame.url).pathname !== shellPath) throw new Error("Not the desktop shell");

@@ -40,5 +40,5 @@
 .st-main .st-by { display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; min-height: 32px; margin-inline: auto 12px; padding: 4px 10px; border-radius: 8px; overflow: hidden; color: var(--st-ink2); font-size: .8rem; }
 .st-by span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .st-by .i { flex: none; }
 .st-by:hover { background: var(--st-soft); color: var(--st-ink); }
-@container st-main (max-width: 559px) { .st-main .st-by { display: none; } }
+@container st-main (max-width: 559px) { .st-main .st-by:not(.st-missed) { display: none; } }
 @media (prefers-reduced-motion: reduce) { .st-record[open] { animation: none; } .st-record summary .i { transition: none; } }
