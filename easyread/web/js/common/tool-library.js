@@ -31,7 +31,7 @@
       '<section></section><footer><span role="status"></span>' + button("stop", t("停止所有程序"), "danger") + '</footer>');
     const $ = selector => dialog.querySelector(selector);
     const body = $("section"), status = $('[role="status"]'), stop = $('[data-lib="stop"]');
-    let snap, tool, busy = false, dirty = false, query = "", favorites = false, previousId, inputs, editorSchema;
+    let snap, tool, busy = false, dirty = false, query = "", favorites = false, previousId, inputs, editorSchema, cancelTask;
     document.body.appendChild(dialog);
     dialog.showModal();
     function say(message = "", error = false) {
@@ -49,6 +49,8 @@
     async function task(fn, running = false) {
       if (busy) return;
       busy = true;
+      cancelTask = typeof running === "function" ? running : null;
+      stop.textContent = cancelTask ? t("取消生成") : t("停止所有程序");
       stop.hidden = !running;
       if (running) say(t("运行中…"));
       let focus = document.activeElement;
@@ -57,6 +59,7 @@
       catch (error) { say(error.message, true); focus = error.field || focus; }
       finally {
         busy = false;
+        cancelTask = null;
         stop.hidden = true;
         body.inert = false;
         if (body.contains(focus)) focus.focus({ preventScroll: !status.classList.contains("bad") });
@@ -88,9 +91,10 @@
     }
     function list() {
       inputs = null;
-      page(t("工具库"), policy() + actions(button("new", t("新建工具"), "accent") +
+      page(t("工具库"), policy() + actions(button("author", t("AI 制作工具"), "accent") +
+        button("new", t("新建工具"), "line") +
         button("import", t("导入工具"), "line") + '<input type="file" hidden accept=".json" id="tlFile">' +
-        (draft ? button("ask", t("请 AI 制作工具"), "line", !allowed("python") && !allowed("javascript")) : "") +
+        (draft ? button("ask", t("在讲解中制作工具"), "line", !allowed("python") && !allowed("javascript")) : "") +
         (snap.canUndoRemove ? button("undoRemove", t("撤销移除"), "line") : "")) +
         (!draft ? hint(t("也可以在习题讲解的“更多”菜单中请 AI 制作工具。")) : "") +
         '<div class="tl-search"><input class="input" type="search" id="tlSearch" placeholder="' +
@@ -151,14 +155,15 @@
       $('[data-lib="add"]').disabled = n >= 5;
       $('[data-lib="less"]').disabled = n <= 1;
     }
-    function editor(data, revision = false) {
+    const author = PR.toolAuthor.create({ $, page, say, task, button, actions, hint, back, policy, allowed, editor, readDraft, finish });
+    function editor(data, revision = false, generated = false) {
       inputs = null;
       editorSchema = data?.inputSchema;
       previousId = revision ? data.id : null;
       const language = data?.language || (snap.python ? "python" : "javascript");
-      page(revision ? t("创建修订版") : data ? t("导入工具") : t("新建工具"),
+      page(generated ? t("检查 AI 草稿") : revision ? t("创建修订版") : data ? t("导入工具") : t("新建工具"),
         actions(back() + (revision ? button("original", t("返回原版")) : "")) +
-        (data && !revision ? hint(t("请先检查来源和代码。导入不会自动运行，请自行填写样例。")) : "") +
+        (data && !revision && !generated ? hint(t("请先检查来源和代码。导入不会自动运行，请自行填写样例。")) : "") +
         '<label>' + esc(t("工具名称")) + '<input class="input" id="tlName" maxlength="80" value="' +
         esc(data?.name || "") + '"></label><label>' + esc(t("语言")) + '<select class="input" id="tlLang"' +
         (data ? " disabled" : "") + '><option value="python">Python</option><option value="javascript">JavaScript</option></select></label>' +
@@ -168,20 +173,24 @@
           esc(t("沿用输入表单（取消勾选可从样例重新生成）")) + '</label>' : "") +
         hint(t("输入为单个数字、文本、开关或简单对象时，会按样例自动创建表单。只保存字段名和类型。")) +
         '<div id="tlExamples"></div>' + actions(button("add", t("添加样例")) + button("less", t("移除最后一个样例"))) +
-        hint(t("在离线工作区验证 1–5 个样例。全部通过后保存，相同代码沿用已有工具。")) +
-        button("save", t("验证并保存"), "accent"));
+        (generated ? author.controls() :
+          hint(t("在离线工作区验证 1–5 个样例。全部通过后保存，相同代码沿用已有工具。")) +
+          button("save", t("验证并保存"), "accent")));
       $("#tlLang").value = language;
       $("#tlSource").value = data ? data.source : sample[language];
-      example(data ? "" : "3", data ? "" : "6");
+      if (generated) {
+        for (const c of data.cases) example(esc(JSON.stringify(c.input)), esc(JSON.stringify(c.expected)));
+        dirty = true;
+      } else example(data ? "" : "3", data ? "" : "6");
       updateEditor();
     }
     function updateEditor() {
       const language = $("#tlLang").value;
       $("#tlPolicy").innerHTML = policy(language);
-      $('[data-lib="save"]').disabled = !allowed(language) ||
+      $('[data-lib="save"], [data-lib="checkDraft"]').disabled = !allowed(language) ||
         !!(previousId && $("#tlSource").value === tool.source.replace(/\r\n?/g, "\n"));
     }
-    async function save() {
+    function readDraft() {
       const name = $("#tlName").value.trim(), source = $("#tlSource").value;
       if (!name || !source.trim()) throw new Error(t("请填写工具名称和源代码。"));
       const cases = Array.from(body.querySelectorAll("#tlExamples fieldset"), row => {
@@ -191,8 +200,12 @@
       const inputSchema = $("#tlKeepForm")?.checked ? editorSchema : undefined;
       const mismatch = inputSchema ? cases.findIndex(c => !PR.toolSchema.matches(inputSchema, c.input)) : -1;
       if (mismatch >= 0) throw new Error(t("样例 {n} 与输入表单不符。请修改输入或取消沿用表单。", { n: mismatch + 1 }));
-      const saved = JSON.parse(result(await api.callTools({ action: "verifyAndSave", name, source, cases, inputSchema,
-        language: $("#tlLang").value, ...(previousId ? { baseId: previousId } : {}) })));
+      return { name, source, cases, inputSchema, language: $("#tlLang").value, ...(previousId ? { baseId: previousId } : {}) };
+    }
+    async function save() {
+      await finish(JSON.parse(result(await api.callTools({ action: "verifyAndSave", ...readDraft() }))));
+    }
+    async function finish(saved) {
       const existing = snap.tools.some(x => x.id === saved.id);
       dirty = false;
       snap = api.normalize(await api.callTools({ action: "get" }));
@@ -224,9 +237,10 @@
         say(t("已保存"));
       } else list();
     }
-    dialog.addEventListener("cancel", e => { e.preventDefault(); leave(close); });
+    dialog.addEventListener("cancel", e => { e.preventDefault(); if (cancelTask) cancelTask(); else leave(close); });
     dialog.addEventListener("keydown", e => e.stopPropagation());
     dialog.addEventListener("input", e => {
+      if ($("#tlAuthor")) author.invalidate();
       if (e.target.id === "tlSearch") { query = e.target.value; rows(); }
       else if (e.target.closest("#tlInputs")) { $("#tlResult").hidden = true; say(); }
       else if (e.target.id !== "tlFile") dirty = true;
@@ -251,7 +265,11 @@
       const b = e.target.closest("[data-lib]");
       if (!b || b.disabled) return;
       const key = b.dataset.lib;
-      if (key === "stop") return void api.callTools({ action: "stop" }).catch(err => say(err.message, true));
+      if (key === "stop") {
+        if (cancelTask) return cancelTask();
+        return void api.callTools({ action: "stop" }).catch(err => say(err.message, true));
+      }
+      if (key === "close" && cancelTask) return cancelTask();
       if (busy) return;
       switch (key) {
         case "close": return leave(close);
@@ -268,9 +286,15 @@
         case "detail": return task(() => detail(b.dataset.id));
         case "original": return leave(() => task(() => detail(previousId)));
         case "new": return editor();
+        case "author": return author.start();
+        case "reviseRequest": return leave(author.start);
+        case "generate": return author.generate(false);
+        case "repairDraft": return author.generate(true);
+        case "checkDraft": return task(author.check, true);
+        case "saveDraft": return task(author.save);
         case "edit": return leave(() => editor(tool, true));
-        case "add": dirty = true; return example();
-        case "less": dirty = true; $("#tlExamples").lastElementChild.remove(); return updateExamples();
+        case "add": dirty = true; author.invalidate(); return example();
+        case "less": dirty = true; author.invalidate(); $("#tlExamples").lastElementChild.remove(); return updateExamples();
         case "save": return task(save, true);
         case "try": return task(run, true);
         case "import": return $("#tlFile").click();

@@ -62,6 +62,12 @@ dialog.tool-library {
 .tool-library .tl-limits { grid-column: 1 / -1; grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr)); }
 .tool-library .tl-schema-row button { justify-self: start; }
 .tool-library .tl-designer .tl-actions { margin-top: 12px; }
+.tool-library #tlRequest { min-height: 120px; font: inherit; }
+#tlAuthor .tl-actions, #tlReview { margin-top: 14px; }
+#tlReview { padding: 14px; background: var(--surface-2); border-radius: 12px; }
+#tlReview fieldset { display: block; }
+#tlReview .tl-control { padding: 4px; }
+#tlReview pre { background: var(--surface); }
 @media (max-width: 480px) {
   .tool-library :is(header, section, footer) { padding-inline: 12px; }
   .tool-library .btn { min-height: 36px; }

@@ -9,6 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from easyread.app import config
+from easyread.engines import engines
 from easyread.server import server
 from easyread.study import mcp_server
 from easyread.study.board import store
@@ -27,6 +28,24 @@ class TestHandler(server.Handler):
 
 sample.make(Path(os.environ["EASYREAD_LIBRARY"]))
 server.Handler.app = app = server.App(config.load())
+
+
+def draft_model(cfg, prompt, cwd, cancel):
+    # Only the model is substituted. The HTTP transport, draft checks, IPC
+    # and offline JavaScript runtime are the same ones used by the app.
+    assert cfg["engine"] == "draft-test" and "triple" in prompt
+    if "cancel-this" in prompt:
+        cancel.wait(10)
+        raise engines.Cancelled()
+    if "failedCase" in prompt:
+        return json.dumps({"source": "console.log(inputData * 3)", "cases": []})
+    return json.dumps({"name": "Triple", "source": "console.log(inputData * 2)",
+                       "cases": [{"input": 4, "expected": 12}],
+                       "inputSchema": {"kind": "scalar", "fields": [{"key": "", "type": "number", "label": "N"}]}})
+
+
+app.study.drafts.engine = lambda: ({"engine": "draft-test"}, {"model": "Draft test"})
+engines.run = draft_model
 with ThreadingHTTPServer(("127.0.0.1", 0), TestHandler) as httpd:
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{httpd.server_port}"

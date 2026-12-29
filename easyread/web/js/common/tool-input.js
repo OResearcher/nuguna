@@ -227,5 +227,5 @@
     display();
     return { read, editing: () => editing };
   }
-  PR.toolInput = { mount };
+  PR.toolInput = { mount, form };
 })(window.PR);

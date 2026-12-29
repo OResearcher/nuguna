@@ -69,9 +69,13 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
     if (typeof id !== "string" || !id) throw new Error("Missing tool id");
     return perform({ action: "run", toolId: id, input, expectedMode }, new AbortController().signal);
   }
-  // Saves this source only after every example passes, under the agent's own
-  // policy, approval and proof rules. The one-time session keeps the proof private.
-  async function verifyAndSave({ language, source, name, cases, baseId, inputSchema }) {
+  // The renderer may pause between verification and saving. Keep only a
+  // short-lived digest of the exact draft in the existing bounded proof cache.
+  function draftKey({ name, baseId, cases, inputSchema }) {
+    return createHash("sha256").update(JSON.stringify([name, baseId, cases, inputSchema])).digest("hex");
+  }
+  async function verifyDraft(request) {
+    const { language, source, name, cases, baseId, inputSchema } = request;
     const version = revision, signal = new AbortController().signal;
     const code = { session: "settings:" + randomUUID(), language, source };
     let schema = null;
@@ -86,20 +90,40 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
     } catch (error) {
       return { ok: false, text: String(error.message || error).slice(0, 4096) };
     }
-    const verified = await perform({ ...code, action: "verify", cases }, signal);
+    if (version !== revision) return { ok: false, text: "Program cancelled" };
+    const verified = await perform({ ...code, action: "verify", cases }, signal, undefined, request.action === "verifyDraft");
     if (!verified.ok) return verified;
     if (JSON.parse(verified.text).failedCase) return { ok: false, text: verified.text };
     if (version !== revision) return { ok: false, text: "Program cancelled" };
     const proof = proofs.get(key(code, code));
-    if (proof && schema) proof.inputSchema = schema;
+    if (!proof) return { ok: false, text: "Verification expired" };
+    if (schema) proof.inputSchema = schema;
+    proof.draft = draftKey(request);
+    proof.expires = Date.now() + 10 * 60 * 1000;
+    return { ...verified, ticket: code.session };
+  }
+  async function saveDraft(request) {
+    const { language, source, name, baseId, ticket } = request;
+    const code = { language, source, session: ticket };
+    const digest = key(code, code), proof = proofs.get(digest);
+    if (!proof?.draft || proof.expires <= Date.now() || proof.draft !== draftKey(request))
+      return { ok: false, text: "Verification expired" };
+    // Claim before the first await. A concurrent duplicate must not remove
+    // the proof while the accepted save is waiting for the store.
+    delete proof.draft;
     try {
-      return await perform({ ...code, action: "save", name, baseId, requireVerified: true }, signal);
-    } finally { proofs.delete(key(code, code)); }
+      return await perform({ ...code, action: "save", name, baseId, requireVerified: true }, new AbortController().signal);
+    } finally { proofs.delete(digest); }
   }
   async function settings(request = {}) {
     const { action = "get", policy, id } = request;
     if (action === "tryTool") return tryTool(request);
-    if (action === "verifyAndSave") return verifyAndSave(request);
+    if (action === "verifyDraft") return verifyDraft(request);
+    if (action === "saveDraft") return saveDraft(request);
+    if (action === "verifyAndSave") {
+      const result = await verifyDraft(request);
+      return result.ok ? saveDraft({ ...request, ticket: result.ticket }) : result;
+    }
     if (action === "detail") {
       const tool = await store.get(id);
       if (!tool) throw new Error("Tool not found");
@@ -140,7 +164,7 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
     return perform(work, external, pending);
   }
 
-  async function perform(work, external, pending = async () => true) {
+  async function perform(work, external, pending = async () => true, reportFailedCase = false) {
     const version = revision;
     const verifying = work.action === "verify";
     let status = "denied", policy, code, controller, reserved, blocked = false;
@@ -230,19 +254,24 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
         throw new Error("Permission declined");
       }
       const run = policy.mode === "workspace" ? workspace : host;
+      let attempted = 0;
       const executeInput = async value => {
         check();
         if (!await pending()) throw new Error("Request expired");
         check();
         status = "failed";
+        attempted++;
         let text;
         try {
           text = await run({ ...code, input: value, signal, timeoutMs: 20000 });
         } catch (error) {
           check();
           // A program can throw its input. Never write its exception to the verification trace.
-          if (verifying) throw new Error(error.message === "Program timed out"
-            ? "Verification timed out" : "Program failed while checking an example");
+          if (verifying) {
+            const reason = error.message === "Program timed out" ? "Verification timed out" : "Program failed while checking an example";
+            if (reportFailedCase) throw new Error(JSON.stringify({ failedCase: attempted, reason }));
+            throw new Error(reason);
+          }
           throw error;
         }
         check();

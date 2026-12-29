@@ -100,8 +100,12 @@ def library_get(app, rest: list[str]) -> dict | None:
 
 
 def library_post(app, rest: list[str], body: dict) -> dict | None:
-    """모든 책의 해설 지우기·되살리기·옛 해설 치우기."""
+    """모든 책의 해설 지우기·되살리기·옛 해설 치우기, 도구 초안 쓰기."""
     action = rest[0] if len(rest) == 1 else ""
+    if action == "tool-draft":  # 글만 돌려준다. 실행과 저장은 데스크톱 앱이 확인하고 한다（tool_draft.py）
+        return app.study.drafts.make(body)
+    if action == "tool-draft-cancel":
+        return app.study.drafts.cancel(body)
     if action == "drop":
         out = []
         for book in manage.everywhere(app)["books"]:

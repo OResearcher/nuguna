@@ -80,6 +80,10 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 
 `detail` 可返回 `inputSchema`。通过 `setInputSchema` 提交 `id` 和 `inputSchema`，传 null 移除表单，返回更新后的详情。只有工具详情包含此字段。`verifyAndSave` 的可选 `inputSchema` 必须与全部样例匹配。省略或传 null 时和 AI 的 `verify` → `save` 一样，从通过的样例推断表单。重复保存同一源码保留已有表单。表单仅辅助录入，直接提交 JSON 的 `tryTool` 和 AI 调用沿用原权限与输入协议。
 
+工具库的 AI 制作入口使用带 `X-Token` 的 `POST /api/study/tool-draft`。提交 UUID `requestId`、1–1200 字的 `request` 和 `language`（python 或 javascript）。返回 `{name,language,source,cases,inputSchema?,model}`。修正时另传 `repair: {source,cases,failedCase,reason}`，样例序号从 1 开始，返回 `{language,source,cases,model}`，保留原样例。使用设置中的讲解模型，最多同时处理两份草稿，每份限时五分钟。不可用的回答会再尝试一次。`POST /api/study/tool-draft-cancel` 提交同一 `requestId`，返回 `{cancelled}`。取消后原请求返回 `{cancelled:true}`。HTTP 接口不运行或保存生成的代码。
+
+桌面 IPC `verifyDraft` 沿用 `verifyAndSave` 参数和离线验证。通过后返回验证报告和一次性 `ticket`。`saveDraft` 需要同一份草稿及其 `ticket`，十分钟后失效。停止程序、修改权限、退出应用或验证缓存被淘汰后须重验。保存只消费验证凭据，不重复运行代码。
+
 桌面端的可选工具 `program` 支持以下参数。
 
 - `suggest` 用 `task`（去除首尾空白后 1–160 字）按名称、ID 和关键词匹配当前允许的工具。返回权限和最多 5 项 `tools` 元数据。匹配程度相同时优先已通过样例的工具，同一系列优先新版本。不会执行程序。

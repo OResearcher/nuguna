@@ -150,9 +150,13 @@ Select text in interactive Web layout to highlight or underline it in four color
 
 Ask the AI to show a calculation as a table or line chart. The table below the chart shows the exact values. Each version keeps its own results, so you can revisit them with code execution off. In the same settings panel, search saved tools by name, language or ID. Choose **Show more** to see the next 20 matches.
 
-Open **Tool library** from Code execution, the problem list or the **⋯** menu in an explanation. When the explanation is idle, choose **Ask AI to create a tool**, or open a tool and choose **Ask AI to use this tool**. Review and edit the draft before submitting it to regenerate the explanation.
+Open **Tool library** from Code execution, the problem list or the **⋯** menu in an explanation. When the explanation is idle, choose **Create in explanation**, or open a tool and choose **Ask AI to use this tool**. Review and edit the draft before submitting it to regenerate the explanation.
 
-Choose **New tool**, name it and select Python or JavaScript. The starter code doubles `3` to give `6`. After editing the code, supply 1–5 JSON inputs and independently calculated expected values. Choose **Verify and save**. Creating a revision keeps the original. **Try tool** uses your current permissions, including local file and network access in full system mode.
+**Create with AI** works from the library without regenerating an explanation. Describe what you want, the inputs and the expected result, then choose Python or JavaScript. **Generate draft** sends your request to the configured explanation model. No documents or problems are attached. You can cancel generation. A malformed response can trigger one more model call.
+
+Review the code and check the expected values independently. **Verify and preview** runs the examples in the offline workspace. If a check fails, **Ask AI to repair** sends the request, current code, examples and reason to the model. You can request up to two repairs, both checked against the same examples. Verify the revised draft again. Passing the examples does not guarantee correctness. Review the form preview and choose **Save tool** within ten minutes. Editing the draft, stopping programs or changing permissions requires another verification.
+
+To write code yourself, choose **New tool**, name it and select Python or JavaScript. The starter code doubles `3` to give `6`. After editing the code, supply 1–5 JSON inputs and independently calculated expected values. Choose **Verify and save**. Creating a revision keeps the original. **Try tool** uses your current permissions, including local file and network access in full system mode.
 
 Open a tool to inspect its code, mark it as a favorite, set a category or disable it. Choose **Save settings** to apply changes. Disabled tools are unavailable to AI. You can undo the most recent removal until you quit. Check the full source before sharing an export. Importing a `.nuguna-tool.json` file opens the editor. Review the code and provide your own examples before verifying it.
 

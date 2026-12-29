@@ -156,6 +156,50 @@ async function main() {
     const updated = await tools.settings();
     assert.equal(updated.history.length, view.history.length + 1);
     console.log("PASS inferred input form, narrow layout, JSON round trip, slider, step validation and Python run");
+    const author = await win.webContents.executeJavaScript(`(async () => {
+      const lib = document.querySelector("#panes iframe").contentWindow;
+      const get = s => lib.document.querySelector(s);
+      const click = key => get('[data-lib="' + key + '"]').click();
+      const wait = async predicate => {
+        for (let i = 0; i < 500; i++) {
+          if (predicate() && !get(".tool-library section")?.inert) return;
+          await new Promise(done => setTimeout(done, 25));
+        }
+        throw Error("Author timeout " + predicate + " " + get(".tool-library footer")?.textContent);
+      };
+      const count = async () => (await lib.easyreadDesktop.studyTools({action:"get"})).tools.length;
+      lib.PR.toolLibrary.open();
+      await wait(() => get('[data-lib="author"]'));
+      click("author");
+      get("#tlDraftLanguage").value = "javascript";
+      get("#tlRequest").value = "triple cancel-this";
+      click("generate");
+      click("stop");
+      await wait(() => get("#tlRequest"));
+      get("#tlRequest").value = "triple";
+      click("generate");
+      await wait(() => get("#tlAuthor"));
+      const before = await count();
+      click("checkDraft");
+      await wait(() => get('[data-lib="repairDraft"]'));
+      click("repairDraft");
+      await wait(() => get("#tlSource").value.includes("* 3"));
+      const expected = get("#tlExamples label:last-child textarea").value;
+      click("checkDraft");
+      await wait(() => get('[data-lib="saveDraft"]'));
+      const preview = get("#tlReview [data-field]").value;
+      const pending = await count();
+      click("saveDraft");
+      await wait(() => get("#tlInputs"));
+      const after = await count();
+      click("close");
+      return [before, pending, after, expected, preview];
+    })()`);
+    assert.deepEqual(author, [2, 2, 3, "12", "4"]);
+    assert.equal(prompts, 16);
+    const created = await tools.settings();
+    assert.equal(created.history.length, updated.history.length + 2);
+    console.log("PASS cancel, generate, mismatch, repair with fixed cases, preview and save without rerunning");
     win.setContentSize(900, 720);
     await win.loadURL(shellUrl(url, "/study/demo0study01"));
     const draft = await win.webContents.executeJavaScript(`(async () => {
@@ -187,7 +231,7 @@ async function main() {
       return [get("#stRedo").value.includes(id), !PR.study.jobFor("lesson", "p012-02")];
     })()`);
     assert.deepEqual(draft, [true, true]);
-    assert.equal(prompts, 14);
+    assert.equal(prompts, 16);
     console.log("PASS tool details, finder, and lesson draft without automatic execution");
     await tools.settings({ action: "set", policy: { mode: "off", approval: "always", python: false, javascript: false } });
     await win.loadURL(url + "/study/demo0study01");
@@ -206,8 +250,8 @@ async function main() {
       return [first.textContent, first.childElementCount, document.querySelectorAll(".st-board [data-result-id]").length];
     })()`);
     assert.deepEqual(played, ["<b>raw</b>", 0, 2]);
-    assert.equal((await tools.settings()).history.length, updated.history.length);
-    assert.equal(prompts, 14);
+    assert.equal((await tools.settings()).history.length, created.history.length);
+    assert.equal(prompts, 16);
     console.log("PASS saved table and chart playback with execution disabled");
     proc.stdin.end("done\n");
     assert.equal(await finished, 0);

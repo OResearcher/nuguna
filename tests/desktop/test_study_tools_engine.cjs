@@ -418,6 +418,54 @@ test("the desktop bridge never accepts execution requests or untrusted frames", 
 const examples = [{ input: null, expected: 42 }, { input: { n: 7 }, expected: 42 }];
 const authored = { action: "verifyAndSave", language: "python", source: "print(42)", name: "Authored", cases: examples };
 
+test("draft preview and single-use save are bound to the exact reviewed code, schema and examples", async t => {
+  const { engine, calls, set } = await setup(t);
+  await set({ mode: "full" });
+  const draft = { ...authored, action: "verifyDraft", cases: [{ input: 6, expected: 42 }],
+    inputSchema: { kind: "scalar", fields: [{ key: "", type: "number" }] } };
+  const preview = await engine.settings(draft);
+  assert.ok(preview.ticket);
+  assert.equal(JSON.parse(preview.text).passed, 1);
+  assert.deepEqual((await engine.settings()).tools, []);
+  const save = patch => engine.settings({ ...draft, action: "saveDraft", ticket: preview.ticket, ...patch });
+  for (const patch of [{ ticket: undefined }, { name: "New" }, { source: "print(7)" }, { language: "javascript" },
+    { inputSchema: null }, { baseId: "a".repeat(64) }, { cases: [{ input: 100, expected: 42 }] }])
+    assert.equal((await save(patch)).ok, false);
+  const concurrent = await Promise.all([save(), save()]);
+  assert.deepEqual(concurrent.map(r => r.ok), [true, false]);
+  assert.equal((await save()).ok, false);
+  assert.deepEqual(calls, ["workspace"]);
+  assert.equal((await engine.settings()).tools.length, 1);
+});
+
+test("draft verification tickets expire on stop, policy change and timeout", async t => {
+  const { engine, set } = await setup(t);
+  await set();
+  for (const invalidate of [() => engine.stop(), () => set({ mode: "full" }), () => {
+    const now = Date.now();
+    t.mock.method(Date, "now", () => now + 610000);
+  }]) {
+    const { ticket } = await engine.settings({ ...authored, action: "verifyDraft" });
+    assert.ok(ticket);
+    await invalidate();
+    assert.equal((await engine.settings({ ...authored, action: "saveDraft", ticket })).ok, false);
+  }
+  assert.deepEqual((await engine.settings()).tools, []);
+});
+
+test("draft failure reports the failing index without granting a save or exposing exceptions", async t => {
+  const { engine, set } = await setup(t, { workspace: async ({ input }) => {
+    if (input) throw Error("PRIVATE");
+    return "42";
+  } });
+  await set();
+  const result = await engine.settings({ ...authored, action: "verifyDraft" });
+  assert.equal(result.ok, false);
+  assert.equal(result.ticket, undefined);
+  assert.equal(JSON.parse(result.text).failedCase, 2);
+  assert.doesNotMatch(result.text, /PRIVATE/);
+});
+
 test("a stale workspace button cannot run a saved tool on the host after a policy change", async t => {
   const { engine, set, calls, dir } = await setup(t);
   const { id } = await createStore(dir).save({ name: "Saved", language: "python", source: "print(42)" });

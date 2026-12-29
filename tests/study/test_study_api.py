@@ -104,6 +104,17 @@ class StudyApiTest(unittest.TestCase):
             self.json(url, {"problems": ["p012-01"], "again": True, "request": "더 쉽게"})
         self.assertEqual((submit.call_args.args[2], submit.call_args.kwargs["request"]), (["p012-01"], "더 쉽게"))
 
+    def test_tool_draft_uses_the_lesson_model_and_needs_the_token(self):
+        body = {"request": "두 수의 합", "language": "python", "requestId": "0b6ed437-0612-48ef-80d4-71ac31966a92"}
+        draft = {"name": "합", "source": "print(1)", "cases": [{"input": None, "expected": 1}]}
+        with patch("easyread.study.tool_draft.engines.run", return_value=json.dumps(draft)) as run:
+            self.assertEqual(self.json("/api/study/tool-draft", body, token=False)[0], 403)
+            run.assert_not_called()
+            self.assertEqual(self.json("/api/study/tool-draft", body), (200, {**draft, "language": "python", "model": "Claude Sonnet"}))
+        self.assertEqual(run.call_args.args[0], {"engine": "claude"})
+        self.assertEqual(self.json("/api/study/tool-draft", {**body, "language": "ruby"})[0], 400)
+        self.assertEqual(self.json("/api/study/tool-draft-cancel", {"requestId": body["requestId"]}), (200, {"cancelled": False}))
+
     def test_lesson_needs_the_drawing_window(self):
         with patch.object(self.app.board_room, "opened", False):
             status, data = self.json(f"/api/p/{PID}/study/lesson", {"problems": ["p012-02"]})
