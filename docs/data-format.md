@@ -189,7 +189,7 @@ PDF 的 `paper.json` 在同一次写入中保存正文、`translation.done_pages
 
 可选的 `outputSchema` 从验证通过的预期输出推断，只记录字段名、类型和用户补充的数字单位，不保存样例。结构与输入表单相同。数组、嵌套或结构不一致的输出不推断。
 
-可选的 `inputSchema` 记录输入表单。其 `kind` 为 `scalar`（一个空键）或 `object`（1–24 个不重名的键），`fields` 依显示顺序记录 `key`、`type`（number、string、boolean）和可选的 `label`。数字可带 `unit`、`min`、`max`、正数 `step`，步长从下限或 0 起算。文本可带 1–32 个不同的 `options`。表单紧凑 JSON 最多 16 KiB。自动推断仅提取键名和类型。损坏的表单按无表单处理。1.22 及以前的版本不能读取带表单的存储文件。
+可选的 `inputSchema` 记录输入表单。其 `kind` 为 `scalar`（一个空键）或 `object`（1–24 个不重名的键），`fields` 依显示顺序记录 `key`、`type`（number、string、boolean）和可选的 `label`。数字可带 `unit`、`min`、`max`、正数 `step`，步长从下限或 0 起算。文本可带 1–32 个不同的 `options`。表单紧凑 JSON 最多 16 KiB。自动推断仅提取键名和类型。损坏的表单按无表单处理。1.22 及以前的版本不能读取带 `inputSchema` 或 `outputSchema` 的存储文件。移除表单不会移除 `outputSchema`。
 
 单工具交换文件 `.nuguna-tool.json` 的第 1 版仅包含 `format: "nuguna-tool"`、`version: 1`、`name`、`language` 和 `source`。含表单的工具使用第 2 版，另带 `inputSchema`。两版均导入为待验证的草稿，不继承来源设备的权限、验证记录和版本关系。
 
