@@ -121,6 +121,12 @@ async function main() {
       doc.querySelector(".tool-open").click();
       await until(() => get("#tlInput"));
       const source = doc.querySelector(".tool-library details pre").textContent;
+      const output = get("#tlOutputs [data-unit]");
+      output.closest("details").open = true;
+      output.value = "m/s";
+      output.dispatchEvent(new doc.defaultView.Event("input", { bubbles: true }));
+      get('[data-lib="organize"]').click();
+      await until(() => get("#tlOutputs summary")?.textContent.includes("m/s") && !get(".tool-library section").inert);
       const keys = [...doc.querySelectorAll("[data-field]")].map(el => el.dataset.field);
       get('[data-field="L"]').value = "12";
       get('[data-field="R"]').value = "3";
@@ -351,7 +357,8 @@ async function main() {
     assert.equal((await tools.settings()).history.length, baseline + 3);
     console.log("PASS narrow line, scatter, bar, table, raw, live coalescing, lazy 3D and close");
     await tools.settings({ action: "set", policy: { mode: "workspace", approval: "auto", javascript: true, python: true } });
-    const first = view.tools.find(tool => tool.language === "python" && tool.revision === 1);
+    // The IME search above selected v2. Use that same annotated revision.
+    const first = view.tools.find(tool => tool.language === "python" && tool.revision === 2);
     const flow = await win.webContents.executeJavaScript(`(async () => {
       const lib = document.querySelector("#panes iframe").contentWindow;
       const get = s => lib.document.querySelector(s);
@@ -379,6 +386,7 @@ async function main() {
       change(a, ${JSON.stringify(JSON.parse(saved.text).id)});
       change(b, ${JSON.stringify(first.id)});
       click("flowDown");
+      if (!get("#tlSteps .tl-mapping")?.textContent.includes("m/s")) throw Error("Missing link unit");
       const [input, expected] = get("#tlExamples").querySelectorAll("textarea");
       change(input, JSON.stringify({ L: 6, R: 2 }));
       change(expected, "[[0,0],[1,3],[2,12]]");
@@ -443,6 +451,10 @@ async function main() {
       click("saveDraft");
       await wait(() => get("#tlPlanReview"));
       const expected = get("#tlExamples label:last-child textarea").value;
+      const mapping = get("#tlPlanReview .tl-mapping");
+      if (!mapping?.textContent.includes("amount") || !get('[data-lib="planVerify"]').disabled)
+        throw Error("An input wrapper must be reviewed before verification");
+      get("#tlPlanReview .tl-link input").click();
       const area = get(".tool-library > section");
       const fits = area.scrollWidth <= area.clientWidth + 1;
       click("planVerify");
@@ -456,7 +468,7 @@ async function main() {
       return [noRun, seed, expected, fits, manual, final];
     })()`);
     assert.deepEqual(planned, [true, "increment after triple", "7", true, true, "13"]);
-    console.log("PASS local selection, AI plan, mismatch, replan, new tool, verified flow and manual run");
+    console.log("PASS local selection, AI plan, mismatch, replan, new tool, reviewed mapping and manual run");
     proc.stdin.end("done\n");
     assert.equal(await finished, 0);
     const js = (source, timeoutMs = 5000) => runWorkspace({ language: "javascript", source,

@@ -52,6 +52,13 @@ dialog.tool-library {
 }
 .tl-step label { flex: 1 1 240px; }
 .tl-step .tl-actions { gap: 4px; padding-bottom: 2px; }
+.tl-link {
+  display: block; flex: 1 0 100%; min-width: 0; margin-top: 4px;
+  white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-2); font-size: 13px;
+}
+.tl-link .tl-mapping { margin-block: 4px; color: var(--ink); font-weight: 500; }
+.tool-library .tl-link label { padding-block: 6px; cursor: pointer; }
+.tl-units { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); }
 #tlSequence > * { padding: 8px 0; border-bottom: 1px solid var(--rule); }
 #tlSequence .bad summary { color: inherit; }
 #tlFlowRun > * + * { margin-top: 14px; }
@@ -59,7 +66,7 @@ dialog.tool-library {
 #tlCandidates .tl-actions, #tlReplan > * + * { margin-top: 10px; }
 .tl-candidates { max-height: min(30vh, 260px); overflow: auto; margin-top: 10px; }
 .tool-library .tl-candidates label {
-  display: grid; grid-template-columns: auto 1fr auto; align-items: center;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
   gap: 10px; padding: 10px 6px; cursor: pointer; border-bottom: 1px solid var(--rule);
 }
 .tl-candidates input { width: 18px; height: 18px; }

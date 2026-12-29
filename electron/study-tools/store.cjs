@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
 const { normalize } = require("../../easyread/web/js/common/tool-schema.js");
+const { normalizeLink, summary } = require("../../easyread/web/js/common/tool-contract.js");
 
 const STATE_FILE = "study-tools.json";
 const FLOW_FILE = "study-flows.json";
@@ -18,7 +19,7 @@ const MAX_STATE_BYTES = 64 * 1024 * 1024;
 const MIN_STEPS = 2;
 const MAX_STEPS = 8;
 const MAX_FLOWS = 100;
-const MAX_FLOW_BYTES = 1024 * 1024;
+const MAX_FLOW_BYTES = 24 * 1024 * 1024; // 100 flows × 7 links × 24 pairs of field names and units
 const LANGUAGES = new Set(["python", "javascript"]);
 const MODES = new Set(["off", "workspace", "full"]);
 const APPROVALS = new Set(["always", "auto"]);
@@ -139,9 +140,9 @@ function validateStatus(value) {
 
 // A form only helps typing an input. A damaged one is left out, so it can
 // never lock the user out of the tool or the library.
-function readableSchema(value) {
+function readableSchema(value, key) {
   try {
-    return { inputSchema: normalize(value) };
+    return { [key]: normalize(value[key]) };
   } catch {
     return {};
   }
@@ -149,19 +150,19 @@ function readableSchema(value) {
 
 function validateTool(value) {
   if (!isPlainObject(value)) throw stateError("tool");
-  const hasSchema = Object.prototype.hasOwnProperty.call(value, "inputSchema");
+  const schemas = ["inputSchema", "outputSchema"].filter(key => Object.hasOwn(value, key));
   const hasChecks = Object.prototype.hasOwnProperty.call(value, "checks");
   const hasRevision = Object.prototype.hasOwnProperty.call(value, "revision");
   const hasBaseId = Object.prototype.hasOwnProperty.call(value, "baseId");
   const checked = hasChecks || hasRevision || hasBaseId;
   const arranged = ORGANIZE_KEYS.filter((key) => Object.prototype.hasOwnProperty.call(value, key));
   const keys = !checked ? TOOL_KEYS : hasBaseId ? CHECKED_TOOL_BASE_KEYS : CHECKED_TOOL_KEYS;
-  if (!hasExactKeys(value, [...keys, ...arranged, ...(hasSchema ? ["inputSchema"] : [])])) throw stateError("tool");
+  if (!hasExactKeys(value, [...keys, ...arranged, ...schemas])) throw stateError("tool");
   const organized = organization(value);
   if (arranged.some((key) => value[key] !== organized[key])) throw stateError("tool");
   if (organized.category !== undefined && validateCategory(organized.category) !== organized.category)
     throw stateError("tool");
-  const extras = { ...organized, ...(hasSchema ? readableSchema(value.inputSchema) : {}) };
+  const extras = Object.assign(organized, ...schemas.map(key => readableSchema(value, key)));
   if (typeof value.id !== "string" || !ID_PATTERN.test(value.id)) throw stateError("tool id");
   const name = validateName(value.name);
   const language = validateLanguage(value.language);
@@ -213,11 +214,18 @@ function validateSteps(value) {
 // A flow runs saved tools in order, each on the previous output. The same tool may repeat.
 function validateFlow(value) {
   if (!isPlainObject(value)) throw new Error("Invalid flow");
-  return { name: validateName(value.name), steps: validateSteps(value.steps), checks: validateChecks(value.checks) };
+  const flow = { name: validateName(value.name), steps: validateSteps(value.steps), checks: validateChecks(value.checks) };
+  if (value.links !== undefined) {
+    if (!Array.isArray(value.links) || value.links.length !== flow.steps.length - 1) throw new Error("Invalid tool link");
+    const links = Array.from(value.links, link => link === null ? null : normalizeLink(link));
+    if (links.some(Boolean)) flow.links = links;
+  }
+  return flow;
 }
 
-function flowId({ name, steps }) {
-  return createHash("sha256").update(JSON.stringify([name, steps]), "utf8").digest("hex");
+function flowId({ name, steps, links }) {
+  const identity = links ? [name, steps, links] : [name, steps];
+  return createHash("sha256").update(JSON.stringify(identity), "utf8").digest("hex");
 }
 
 function validateFlows(value) {
@@ -226,7 +234,8 @@ function validateFlows(value) {
   if (!Array.isArray(value.flows) || value.flows.length > MAX_FLOWS) throw flowError("flows");
   const seen = new Set();
   const flows = value.flows.map((item) => {
-    if (!isPlainObject(item) || !hasExactKeys(item, ["id", "name", "steps", "checks"])) throw flowError("flow");
+    if (!isPlainObject(item) || !hasExactKeys(item, ["id", "name", "steps", "checks",
+      ...(Object.hasOwn(item, "links") ? ["links"] : [])])) throw flowError("flow");
     let flow;
     try {
       flow = validateFlow(item);
@@ -322,12 +331,13 @@ function hasBaseCycle(tools, id, baseId) {
 // when saving would, so the same rules can be asked before any code runs.
 function place(state, input) {
   const placed = placeTool(state, input);
-  if (input.inputSchema == null) return placed;
-  const inputSchema = normalize(input.inputSchema);
-  // A form the tool already has may be the user's own; saving never replaces it.
-  if (placed.tool.inputSchema) return placed;
-  placed.tool.inputSchema = inputSchema;
-  return { tool: placed.tool, changed: true };
+  // Re-verifying identical code must preserve user-entered units and forms.
+  for (const key of ["inputSchema", "outputSchema"]) {
+    if (input[key] == null || placed.tool[key]) continue;
+    placed.tool[key] = normalize(input[key]);
+    placed.changed = true;
+  }
+  return placed;
 }
 
 function placeTool(state, input) {
@@ -473,10 +483,11 @@ function createStore(dir) {
     { maxBytes: MAX_FLOW_BYTES, empty: () => ({ version: STATE_VERSION, flows: [] }), validate: validateFlows, error: flowError });
 
   return {
-    async snapshot() {
+    async snapshot({ contracts = false } = {}) {
       return enqueue(async () => {
         const { policy, tools, history } = await readState();
-        return { ...policy, tools: tools.map(tool => ({ ...metadata(tool), ...organization(tool) })), history,
+        return { ...policy, tools: tools.map(tool => ({ ...metadata(tool), ...organization(tool),
+          ...(contracts && summary(tool)) })), history,
           canUndoRemove: removed !== null && !tools.some(tool => tool.id === removed.tool.id) };
       });
     },
@@ -569,7 +580,18 @@ function createStore(dir) {
         const state = await readState();
         const tool = state.tools.find((item) => item.id === id);
         if (!tool) throw new Error("Tool not found");
-        if (ORGANIZE_KEYS.some((key) => tool[key] !== next[key])) {
+        if (input.units !== undefined) {
+          // Only annotate verified fields. The caller cannot replace the shape.
+          const schema = tool.outputSchema;
+          if (!schema || !Array.isArray(input.units) || input.units.length !== schema.fields.length)
+            throw new Error("Invalid output units");
+          schema.fields.forEach((field, i) => {
+            delete field.unit;
+            if (input.units[i] !== null) field.unit = input.units[i];
+          });
+          tool.outputSchema = normalize(schema);
+        }
+        if (input.units !== undefined || ORGANIZE_KEYS.some((key) => tool[key] !== next[key])) {
           for (const key of ORGANIZE_KEYS) delete tool[key];
           Object.assign(tool, next);
           await writeState(state);
@@ -622,7 +644,7 @@ function createStore(dir) {
         const state = await readFlows();
         const saved = { id: flowId(flow), ...flow };
         const index = state.flows.findIndex((item) => item.id === saved.id);
-        // The same name and steps are the same flow; only its latest check count changes.
+        // Different mappings must never silently replace an existing flow.
         if (index >= 0 && state.flows[index].checks === saved.checks) return saved;
         if (index >= 0) state.flows[index] = saved;
         else {

@@ -52,9 +52,10 @@ test("desktop and renderer ship the same schema engine", () => {
   const fs = require("node:fs"), path = require("node:path");
   const file = "easyread/web/js/common/tool-schema.js";
   assert.ok(require("../../package.json").build.files.includes(file));
+  assert.ok(require("../../package.json").build.files.includes("easyread/web/js/common/tool-contract.js"));
   for (const name of ["reader", "library"]) {
     const html = fs.readFileSync(path.join(__dirname, "../../easyread/web", name + ".html"), "utf8");
-    const order = ["tool-schema.js", "tool-input.js", "tool-file.js", "tool-library.js"].map(x => html.indexOf("/web/js/common/" + x));
+    const order = ["tool-schema.js", "tool-contract.js", "tool-links.js", "tool-input.js", "tool-file.js", "tool-library.js"].map(x => html.indexOf("/web/js/common/" + x));
     assert.ok(order.every((n, i) => n >= 0 && (!i || order[i - 1] < n)));
   }
 });

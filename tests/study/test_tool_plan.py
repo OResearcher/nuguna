@@ -68,6 +68,39 @@ class ToolPlanTest(unittest.TestCase):
         self.assertEqual(self.data(prompt), {"request": "원기둥의 부피", "tools": TOOLS})
         self.assertEqual(prompt.count(TOOLS[1]["name"]), 1)
 
+    def test_known_fields_of_a_tool_reach_the_prompt_as_data(self):
+        self.answer(5)
+        plain = [{"key": "", "type": "number"}]
+        many = [{"key": f"k{n}", "type": "boolean"} for n in range(24)]
+        shapes = [{"inputs": [{"key": "반지름", "type": "number", "unit": "cm"}, {"key": "이름", "type": "string"}], "outputs": plain},
+                  {"outputs": [{"key": "", "type": "number", "unit": "cm²"}]}, {"inputs": many}, {"inputs": [{"key": "k" * 64, "type": "string"}]},
+                  {"inputs": [{"key": "😀" * 32, "type": "number", "unit": "😀" * 10}]}]
+        for shape in shapes:
+            tools = [{**TOOLS[0], **shape}, TOOLS[1]]
+            self.post(ask(tools=tools))
+            self.assertEqual(self.data(self.prompts.pop())["tools"], tools)
+        self.answer()
+        self.post(ask())
+        for rule in ("whole JSON value", "equal keys first", "never converted", "Never describe or return them", "that shape is unknown"):
+            self.assertIn(rule, self.prompts[0])
+
+    def test_unclear_fields_never_reach_the_ai(self):
+        good = {"key": "a", "type": "number"}
+        bad = [None, {}, SECRET, [], [None], [SECRET], [{"key": "a"}], [{"type": "number"}], [good, good], [{"key": f"k{n}", "type": "number"} for n in range(25)],
+               [{**good, "label": SECRET}], [{**good, "options": [SECRET]}], [{**good, "min": 0}], [{**good, "type": "list"}], [{**good, "type": ["number"]}],
+               [{**good, "unit": ""}], [{**good, "unit": None}], [{**good, "unit": " m"}], [{**good, "unit": "m" * 21}], [{**good, "type": "string", "unit": "m"}],
+               [{**good, "key": ""}, {**good, "key": "b"}], *([{**good, "key": key}] for key in (
+                   3, None, ["a"], " a", "a\ufeff", "a\nb", "a\u202eb", "a\x85b", "\ud800", "k" * 65, "😀" * 33, "__proto__", "prototype", "constructor"))]
+        for side in ("inputs", "outputs"):
+            for fields in bad:
+                with self.subTest(side=side, fields=ascii(fields)[:80]):
+                    self.refused(ask(tools=[{**TOOLS[0], side: fields}]))
+        self.assertEqual(self.prompts, [])
+
+    def test_a_plan_with_links_is_not_accepted(self):
+        self.answer(2, steps=[{"key": 1, "link": {"from": "scalar"}}])
+        self.refused(ask())
+
     def test_one_step_and_no_saved_tools_are_enough(self):
         self.answer(steps=[NEW])
         self.assertEqual(self.post(ask(tools=[], languages=["python"]))["steps"], [NEW])
@@ -124,6 +157,16 @@ class ToolPlanTest(unittest.TestCase):
         self.assertNotIn('"cases"', prompt)
         self.assertEqual(self.data(prompt)["previous"], repair())
         self.assertEqual(self.data(prompt)["request"], "원기둥의 부피")
+
+    def test_replan_before_execution_has_no_failed_example(self):
+        blocked = {"steps": GOOD["steps"], "step": 2, "reason": "ambiguous"}
+        self.answers = [json.dumps({"name": "부피", "steps": [NEW]})]
+        self.post(ask(repair=blocked))
+        self.assertEqual(self.data(self.prompts[0])["previous"], blocked)
+        self.assertIn("before execution", self.prompts[0])
+        for patch in ({"step": 1}, {"reason": "Flow mismatch"}, {"failedCase": None}):
+            with self.assertRaises(ValueError):
+                tool_plan.ask(ask(repair={**blocked, **patch}))
 
     def test_repair_sends_the_examples_only_when_they_are_given(self):
         self.answers = [json.dumps({"name": "부피", "steps": [NEW], "cases": [{"input": 1, "expected": SECRET}]})] * 2

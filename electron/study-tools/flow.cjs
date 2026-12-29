@@ -1,6 +1,7 @@
 "use strict";
 const { validateFlow } = require("./store.cjs");
 const { validateCases, compareOutput, flowValue } = require("./verify.cjs");
+const { connect, apply } = require("../../easyread/web/js/common/tool-contract.js");
 
 // Only the desktop library can compose tools. No renderer-supplied source,
 // proofs, check counts, or intermediate values are accepted.
@@ -34,7 +35,7 @@ function createFlows({ store, begin, check, abort, checked, confirm, run, record
       catch { return fail("Invalid flow input"); }
       if (!verifying) job.ids.add(id);
       const flow = single ? { steps: [id] } : verifying ?
-        validateFlow({ name: request.name, steps: request.steps, checks: cases.length }) : await find(id);
+        validateFlow({ name: request.name, steps: request.steps, links: request.links, checks: cases.length }) : await find(id);
       for (const key of flow.steps) job.ids.add(key);
       const policy = await store.getPolicy();
       check(job);
@@ -49,6 +50,20 @@ function createFlows({ store, begin, check, abort, checked, confirm, run, record
         if (!tool || tool.disabled) throw new Error("Flow tool unavailable");
         return checked(tool, policy);
       });
+      // Recompute on the desktop before requesting approval. A stale UI
+      // cannot change what gets sent. Legacy whole-value flows keep their
+      // original semantics even if a form has subsequently been added.
+      if (verifying || flow.links) {
+        for (let i = 1; i < tools.length; i++) {
+          const link = flow.links?.[i - 1] ?? null;
+          if (!verifying && !link) continue;
+          step = i + 1;
+          const connection = connect(tools[i - 1].outputSchema, tools[i].inputSchema);
+          if (connection.status === "ambiguous") return fail("Ambiguous tool link");
+          if (connection.status === "incompatible") return fail("Incompatible tool link");
+          if (JSON.stringify(connection.link ?? null) !== JSON.stringify(link)) return fail("Tool link changed");
+        }
+      }
       const signal = job.controller.signal;
       const outputs = [];
       for (const [index, code] of codes.entries()) {
@@ -77,8 +92,12 @@ function createFlows({ store, begin, check, abort, checked, confirm, run, record
               return fail(error.message === "Program timed out" ? error.message : "Flow step failed");
             }
             check(job);
-            try { next.push(flowValue(JSON.parse(text))); }
+            let output;
+            try { output = flowValue(JSON.parse(text)); }
             catch { return fail("Invalid flow output"); }
+            const link = flow.links?.[index];
+            try { next.push(link ? flowValue(apply(link, output)) : output); }
+            catch { return fail("Tool output does not fit the link"); }
             if (!cases) outputs.push(text);
             else if (step === codes.length && !compareOutput(text, cases[i].expected).ok) {
               status = "mismatch";

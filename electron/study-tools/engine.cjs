@@ -144,12 +144,14 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
   }
   async function settings(request = {}) {
     const { action = "get", policy, id } = request;
+    if (action === "flowCatalog") return store.snapshot({ contracts: true });
     if (action === "planCandidates") {
       const { task } = request;
       if (typeof task !== "string" || !task.trim() || [...task].length > 1200) throw new Error("Invalid task");
-      const snapshot = await store.snapshot();
+      const snapshot = await store.snapshot({ contracts: true });
       const allowed = languages.filter(lang => snapshot.mode !== "off" && snapshot[lang]);
-      const tools = snapshot.tools.filter(tool => !tool.disabled && allowed.includes(tool.language)).map(metadata);
+      const tools = snapshot.tools.filter(tool => !tool.disabled && allowed.includes(tool.language))
+        .map(tool => ({ ...metadata(tool), ...(tool.inputs && { inputs: tool.inputs }), ...(tool.outputs && { outputs: tool.outputs }) }));
       const ids = new Set(recommendTools(tools, task, 10).map(tool => tool.id));
       const byId = new Map(tools.map(tool => [tool.id, tool]));
       return { languages: allowed, matches: ids.size,
@@ -190,8 +192,8 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
     } else if (action === "undoRemove") {
       await store.undoRemove();
     } else if (action === "organize") {
-      const { favorite, category, disabled } = request;
-      await store.organize(id, { favorite, category, disabled });
+      const { favorite, category, disabled, units } = request;
+      await store.organize(id, { favorite, category, disabled, units });
       // Any later run reads the disabled tool, so only runs already started need stopping.
       if (disabled) abort(id);
     } else if (action !== "get") throw new Error("Unknown settings operation");
@@ -273,12 +275,12 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
           throw new Error("requireVerified must be a boolean");
         if (!await pending()) throw new Error("Request expired");
         check();
-        const { checks, inputSchema } = proofs.get(digest) ?? {};
+        const { checks, inputSchema, outputSchema } = proofs.get(digest) ?? {};
         if ((work.requireVerified || work.baseId !== undefined) && !checks)
           throw new Error("Verify this source successfully in this session before saving");
         if (checks === undefined) throw new Error("Run this source successfully in this session before saving");
         const meta = await store.save({ ...code, name: work.name,
-          ...(checks ? { checks, baseId: work.baseId, inputSchema } : {}) });
+          ...(checks ? { checks, baseId: work.baseId, inputSchema, outputSchema } : {}) });
         proofs.delete(digest);
         return { ok: true, text: JSON.stringify(meta) };
       }
@@ -326,7 +328,8 @@ function createEngine({ store, workspace, host, confirm, enabled = () => true })
       }
       if (!work.toolId && (verifying || (!busySources.has(digest) && !proofs.has(digest)))) {
         // No form (null) when the examples share no simple shape: the input stays plain JSON.
-        proofs.set(digest, { checks: report?.passed ?? 0, inputSchema: verifying ? infer(input) : null });
+        proofs.set(digest, { checks: report?.passed ?? 0, inputSchema: verifying ? infer(input) : null,
+          outputSchema: verifying ? infer(cases.map(c => c.expected)) : null });
         if (proofs.size > 128) proofs.delete(proofs.keys().next().value);
       }
       status = verifying ? "verified" : "success";

@@ -108,6 +108,21 @@ test("at most 100 flows, and concurrent saves lose nothing", async t => {
   assert.equal((await store.listFlows()).length, 100);
 });
 
+test("mapping is part of identity and malformed or altered links are rejected", async t => {
+  const { dir, store, ids, file } = await setup(t);
+  const base = { name: "Plan", steps: ids, checks: 1 };
+  const link = { from: "scalar", to: "object", fields: [{ source: "", target: "n", type: "number" }] };
+  const original = await store.saveFlow(base);
+  const mapped = await store.saveFlow({ ...base, links: [null, link] });
+  assert.notEqual(mapped.id, original.id);
+  for (const links of [[link], [null, {}], [null, { ...link, code: "x" }], [], null])
+    await assert.rejects(store.saveFlow({ ...base, links }), /Invalid tool link/);
+  const data = JSON.parse(fs.readFileSync(file, "utf8"));
+  data.flows.find(f => f.id === mapped.id).links[1].fields[0].target = "other";
+  fs.writeFileSync(file, JSON.stringify(data));
+  await assert.rejects(createStore(dir).listFlows(), /Invalid persisted study flows/);
+});
+
 test("a damaged flow file is never overwritten and never touches the tools", async t => {
   const { dir, store, ids, file } = await setup(t);
   await store.saveFlow({ name: "A", steps: [ids[0], ids[1]], checks: 1 });

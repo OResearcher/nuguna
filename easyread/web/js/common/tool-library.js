@@ -124,6 +124,7 @@
         button("remove", t("移除"), "danger")) + api.toolMetaHtml(tool) +
         '<details><summary>' + esc(t("查看源代码")) + '</summary><pre>' + esc(tool.source) + '</pre><code>' +
         esc(tool.id) + '</code></details>' +
+        '<div id="tlOutputs"></div>' +
         actions('<label><input type="checkbox" id="tlFavorite"' + (tool.favorite ? " checked" : "") + '> ' + esc(t("收藏")) +
           '</label><label><input type="checkbox" id="tlDisabled"' + (tool.disabled ? " checked" : "") + '> ' +
           esc(t("停用工具")) + '</label><label class="tl-category">' + esc(t("分类")) +
@@ -146,6 +147,7 @@
         },
       });
       formVisible = false;
+      PR.toolLinks.outputs($("#tlOutputs"), tool);
       updateRunPolicy();
       inputs = PR.toolInput.mount($("#tlInputs"), tool, {
         task, say, parse,
@@ -195,7 +197,11 @@
     }
     const flows = PR.toolFlow.create({ $, page, say, task, leave, button, actions, hint, back, policy,
       parse, example, readCases, markDirty: () => { dirty = true; },
-      async refresh() { return snap = api.normalize(await api.callTools({ action: "get" })); } });
+      async refresh() {
+        const catalog = await api.callTools({ action: "flowCatalog" });
+        snap = api.normalize(catalog);
+        return catalog;
+      } });
     const author = PR.toolAuthor.create({ $, page, say, task, button, actions, hint, back, policy, allowed, editor, readDraft, finish });
     const planner = PR.toolPlan.create({ $, page, say, task, leave, button, actions, hint, back, policy, allowed,
       example, readCases, problemText, author, flows, detail, markDirty: () => { dirty = true; } });
@@ -264,12 +270,17 @@
     async function manage(action) {
       if (action === "remove" && !await api.confirmRemoval(tool)) return;
       const fields = action === "organize" ? { favorite: $("#tlFavorite").checked,
-        category: $("#tlCategory").value, disabled: $("#tlDisabled").checked } : {};
+        category: $("#tlCategory").value, disabled: $("#tlDisabled").checked,
+        units: PR.toolLinks.units($("#tlOutputs"), tool) } : {};
       snap = api.normalize(await api.callTools({ action, ...(action === "undoRemove" ? {} : { id: tool.id }), ...fields }));
       if (action === "organize") {
         const meta = snap.tools.find(x => x.id === tool.id);
         if (!meta) return list();
-        tool = { ...meta, source: tool.source, inputSchema: tool.inputSchema };
+        tool = { ...meta, source: tool.source, inputSchema: tool.inputSchema, outputSchema: tool.outputSchema };
+        if (fields.units) {
+          tool = await api.callTools({ action: "detail", id: tool.id });
+          PR.toolLinks.outputs($("#tlOutputs"), tool);
+        }
         $(".tool-meta").outerHTML = api.toolMetaHtml(tool);
         $("#tlCategory").value = tool.category || "";
         updateRunPolicy();

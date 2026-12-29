@@ -6,8 +6,13 @@
   const call = request => api.callTools(request);
   const stage = n => t("步骤 {n}", { n });
   const title = tool => tool ? tool.name + " · " + tool.language + " · " + api.shortId(tool.id) : t("工具已移除");
-  const intro = () => t("按顺序连接 2–8 个工具。每一步输出的完整 JSON 值会作为下一步的输入。");
+  const intro = () => t("按顺序连接 2–8 个工具。请核对每一步的字段和单位。缺少字段信息时传递完整 JSON 值。");
   const reason = {
+    "Invalid tool link": () => t("连接已变化，请重新打开并验证组合。"),
+    "Tool link changed": () => t("连接已变化，请重新打开并验证组合。"),
+    "Tool output does not fit the link": () => t("实际输出与连接的字段或类型不符，已停止运行。"),
+    "Ambiguous tool link": PR.toolLinks.problems.ambiguous,
+    "Incompatible tool link": PR.toolLinks.problems.incompatible,
     "Invalid flow input": () => t("请检查输入的大小、嵌套层数和数值范围。"),
     "Program capacity reached. Try again later.": () => t("已有两个程序在运行，请稍后再试。"),
     "Flow not found": () => t("组合已移除，请重新打开组合列表。"),
@@ -31,10 +36,10 @@
   }
 
   function create({ $, page, say, task, leave, button, actions, hint, back, policy, parse, example, readCases, markDirty, refresh }) {
-    let snap, tools, current, input, preview, results;
+    let snap, tools, current, input, preview, results, links;
     function reset() {
       preview?.clear();
-      current = input = preview = results = null;
+      current = input = preview = results = links = null;
     }
     const available = tool => tool && !tool.disabled && snap.mode !== "off" && snap[tool.language];
     const nav = () => button("flows", "‹ " + t("工具组合"));
@@ -67,6 +72,7 @@
         button("flowSave", t("验证并保存"), "accent"));
       if (base) $("#tlFlowName").placeholder = base.name;
       for (const id of base?.steps || ["", ""]) add(id);
+      update();
       example();
     }
     function update() {
@@ -78,7 +84,8 @@
         row.querySelector('[data-lib="flowDrop"]').disabled = rows.length <= 2;
       });
       $('[data-lib="flowAdd"]').disabled = rows.length >= 8;
-      $('[data-lib="flowSave"]').disabled = !rows.every(row => available(tools.get(row.querySelector("select").value)));
+      const selected = rows.map(row => tools.get(row.querySelector("select").value));
+      links = PR.toolLinks.review(rows, selected.map(tool => available(tool) ? tool : null), $('[data-lib="flowSave"]')).links;
     }
     function add(id) {
       const row = el("div", { class: "tl-step" }, '<label><span></span><select class="input"></select></label>' +
@@ -93,12 +100,15 @@
       select.value = tools.has(id) ? id : "";
       select.addEventListener("change", update);
       $("#tlSteps").append(row);
-      update();
       return select;
     }
     function change(key, button) {
       markDirty();
-      if (key === "flowAdd") return add("").focus();
+      if (key === "flowAdd") {
+        const select = add("");
+        update();
+        return select.focus();
+      }
       const row = button.closest(".tl-step"), parent = row.parentElement;
       const next = row.nextElementSibling, prev = row.previousElementSibling;
       if (key === "flowDrop") row.remove();
@@ -111,7 +121,7 @@
       const field = $("#tlFlowName"), name = field.value.trim();
       if (!name) throw Object.assign(new Error(t("请填写组合名称。")), { field });
       const steps = Array.from($("#tlSteps").querySelectorAll("select"), s => s.value);
-      const { flow } = checked(await call({ action: "verifyAndSaveFlow", name, steps, cases: readCases() }));
+      const { flow } = checked(await call({ action: "verifyAndSaveFlow", name, steps, links, cases: readCases() }));
       await detail(flow.id);
       say(t("验证通过，组合已保存。"));
     }
@@ -141,6 +151,7 @@
         if (tool) item.append(el("summary", { text: label }), el("pre", { text: tool.source }));
         else item.textContent = label;
         if (!available(tool)) item.className = "bad";
+        if (i) $("#tlSequence").append(el("div", { class: "tl-link", text: PR.toolLinks.mapping(flow.links?.[i - 1]) }));
         $("#tlSequence").append(item);
       }
       if (!ready) return;

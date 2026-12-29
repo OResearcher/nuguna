@@ -6,6 +6,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { createEngine } = require("../../electron/study-tools/engine.cjs");
 const { createStore } = require("../../electron/study-tools/store.cjs");
+const { between } = require("../../easyread/web/js/common/tool-contract.js");
 
 async function setup(t, options = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "nuguna-flow-"));
@@ -59,6 +60,66 @@ test("local planning ranks matches and never offers disabled tools, source or pr
   await store.setPolicy({ ...policy, mode: "off" });
   assert.deepEqual(await find(), { languages: [], tools: [], matches: 0 });
   assert.deepEqual([calls, prompts], [[], []]);
+});
+
+test("verified outputs supply only field summaries; reviewed projections survive a restart and apply before approval", async t => {
+  const run = async ({ source, input }) => source === "A" ?
+    JSON.stringify({ speed: input, extra: "PRIVATE" }) : JSON.stringify(input.v * 2);
+  const { settings, store, steps, save, execute, prompts, dir } = await setup(t, { workspace: run, host: run });
+  const verify = patch => settings({ action: "verifyAndSave", ...patch });
+  const a = await verify({ name: "A", source: "A", language: "python", cases: [
+    { input: 1, expected: { speed: 1, extra: "PRIVATE" } }], outputSchema: { fake: true } });
+  assert.ok(a.ok, a.text);
+  const b = await verify({ name: "B", source: "B", language: "javascript",
+    inputSchema: { kind: "object", fields: [{ key: "v", type: "number", unit: "m/s", label: "SECRET", min: 0 }] },
+    cases: [{ input: { v: 2 }, expected: 4 }] });
+  assert.ok(b.ok, b.text);
+  const annotate = units => settings({ action: "organize", id: steps[0], category: "", disabled: false, favorite: false, units });
+  await assert.rejects(annotate(["m/s", "x"]), /schema/);
+  await assert.rejects(annotate(["m/s"]), /units/);
+  await annotate(["m/s", null]);
+  const { tools } = await settings({ action: "flowCatalog" });
+  const candidates = await settings({ action: "planCandidates", task: "A" });
+  assert.doesNotMatch(JSON.stringify([candidates, tools]), /PRIVATE|SECRET|min"|label|source|inputSchema|outputSchema/);
+  assert.deepEqual(candidates.tools.find(x => x.id === steps[0]).outputs,
+    [{ key: "speed", type: "number", unit: "m/s" }, { key: "extra", type: "string" }]);
+  const { link } = between(tools[0], tools[1]);
+  const cases = [{ input: 2, expected: 4 }, { input: 3, expected: 6 }];
+  prompts.length = 0;
+  for (const links of [undefined, [null], [{ ...link, fields: [{ source: "extra", target: "v", type: "string" }] }]]) {
+    assert.equal((await save({ cases, links })).text, "Tool link changed");
+  }
+  assert.equal(prompts.length, 0);
+  const { flow } = await save({ cases, links: [link] });
+  assert.deepEqual(prompts[1].input, [{ v: 2 }, { v: 3 }]);
+  assert.deepEqual(await createStore(dir).listFlows(), [flow]);
+  assert.deepEqual(await execute(flow.id, { links: [null] }), { ok: true, outputs: ['{"speed":3,"extra":"PRIVATE"}', "6"] });
+  assert.deepEqual(prompts.at(-1).input, { v: 3 });
+  assert.doesNotMatch(await fs.readFile(path.join(dir, "study-tools.json"), "utf8"), /PRIVATE/);
+  const bad = await execute(flow.id, { input: "SENSITIVE" });
+  assert.equal(bad.text, "Tool output does not fit the link");
+  assert.equal(bad.step, 1);
+  assert.equal(prompts.length, 5);
+  await annotate(["km/h", null]);
+  assert.equal((await execute(flow.id)).text, "Incompatible tool link");
+  assert.equal(prompts.length, 5);
+  assert.equal((await store.get(steps[0])).outputSchema.fields[0].unit, "km/h");
+});
+
+test("ambiguous new flows fail before running, while legacy flows still pass whole values", async t => {
+  const { store, settings, save, execute, steps, calls } = await setup(t);
+  const old = (await save()).flow;
+  const numeric = key => ({ key, type: "number" });
+  await store.save({ name: "A", language: "python", source: "A", checks: 1,
+    outputSchema: { kind: "object", fields: [numeric("x"), numeric("y")] } });
+  await store.setInputSchema(steps[1], { kind: "object", fields: [numeric("n")] });
+  calls.length = 0;
+  assert.equal((await save({ links: [null] })).text, "Ambiguous tool link");
+  assert.deepEqual(calls, []);
+  assert.equal((await execute(old.id)).ok, true);
+  assert.deepEqual(calls[1].input, { n: 4 });
+  const catalog = await settings({ action: "flowCatalog" });
+  assert.equal(between(...catalog.tools).status, "ambiguous");
 });
 
 test("a single recommendation checks the saved code offline without creating a flow", async t => {

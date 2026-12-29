@@ -64,6 +64,7 @@
     "files": [
       "electron/**/*",
       "easyread/web/js/common/tool-schema.js",
+      "easyread/web/js/common/tool-contract.js",
       "package.json"
     ],
     "icon": "electron/assets",
