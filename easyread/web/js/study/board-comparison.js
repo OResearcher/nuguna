@@ -1,7 +1,6 @@
 /* A comparison owns a separate clock. A and B never write to the lesson or its presets. */
 (function (root) {
   "use strict";
-  const workerURL = new URL("board-measure-worker.js", document.currentScript.src);
 
   // Measure what the plot actually draws (e.g. degrees instead of the solver's radians).
   function quantities(doc, time, defines, t) {
@@ -146,7 +145,8 @@
         cursor(at[name]);
       };
       try {
-        const job = worker = new Worker(workerURL);
+        // Reader exports inline this script. Only a live workbook needs the worker.
+        const job = worker = new Worker("/web/js/study/board-measure-worker.js");
         job.onmessage = e => { if (job === worker) finish(e.data); };
         job.onerror = () => { if (job === worker) finish(null); };
         timer = setTimeout(() => finish(null), 10000);
