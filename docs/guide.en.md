@@ -176,6 +176,15 @@ Use **Edit form** to add units, set both limits for a slider, or list text choic
 
 **Tools that draw.** When you create a tool with AI, say what you want to see, for example “draw the circuit and label each branch current”. The tool draws a new picture from the input on every run, and **Raw output** shows the calculated values. When an explanation uses the tool, the AI places that picture in a step. Tools you saved earlier do not start drawing on their own: create them again with AI.
 
+**Experiments in explanations.** When you need to change conditions and watch what happens, and an ordinary graph cannot show it, the AI can build a small experiment for the explanation. For example, a 3D view can show how three-phase currents make a rotating magnetic field. You do not need to choose a library or write code.
+
+1. Enable JavaScript under Settings → AI models → Code execution. In an existing explanation, try asking the AI “Let me change the number of poles and the frequency and see how fast the field turns.”
+2. The AI runs the experiment and checks the picture before adding it. If you chose to be asked before each run, you confirm the AI's test runs and each time you open the experiment.
+3. The explanation shows a still picture and what to look for. Choose **Open experiment** to use it in a new window. Closing the window stops it.
+4. To change it, just ask: "swap phases B and C" or "start at 50 Hz". The AI makes a new version from the existing experiment. If you prefer the old one, choose **Undo**, and the earlier experiment returns with the earlier explanation.
+
+Experiments run offline in a separate desktop window. They cannot use the internet or read your files, even with full access selected. If you turn off code execution, the saved explanation still shows the picture and text. The experiment's code is saved with the explanation, so keep passwords and personal details out of it. Check important values independently.
+
 **Run automatically when inputs change** is optional and starts off each time you open a tool. It is available for forms in the offline workspace with automatic approval. Each pause after editing can start a new run, recorded in history. Use it only for code you trust. Switch it off to return to manual runs. Switching to JSON also turns it off.
 
 **Tool flows.** Open **Tool library → Tool flows → New flow**. Name the flow and choose 2–8 saved tools in order. Python and JavaScript can be mixed. Each tool must print one JSON value. The next tool receives the fields shown by the arrows as `inputData`. If either side lacks field information, it receives the entire JSON value. For example, a tool that doubles a number followed by one that squares it turns `3` into `6` and then `36`. Enter `3` and `36` as the first example. **Verify and save** checks 1–5 examples in the offline workspace.

@@ -114,13 +114,13 @@ class GateTest(Base):
                 return {"text": "plain"}
             server = mcp_server.Server({}, request)
             tools = server.handle({"id": 1, "method": "tools/list"})["result"]["tools"]
-            self.assertEqual(len(tools), 7)
-            self.assertEqual(tools[-1]["name"], "program")
+            names = [*mcp_server.TOOLS, "workspace", "program"]
+            self.assertEqual([d["name"] for d in tools], names)
             got = server.call("program", {"action": "list"})
             self.assertFalse(got.get("isError"))
             self.assertEqual(asked, [("program", {"action": "list"})])
             explicit = mcp_server.Server({runtime.ENV: "1"}, request)
-            self.assertEqual(len(explicit.handle({"id": 2, "method": "tools/list"})["result"]["tools"]), 7)
+            self.assertEqual([d["name"] for d in explicit.handle({"id": 2, "method": "tools/list"})["result"]["tools"]], names)
             off = mcp_server.Server({runtime.ENV: "0"}, request)
             self.assertEqual(len(off.handle({"id": 3, "method": "tools/list"})["result"]["tools"]), 6)
             self.assertTrue(off.call("program", {"action": "list"})["isError"])

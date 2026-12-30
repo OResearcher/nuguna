@@ -230,8 +230,8 @@
     else if (cell.kind === "table") readTable(cell, fail);
     else if (cell.kind === "result") {
       const id = cell.arg, item = ctx.results?.[id];
-      if (cell.lines.length || !/^[a-f0-9]{64}$/.test(id)) fail(cell.line, "Use the exact result line from program, without an indented body");
-      else if (item?.id !== id || !["table", "series", "picture"].includes(item.kind)) fail(cell.line, "Unknown calculation result. Use a result from this board or session.");
+      if (cell.lines.length || !/^[a-f0-9]{64}$/.test(id)) fail(cell.line, "Use the exact result line from program or workspace, without an indented body");
+      else if (item?.id !== id || !["table", "series", "picture", "artifact"].includes(item.kind)) fail(cell.line, "Unknown calculation result. Use a result from this board or session.");
       else if (++ctx.resultCount > 8) fail(cell.line, "Split the results across steps (at most 8 per step)");
       else cell.result = item;
     }

@@ -65,9 +65,9 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 | POST | `/api/p/{id}/study/tool` | AI 做讲解时用的工具（`easyread/study/mcp_server.py` 转发）：`{"session", "tool", "args"}` |
 | GET | `/api/study/lessons` | 整个文献库里每本书的讲解数和大小 |
 | POST | `/api/study/drop`、`/api/study/restore`、`/api/study/clean` | 对所有书一起删除、恢复（`{"books": [{"id", "batch"}]}`）、清理旧讲解文件 |
-| GET | `/api/board-room/next` | 桌面主进程取预览或 `kind=program` 的任务。仅将预览交给隐藏窗口。桌面启动时，next、pending、done 都要求 `X-Nuguna-Room` |
+| GET | `/api/board-room/next` | 桌面主进程取预览、`kind=program` 或 `kind=artifact`（实验）的任务。仅将讲解预览交给隐藏窗口。桌面启动时，next、pending、done 都要求 `X-Nuguna-Room` |
 | GET | `/api/board-room/pending?id=…&watch=1` | 返回 `{"pending":true}` 或 false。watch 可选，长轮询最多 10 秒，用于取消失效的请求 |
-| POST | `/api/board-room/done` | 提交任务 id、result 或 error。代码任务返回 `{ok,text}`，权限拒绝另带 `blocked: true`，样例不符时另带 `language`。授权通过主窗口 IPC 管理，HTTP 不提供修改权限的接口 |
+| POST | `/api/board-room/done` | 提交任务 id、result 或 error。代码任务返回 `{ok,text}`，权限拒绝另带 `blocked: true`，样例不符时另带 `language`。实验任务成功时返回 `{ok:true,image,text}`，失败时返回 `{ok:false,text}`，权限拒绝同样可带 `blocked: true`。授权通过主窗口 IPC 管理，HTTP 不提供修改权限的接口 |
 | POST | `/api/p/{id}/study/cancel` | `{"job": "j3"}`，返回 `{"jobs": […]}` |
 | POST | `/api/p/{id}/study/clear` | 从列表里去掉结束的任务：`{"job": "j3"}` 只去掉这一个（进行中的不动），不传则去掉所有完成、取消的（出错的留着）。返回 `{"jobs": […]}` |
 | GET | `/open?sha256=<完整 SHA-256>&block=<段落 id>` | 按指纹打开论文；也可用 `id=<论文 id>`。找到就跳到阅读页，找不到回文献库 |
@@ -111,6 +111,21 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 - `verify` 接收 `language` 和 `source` 或已保存的 `toolId`，另需 1–5 个只含 `input` 和 `expected` 的 `cases`。两个值均可为 null，深度从 0 到 16，数字必须有限且绝对值不大于 2⁵³−1，整个数组的紧凑 JSON 不超过 24000 个 UTF-8 字节。按当前权限一次确认整组，每例在新的离线工作区运行，只传入 input。输出须为单个 JSON 值，比较时忽略对象键顺序，保留数组顺序。输出含 `picture` 而 expected 没有时，只检查图形是否合规，其余部分照常比较。遇到首个不符的样例即停止。成功响应的 text 为 JSON `{passed,total,failedCase,reason}`，failedCase 从 1 开始，全通过时为 null。拒绝或执行异常返回 ok=false。验证不生成讲解数据。
 - 样例不符时，MCP 报告增加 `nextAction`、`language` 和 `repairsLeft`。当 `nextAction` 为 `repair`，只传 `action: "repair"`、相同的 `language` 和修正后的 `source`，由会话复用原样例并再次走工作区授权。每组最多修正两次，期间仍可查询工具，不能另开验证、直接运行或保存。两次均未通过（`use_board_tools`）、拒绝授权或验证异常后，本次会话只允许查询代码工具，仍可继续使用内置讲解工具。
 - `save` 需要同一题集和会话内成功运行或验证过的同语言、同源码及名称。设置 `requireVerified: true` 或指定上版 `baseId` 时必须先用源码通过全部样例。修正已保存的工具后，保存该源码时会自动关联原工具。保存后凭据失效，停止或更改权限也会清除凭据。列表和保存结果只含元数据，验证过的版本附带 `checks`、`revision` 和可选的 `baseId`。
+
+可选工具 `workspace` 与 `program` 同时提供，用来制作讲解里的交互实验。约定见 [study-workspace-design.md](study-workspace-design.md)。每次会话有一份只在内存里的工作文件，`action` 如下，多余的参数会被拒绝。
+
+- `list` 返回 `{files:[{name,bytes}],bytes}`。`read` 用 `path` 返回一个文件的全文。`write` 用 `files`（文件名到全文）新增或替换，未提到的文件不变，任何一项不合格时全部不写。`remove` 用 `path` 删除一个文件，`reset` 清空。`write`、`remove`、`reset` 返回同样的文件列表。
+- 文件名须完整匹配 `[A-Za-z][A-Za-z0-9_-]{0,47}[.](html|css|js)`，区分大小写，没有文件夹。最多 12 个文件，内容合计最多 65536 个 UTF-8 字节，不能含 NUL。`main.js` 是必需的入口。
+- `packages` 列出内置库及用法。目前只有 `three`（0.188.0，全局变量 `THREE`）。
+- `load` 用 `resultId` 把这道题当前已保存讲解中的实验复制到工作文件，返回标题、说明、文件列表和 `libraries`。其他题的、尚未保存的和已损坏的实验不能载入。
+- `preview` 可带 `libraries`（默认 `[]`）和最多 6 步 `actions`（`{type:"click",id}` 或 `{type:"input",id,value}`，`value` 最多 128 字符）。服务交给桌面端的任务是 `{kind:"artifact",paper,session,files,libraries,actions}`，最多等 70 秒，可随制作一起取消。截图作为图片返回，文字最多 2000 字符。
+- `publish` 需要 `title`（1–80 字符）和 `description`（1–240 字符），都是单行文本。当前文件和库必须先有一次不带 `actions` 且没有出错的预览，那张截图就是代表画面。带 `actions` 的预览不会替换代表画面。修改文件、换库、预览失败、超时或取消后要重新预览。返回含 `cell` 的摘要，用 `edit` 写进讲解稿。
+- 桌面端返回 `blocked: true` 后，本次会话不再发送预览，其他工具照常可用。
+- 工作记录只写动作、数量和结果 ID，不写源码、截图和控制台内容。
+
+桌面主进程通过原有的 `studyTools({action:"openArtifact", artifact})` IPC 打开已保存的实验。该调用只接受来自桌面标签页外壳的请求。成功时返回 `{ok:true}`，失败时返回 `{ok:false,text}`。拒绝授权、关闭执行或禁用 JavaScript 时还返回 `blocked:true`。预览成功时返回 `{ok:true,image,text}`，其中 `image` 为不带前缀的 Base64 JPEG，最多 131072 个字符。
+
+预览和打开都检查当前 JavaScript 权限，始终在独立的离线环境里运行。预览队列最多接收 8 项，同时运行 2 项，另可打开 4 个实验窗口。授权后启动和预览的时限为 20 秒。预览中的控制台错误会阻止发布。显示给读者的窗口在启动后不再计时，关闭窗口、更改权限或停止程序都会结束执行。
 
 做讲解由 AI 边写边看：它用 `problem`、`help`、`edit`、`look`、`calc`、`finish` 六个工具修改一份讲解稿，`look` 把稿子画出来的样子以图片返回，看过每一步才能 `finish`。设计见 [study-board-design.md](study-board-design.md)。书上或用户指定的答案与 AI 自己算出的不一致时，讲解里会写明。
 
