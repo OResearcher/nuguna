@@ -5,6 +5,7 @@
 - room.py     데스크톱 앱의 숨은 창에 원고를 보내 실제로 그려 본다（오류 줄, 사진）
 - calc.py     SymPy 로 계산을 확인한다（다른 프로세스: calc_run.py）
 - session.py  AI 가 쓰는 도구 여섯 개: problem help edit look calc finish
+- workspace.py, artifact.py  대화형 실험의 작업 파일과 공유 계약（실행은 데스크톱 앱）
 - agent.py    문제 하나의 해설을 AI 에게 만들게 한다
 - prompt.py, cards/  AI 에게 주는 글
 """
