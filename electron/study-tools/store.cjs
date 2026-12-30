@@ -6,6 +6,7 @@ const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
 const { normalize } = require("../../easyread/web/js/common/tool-schema.js");
 const { normalizeLink, summary } = require("../../easyread/web/js/common/tool-contract.js");
+const { readSkill, learnTool } = require("./learning.cjs");
 
 const STATE_FILE = "study-tools.json";
 const FLOW_FILE = "study-flows.json";
@@ -114,6 +115,14 @@ function toolId(language, source) {
   return createHash("sha256").update(JSON.stringify([language, source]), "utf8").digest("hex");
 }
 
+// The id a tool will have, once everything that identifies it is valid.
+function identify({ name, language, source, checks, baseId }) {
+  validateName(name);
+  validateChecks(checks);
+  if (baseId !== undefined) validateBaseId(baseId);
+  return toolId(validateLanguage(language), validateSource(source));
+}
+
 function validateMode(value) {
   if (typeof value !== "string" || !MODES.has(value)) throw new Error("Invalid history mode");
   return value;
@@ -154,10 +163,11 @@ function validateTool(value) {
   const hasChecks = Object.prototype.hasOwnProperty.call(value, "checks");
   const hasRevision = Object.prototype.hasOwnProperty.call(value, "revision");
   const hasBaseId = Object.prototype.hasOwnProperty.call(value, "baseId");
-  const checked = hasChecks || hasRevision || hasBaseId;
+  const learned = Object.hasOwn(value, "skill");
+  const checked = hasChecks || hasRevision || hasBaseId || learned;
   const arranged = ORGANIZE_KEYS.filter((key) => Object.prototype.hasOwnProperty.call(value, key));
   const keys = !checked ? TOOL_KEYS : hasBaseId ? CHECKED_TOOL_BASE_KEYS : CHECKED_TOOL_KEYS;
-  if (!hasExactKeys(value, [...keys, ...arranged, ...schemas])) throw stateError("tool");
+  if (!hasExactKeys(value, [...keys, ...arranged, ...schemas, ...(learned ? ["skill"] : [])])) throw stateError("tool");
   const organized = organization(value);
   if (arranged.some((key) => value[key] !== organized[key])) throw stateError("tool");
   if (organized.category !== undefined && validateCategory(organized.category) !== organized.category)
@@ -181,7 +191,7 @@ function validateTool(value) {
   }
   const tool = { id: value.id, name, language, source, checks, revision };
   if (hasBaseId) tool.baseId = baseId;
-  return { ...tool, ...extras };
+  return { ...tool, ...extras, ...(learned && { skill: readSkill(value) }) };
 }
 
 function validateHistoryEntry(value, persisted = false) {
@@ -254,9 +264,13 @@ function newestFirst(entries) {
 }
 
 function validateState(value) {
-  if (!isPlainObject(value) || !hasExactKeys(value, ["version", "policy", "tools", "history"])) {
+  // Written only while learning is on, so other libraries keep their original schema.
+  const learning = isPlainObject(value) && Object.hasOwn(value, "learning");
+  if (!isPlainObject(value) ||
+      !hasExactKeys(value, ["version", "policy", "tools", "history", ...(learning ? ["learning"] : [])])) {
     throw stateError("schema");
   }
+  if (learning && value.learning !== true) throw stateError("learning");
   if (value.version !== STATE_VERSION) throw stateError("version");
   let policy;
   try {
@@ -295,7 +309,7 @@ function validateState(value) {
       throw stateError("history");
     }
   }
-  return { version: STATE_VERSION, policy, tools, history: newestFirst(history) };
+  return { version: STATE_VERSION, policy, tools, history: newestFirst(history), ...(learning && { learning }) };
 }
 
 // What the agent may see. The user's arrangement is added only for the settings page.
@@ -485,8 +499,9 @@ function createStore(dir) {
   return {
     async snapshot({ contracts = false, forms = false } = {}) {
       return enqueue(async () => {
-        const { policy, tools, history } = await readState();
-        return { ...policy, tools: tools.map(tool => ({ ...metadata(tool), ...organization(tool),
+        const { policy, tools, history, learning } = await readState();
+        return { ...policy, ...(learning && { learning }), tools: tools.map(tool => ({ ...metadata(tool), ...organization(tool),
+          ...(tool.skill && { skill: tool.skill }),
           ...(contracts && summary(tool)),
           // What the form asks for, for the AI that fills it in. Never example values.
           ...(forms && tool.inputSchema && { inputs: tool.inputSchema.fields }) })), history,
@@ -511,6 +526,19 @@ function createStore(dir) {
       });
     },
 
+    // Turning it off keeps what was learned. Only the user's settings may call this.
+    async setLearning(enabled) {
+      return enqueue(async () => {
+        if (typeof enabled !== "boolean") throw new Error("Invalid learning setting");
+        const state = await readState();
+        if (enabled === (state.learning === true)) return enabled;
+        if (enabled) state.learning = true;
+        else delete state.learning;
+        await writeState(state);
+        return enabled;
+      });
+    },
+
     async list() {
       return enqueue(async () => {
         const state = await readState();
@@ -531,6 +559,17 @@ function createStore(dir) {
       return enqueue(async () => {
         const state = await readState();
         const { tool, changed } = place(state, input);
+        if (changed) await writeState(state);
+        return metadata(tool);
+      });
+    },
+
+    // Settings are read in the same turn as the write, so a tool never slips in
+    // after the user turned learning or its language off.
+    async learn(input) {
+      return enqueue(async () => {
+        const state = await readState();
+        const { tool, changed } = learnTool(state, input, { identify, place, removedId: removed?.tool.id });
         if (changed) await writeState(state);
         return metadata(tool);
       });
