@@ -437,6 +437,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._chat(ws, body)
             if parts[4] == "notehelp":
                 return notehelp.handle(self, ws, body)
+            if parts[4:] == ["study", "share"] and self.headers.get("Origin") != f"http://{self.headers.get('Host') or ''}":
+                return self._json(403, {"error": "reader page only"})  # 브라우저는 POST 에 늘 Origin 을 보낸다. AI 도구의 다리（mcp_server.py）는 보내지 않는다
             res = paper_api.post(app, ws, parts, body)
             if res is not None:
                 return self._json(200, res)
