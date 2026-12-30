@@ -41,8 +41,12 @@ dialog.tool-library {
 .tl-skill dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 0 0 8px; }
 .tl-skill dl > div { display: contents; }
 .tl-skill dt { color: var(--ink-2); font-size: 13px; line-height: 1.65; }
-.tl-skill dd { margin: 0; }
+.tl-skill dd { margin: 0; min-width: 0; }
+.tl-skill ol { margin: 0; padding-inline-start: 20px; }
+.tl-skill li + li { margin-top: 4px; }
+.tool-library .tl-skill-toggle { width: fit-content; padding-block: 6px; cursor: pointer; }
 .tool-library .tl-search input { flex: 1; min-width: min(100%, 180px); }
+.tool-library .tl-search select { flex: 0 1 auto; width: auto; max-width: 100%; }
 .tool-library .tl-row {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; width: 100%; gap: 4px 8px;
   text-align: start; border-top: 1px solid var(--rule); padding: 12px 8px;
