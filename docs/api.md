@@ -46,7 +46,8 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 | GET | `/read/{id}` | 阅读页，可加 `#段落id` 定位 |
 | GET | `/study/{id}` | 题集模式页面 |
 | GET | `/api/p/{id}/study` | 题集模式的全部数据：`id`、`title`、`token`、`pages`（`n`、`w`、`h`、`img`）、`problems`（已套用 `fixes`、不含隐藏题，每题带 `lesson` 是否已有讲解）、`scanned`（已找题的页，`count`、`at`、`by`）、`state`、`jobs`、`target`、`can_make`（桌面版的绘图窗口是否在线，不在线就不能做讲解） |
-| GET | `/api/p/{id}/study/lesson/{题 id}` | `{"lesson": 讲解\|null, "draft": 正在做的稿子\|null, "photo": 题目图\|null}`。讲解的格式见 [data-format.md](data-format.md) |
+| GET | `/api/p/{id}/study/lesson/{题 id}` | `{"lesson": 讲解\|null, "draft": 正在做的稿子\|null, "photo": 题目图\|null, "shared": [允许其他题复制的实验 ID]}`。讲解的格式见 [data-format.md](data-format.md) |
+| POST | `/api/p/{id}/study/share` | `{"problem", "result", "on"}`：允许（`on` 为 `true`）或不再允许（`false`）本书其他题复制这道题已保存讲解里的一个实验，`result` 是实验的 64 位 ID。返回 `{"problem", "shared": [ID]}`。只接受阅读页面发来的请求（`Origin` 必须与 `Host` 一致），AI 工具不能调用。已经复制的内容不受影响 |
 | GET | `/api/p/{id}/study/history/{题 id}` | `{"versions": [{"version", "at", "title", "from", "model"}]}`：以前的版本，新的在前 |
 | GET | `/api/p/{id}/study/manage` | 讲解管理：`lessons`（每份讲解的题、标题、步数、大小、版本数）、`making`、`trash`、`old`（旧方式留下的文件）、`folder` |
 | GET | `/api/p/{id}/study/jobs` | `{"jobs": […]}`：本篇最近 30 个任务，只在内存里，重启后清空 |

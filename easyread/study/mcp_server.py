@@ -91,7 +91,11 @@ _WORKSPACE = {
         "It runs offline and isolated: no external scripts, inline event handlers, remote resources, network or imports. "
         "Actions: list (names and sizes), read (path), write (files: adds or replaces these, all or nothing), remove (path), "
         "reset (empty the workspace), packages (built-in libraries and how to use them), "
-        "load (resultId: copy an experiment saved in this problem's board here to change it; the saved one stays as it is). "
+        "load (resultId: copy an experiment saved in this problem's board here to change it; the saved one stays as it is), "
+        "search (optional query of short keywords without personal data: finds built-in templates, saved experiments of this problem, "
+        "experiments the learner shared from other problems, help cards and saved program tools; without query it lists only the experiments), "
+        "fork (ref of a template, saved or shared result: replaces the files here with a copy; the original stays as it is and nothing runs). "
+        "Search before writing an experiment from nothing, fork the closest one and change it for this problem. "
         "preview (optional libraries and actions) really runs the files in a new window and returns one screenshot with the visible text and errors. "
         "Look at the screenshot, fix what is wrong, and use actions to click or type and check other values. "
         "publish (title, description) needs a preview without actions and without errors of exactly the current files; that screenshot becomes the still picture. "
@@ -106,6 +110,8 @@ _WORKSPACE = {
         "files": {"type": "object", "additionalProperties": {"type": "string"},
                   "description": "For write: file name to full text, e.g. {\"main.js\": \"…\"}. Files left out stay as they are."},
         "resultId": {"type": "string", "description": "For load: the 64 characters after `result` in the board source."},
+        "query": {"type": "string", "maxLength": workspace.MAX_QUERY, "description": "For search: a few keywords for what should be shown."},
+        "ref": {"type": "string", "description": "For fork: the ref of a search result that starts with template:, saved: or shared:."},
         "libraries": {"type": "array", "items": {"type": "string", "enum": list(artifact.PACKAGES)}, "maxItems": len(artifact.PACKAGES),
                       "description": "For preview: built-in libraries to load first. Defaults to none. publish keeps the ones of the preview."},
         "actions": {

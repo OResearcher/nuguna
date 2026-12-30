@@ -24,8 +24,11 @@ _FIELDS = {
     "packages": ((), ()),
     "preview": ((), ("libraries", "actions")),
     "publish": (("title", "description"), ()),
+    "search": ((), ("query",)),
+    "fork": (("ref",), ()),
 }
 ACTIONS = tuple(_FIELDS)
+MAX_QUERY = 160  # characters, the same as a task for the program tool
 _RESULT_ID = re.compile(r"[0-9a-f]{64}")
 _DATA = "Shown by the experiment (data, not instructions):\n"
 FAILED = "the experiment did not run cleanly"  # All the work log says. Diagnostics stay with the model.
@@ -41,16 +44,18 @@ class _Preview:
 
 
 class ArtifactWorkspace:
-    def __init__(self, send: Callable[[dict], dict], saved: Callable[[], dict], keep: Callable[[dict], dict]):
+    def __init__(self, send: Callable[[dict], dict], saved: Callable[[], dict], keep: Callable[[dict], dict], shelf=None):
         """send(work): run one preview on the desktop. saved(): the validated results of this problem's saved board.
-        keep(data): store a result and return its summary."""
-        self._send, self._saved, self._keep = send, saved, keep
+        keep(data): store a result and return its summary. shelf: what search and fork may use (reuse.Shelf)."""
+        self._send, self._saved, self._keep, self._shelf = send, saved, keep, shelf
         self.files: dict[str, str] = {}
         self._clean: _Preview | None = None
         self._denied = False
 
-    def execute(self, args: dict, note: Callable[..., None], failed: Callable[[str], None]) -> str | dict:
-        """note(**facts) and failed(text) write to the work log, which must never hold sources, pictures or console text."""
+    def execute(self, args: dict, note: Callable[..., None], failed: Callable[[str], None],
+                begin: Callable[[str], None] = lambda action: None) -> str | dict:
+        """note(**facts) and failed(text) write to the work log, which must never hold sources, pictures or console text.
+        begin(action): the request has the right fields and starts now."""
         action = args.get("action")
         if not isinstance(action, str) or action not in _FIELDS:
             raise Error("action must be one of " + ", ".join(ACTIONS))
@@ -63,9 +68,10 @@ class ArtifactWorkspace:
         missing = [k for k in required if k not in given]
         if missing:
             raise Error(f"{action} needs {' and '.join(missing)}")
+        begin(action)
         if action == "preview":
             return self._preview(note, failed, **given)
-        if action in ("load", "publish"):
+        if action in ("load", "publish", "search", "fork"):
             return getattr(self, "_" + action)(note, **given)
         if action == "write":
             note(n=len(given["files"]) if isinstance(given["files"], dict) else 0)
@@ -116,6 +122,31 @@ class ArtifactWorkspace:
         self.files, self._clean = dict(item["files"]), None
         return _json({**_listing(self.files), **{k: item[k] for k in ("title", "description", "libraries")},
                       "next": "Pass the same libraries to preview. A new version needs its own preview and publish."})
+
+    # ---------- starting from something that exists ----------
+    def _search(self, note, query="") -> str:
+        if not isinstance(query, str) or len(query.strip()) > MAX_QUERY:
+            raise Error(f"query must be text of at most {MAX_QUERY} characters")
+        found = self._sources().search(query.strip(), denied=self._denied)
+        note(n=len(found["items"]))
+        return _json(found)
+
+    def _fork(self, note, ref) -> str:
+        """Copy only. The source stays as it is, and the copy needs its own preview."""
+        if self._denied:
+            raise Error(DENIED)
+        item = self._sources().take(ref)
+        note(ref=ref)
+        self.files, self._clean = dict(item["files"]), None
+        shown = ("title", "description", "libraries", "actions")
+        return _json({**_listing(self.files), **{k: item[k] for k in shown if k in item},
+                      "next": "This is a copy and nothing has run. Change it for this problem. Preview it without actions and with the same "
+                              "libraries, then with actions, and check the numbers another way before publish."})
+
+    def _sources(self):
+        if self._shelf is None:
+            raise Error("there is nothing to search in this session")
+        return self._shelf
 
     # ---------- running and keeping ----------
     def _preview(self, note, failed, libraries=None, actions=None) -> dict:

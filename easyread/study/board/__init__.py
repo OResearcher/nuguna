@@ -6,6 +6,7 @@
 - calc.py     SymPy 로 계산을 확인한다（다른 프로세스: calc_run.py）
 - session.py  AI 가 쓰는 도구 여섯 개: problem help edit look calc finish
 - workspace.py, artifact.py  대화형 실험의 작업 파일과 공유 계약（실행은 데스크톱 앱）
+- reuse.py, share.py  실험의 출발점 찾기·베끼기, 배우는 사람이 다른 문제에 허용한 실험
 - agent.py    문제 하나의 해설을 AI 에게 만들게 한다
 - prompt.py, cards/  AI 에게 주는 글
 """
