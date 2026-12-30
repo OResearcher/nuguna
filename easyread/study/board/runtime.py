@@ -11,12 +11,13 @@ import json
 import math
 import os
 
+from . import learning
 from .results import KINDS
 
 ENV = "NUGUNA_STUDY_PROGRAMS"
 LIMIT = 70  # room.run 이 데스크톱 앱의 답을 기다리는 시간(초)
 
-ACTIONS = ("list", "run", "save", "verify", "suggest", "repair")
+ACTIONS = ("list", "run", "save", "verify", "suggest", "repair", "learn")
 LANGUAGES = ("python", "javascript")
 
 MAX_SOURCE = 20_000       # 글자 수
@@ -40,6 +41,7 @@ _ALLOWED = {
     "run": {"action", "language", "source", "toolId", "input", "output"},
     "save": {"action", "language", "source", "name", "baseId", "requireVerified"},
     "verify": {"action", "language", "source", "toolId", "cases"},
+    "learn": {"action", "language", "source", "name", "skill", "baseId"},
 }
 
 
@@ -235,6 +237,12 @@ def work(args: dict, paper: str, session: str) -> dict:
     out.update(language=_language(args.get("language")), source=_source(args.get("source")), name=tool_name(args.get("name")))
     if "baseId" in args:
         out["baseId"] = _tool_id(args["baseId"], "baseId")
+    if action == "learn":
+        try:
+            out["skill"] = learning.skill(args.get("skill"))
+        except ValueError as e:
+            raise Error(str(e)) from None
+        return out
     if "requireVerified" in args:
         if type(args["requireVerified"]) is not bool:
             raise Error("requireVerified must be a boolean")
