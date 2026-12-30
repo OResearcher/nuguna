@@ -4,7 +4,7 @@
   "use strict";
   const api = PR.studyToolSettings;
   if (!api.hasBridge()) return;
-  const { esc, t } = PR;
+  const { esc, t, toolLearning: learning } = PR;
   const button = (key, label, style = "", disabled = false) =>
     '<button type="button" class="btn sm ' + style + '" data-lib="' + key + '"' +
     (disabled ? " disabled" : "") + '>' + esc(label) + '</button>';
@@ -108,7 +108,7 @@
         button("flows", t("工具组合"), "line") +
         button("import", t("导入工具"), "line") + '<input type="file" hidden accept=".json" id="tlFile">' +
         (draft ? button("ask", t("在讲解中制作工具"), "line", !allowed("python") && !allowed("javascript")) : "") +
-        (snap.canUndoRemove ? button("undoRemove", t("撤销移除"), "line") : "")) +
+        (snap.canUndoRemove ? button("undoRemove", t("撤销移除"), "line") : "")) + learning.panel(snap) +
         (!draft ? hint(t("也可以在习题讲解的“更多”菜单中请 AI 制作工具。")) : "") +
         '<div class="tl-search"><input class="input" type="search" id="tlSearch" placeholder="' +
         esc(t("按名称、分类、语言或 ID 搜索")) + '" aria-label="' + esc(t("搜索工具")) +
@@ -121,7 +121,7 @@
       tool = await api.callTools({ action: "detail", id: key });
       const enabled = allowed(tool.language) && !tool.disabled;
       page(tool.name, actions(back() + button("edit", t("创建修订版"), "line") + button("export", t("导出工具"), "line") +
-        button("remove", t("移除"), "danger")) + api.toolMetaHtml(tool) +
+        button("remove", t("移除"), "danger")) + api.toolMetaHtml(tool) + learning.detail(snap, tool) +
         '<details><summary>' + esc(t("查看源代码")) + '</summary><pre>' + esc(tool.source) + '</pre><code>' +
         esc(tool.id) + '</code></details>' +
         '<div id="tlOutputs"></div>' +
@@ -134,7 +134,7 @@
         '<div id="tlInputs"></div>' +
         actions(button("try", t("试运行"), "accent", !enabled) +
           '<label hidden><input type="checkbox" id="tlLive"> ' + esc(t("输入变化时自动运行")) + '</label>' +
-          (draft ? button("use", t("请 AI 使用此工具"), "line", !enabled) : "")) +
+          (draft ? button("use", t("请 AI 使用此工具"), "line", !enabled || learning.paused(snap, tool)) : "")) +
         '<div id="tlPreview" hidden></div>');
       const current = preview = PR.toolPreview.live({
         host: $("#tlPreview"), say, read: () => inputs.read(),
@@ -174,7 +174,7 @@
       const toggle = $("#tlLive");
       toggle.parentElement.hidden = !enabled || !formVisible || snap.mode !== "workspace" || snap.approval !== "auto";
       if (toggle.parentElement.hidden) toggle.checked = false;
-      if (draft) $('[data-lib="use"]').disabled = !enabled;
+      if (draft) $('[data-lib="use"]').disabled = !enabled || learning.paused(snap, tool);
     }
     function example(input = "", expected = "") {
       const index = $("#tlExamples").childElementCount + 1;
@@ -270,6 +270,11 @@
       $("#tlPreview").scrollIntoView({ block: "nearest" });
       say(offline ? t("此电脑上找不到 {name}，已在离线工作区运行。", { name: offline === "python" ? "Python" : "Node.js" }) : t("运行完成"));
     }
+    async function setLearning(box) {
+      try { snap = api.normalize(await api.callTools({ action: "setLearning", enabled: box.checked })); }
+      finally { box.checked = snap.learning === true; }
+      say(learning.status(snap));
+    }
     async function manage(action) {
       if (action === "remove" && !await api.confirmRemoval(tool)) return;
       const fields = action === "organize" ? { favorite: $("#tlFavorite").checked,
@@ -305,10 +310,11 @@
         if (!e.target.checked) { preview.cancel(); say(); }
       }
       else if (e.target.closest("#tlInputs")) preview.changed($("#tlLive").checked && !e.isComposing);
-      else if (e.target.id !== "tlFile") dirty = true;
+      else if (!["tlFile", "tlLearning"].includes(e.target.id)) dirty = true;
       if (e.target.id === "tlSource" && previousId) updateEditor();
     });
     dialog.addEventListener("change", e => {
+      if (e.target.id === "tlLearning") task(() => setLearning(e.target));
       if (e.target.id === "tlLang") {
         const source = $("#tlSource");
         if (Object.values(sample).includes(source.value)) source.value = sample[e.target.value];
