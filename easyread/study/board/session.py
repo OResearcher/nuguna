@@ -16,7 +16,7 @@ import threading
 from ...app.i18n import tr
 from ...app.log import log
 from .. import files, mcp_server
-from . import calc, prompt, reuse, runtime, store
+from . import calc, prompt, reuse, runtime, skills, store
 from .room import RoomError
 from .results import Results
 from .repair import RepairLoop
@@ -24,7 +24,7 @@ from .trace import Trace
 from .workspace import ArtifactWorkspace
 
 LOOK_MAX = 4  # 한 번에 보는 사진 수
-ASK_LIMIT = 15  # 저장된 도구의 목록만 묻고 기다리는 시간(초). 답이 없어도 검색은 계속한다
+ASK_LIMIT = 15  # 저장된 도구의 목록이나 제작 방법만 묻고 기다리는 시간(초). 답이 없어도 하던 일은 계속한다
 _SHOWN = {"search", "fork", "write", "preview", "publish"}  # 화면의 진행 표시에 "workspace-…" 로 알리는 workspace 의 일
 _SYMBOLS = re.compile(r"^symbols[ \t]*\n(?:[ \t]+.*\n|[ \t]*\n)*", re.M)  # 머리의 symbols 칸
 _open: dict[str, "Session"] = {}
@@ -48,7 +48,8 @@ class Session:
         self.repairs = RepairLoop()
         self.workspace = ArtifactWorkspace(
             send=lambda work: self.room.run({"kind": "artifact", "paper": str(ws.id), "session": self.id, **work}, cancel=self.cancel, limit=runtime.LIMIT),
-            saved=self._kept, keep=self.results.publish, shelf=reuse.Shelf(ws, pid, self._kept, self._programs))
+            saved=self._kept, keep=self.results.publish, shelf=reuse.Shelf(ws, pid, self._kept, self._programs),
+            methods=skills.Skills(lambda work: self.room.run({"kind": "skill", "paper": str(ws.id), "session": self.id, **work}, cancel=self.cancel, limit=ASK_LIMIT)))
         self.source = "" if mode == "make" else now.get("source", "")
         self.old = now.get("source", "") if mode == "make" else ""
         self.steps: list[dict] = []  # 마지막으로 그려 본 단계들 {id, title, line, end, …}

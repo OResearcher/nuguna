@@ -90,7 +90,7 @@ class GateTest(Base):
         self.assertEqual(chat_tools.mcp_names(kit), (*mcp_server.TOOLS, "workspace", "program"))
         definition = next(d for d in kit["defs"] if d["name"] == "workspace")
         self.assertEqual(definition["inputSchema"]["properties"]["action"]["enum"],
-                         ["list", "read", "write", "remove", "reset", "load", "packages", "preview", "publish", "search", "fork"])
+                         ["list", "read", "write", "remove", "reset", "load", "packages", "preview", "publish", "skills", "skill", "search", "fork"])
         for value in ("", "0", "true"):
             with mock.patch.dict(os.environ, {runtime.ENV: value}):
                 self.assertEqual(mcp_server.tools(), mcp_server.TOOLS)
