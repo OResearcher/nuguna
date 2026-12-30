@@ -4,6 +4,7 @@ const { validatePolicy, metadata } = require("./store.cjs");
 const { validateCases, verifyCases } = require("./verify.cjs");
 const { recommendTools } = require("./recommend.cjs");
 const { createFlows } = require("./flow.cjs");
+const { createArtifacts } = require("./artifact.cjs");
 const { infer, normalize, matches } = require("../../easyread/web/js/common/tool-schema.js");
 const { split } = require("../../easyread/web/js/study/board-picture.js");
 
@@ -11,6 +12,8 @@ const limit = 64 * 1024;
 const languages = ["python", "javascript"];
 const listFields = ["query", "offset", "limit"];
 const languageNames = { python: "Python", javascript: "Node.js" };
+// Previews include those waiting for a window. An open experiment counts until it is closed.
+const capacity = { program: 2, preview: 8, experiment: 4 };
 const listLimits = { query: 80, defaultLimit: 20, maxLimit: 25 };
 
 function listOptions(work) {
@@ -78,17 +81,18 @@ function checked(program, policy) {
 function key(work, code) {
   return createHash("sha256").update(JSON.stringify([work.paper, work.session, code.language, code.source])).digest("hex");
 }
-function createEngine({ store, workspace, host, confirm, installed = async () => true, enabled = () => true }) {
+function createEngine({ store, workspace, host, experiments, confirm, installed = async () => true, enabled = () => true }) {
   // A proof holds how many examples passed and the form they share, never the examples.
   // Zero checks means a successful ordinary run. Only verify can grant a positive count.
   const active = new Map(), proofs = new Map(), busySources = new Set();
   let changing = false, revision = 0;
-  function begin(version = revision) {
+  function begin(version = revision, kind = "program") {
     const controller = new AbortController(), ids = new Set();
-    const job = { controller, ids, version, finish: () => active.delete(controller) };
+    const job = { controller, ids, version, kind, finish: () => active.delete(controller) };
     check(job);
-    if (active.size >= 2) throw new Error("Program capacity reached. Try again later.");
-    active.set(controller, ids);
+    if ([...active.values()].filter(other => other.kind === kind).length >= capacity[kind])
+      throw new Error("Program capacity reached. Try again later.");
+    active.set(controller, job);
     return job;
   }
   function check(job) {
@@ -96,7 +100,7 @@ function createEngine({ store, workspace, host, confirm, installed = async () =>
       throw new Error("Program cancelled");
   }
   function abort(id) {
-    for (const [controller, ids] of active) if (ids.has(id)) controller.abort();
+    for (const job of active.values()) if (job.ids.has(id)) job.controller.abort();
   }
   // Full access needs the language on this computer. Without it, run where every
   // saved tool was checked: the offline workspace can do less, never more.
@@ -115,6 +119,7 @@ function createEngine({ store, workspace, host, confirm, installed = async () =>
       .catch(() => console.warn("Could not save program history"));
   }
   const flows = createFlows({ store, begin, check, abort, checked, confirm, place, run, record });
+  const artifacts = createArtifacts({ store, begin, check, confirm, record, windows: experiments });
   function stop() {
     revision++;
     proofs.clear();
@@ -188,6 +193,7 @@ function createEngine({ store, workspace, host, confirm, installed = async () =>
     }
     if (["listFlows", "flowDetail", "verifyAndSaveFlow", "verifyPlanTool", "tryFlow", "removeFlow"].includes(action))
       return flows.settings(request);
+    if (action === "openArtifact") return artifacts.open(request.artifact);
     if (action === "tryTool") return tryTool(request);
     if (action === "verifyDraft") return verifyDraft(request);
     if (action === "saveDraft") return saveDraft(request);
@@ -232,6 +238,7 @@ function createEngine({ store, workspace, host, confirm, installed = async () =>
   // Requests from a workbook. Only the settings page may run without one.
   async function execute(work, external, pending) {
     if (!work.session || !work.paper) return { ok: false, text: "Program unavailable" };
+    if (work.kind === "artifact") return artifacts.preview(work, external, pending);
     return perform(work, external, pending);
   }
 

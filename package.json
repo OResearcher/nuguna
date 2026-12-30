@@ -36,8 +36,7 @@
     "markmap-view": "^0.18.12",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "sass": "^1.106.1",
-    "three": "0.188.0"
+    "sass": "^1.106.1"
   },
   "build": {
     "publish": [
@@ -66,7 +65,9 @@
       "easyread/web/js/common/tool-schema.js",
       "easyread/web/js/common/tool-contract.js",
       "easyread/web/js/study/board-picture.js",
-      "package.json"
+      "package.json",
+      "!node_modules/three/src{,/**/*}",
+      "!node_modules/three/build/three.{nodes,tsl,webgpu}.js"
     ],
     "icon": "electron/assets",
     "extraResources": [
@@ -128,6 +129,7 @@
   "dependencies": {
     "electron-updater": "^6.8.9",
     "parse5-sax-parser": "^8.0.1",
-    "pyodide": "0.29.3"
+    "pyodide": "0.29.3",
+    "three": "0.188.0"
   }
 }
