@@ -7,6 +7,7 @@ from pathlib import Path
 from . import runtime
 
 CARDS = Path(__file__).with_name("cards")
+LAB = "lab"  # 실험 카드: lab.md 와 lab-*.md. 코드 도구를 켰을 때만 보인다
 
 LEARNER = """\
 # 배우는 사람
@@ -64,14 +65,28 @@ PROGRAM = """\
 - 응답의 `cell` 값(`result …`)을 해당 단계에 한 줄로 넣고 `look` 으로 확인합니다. 일반 글 결과는 보드 원고(`edit`)에 직접 옮깁니다. 재생(playback)에는 실행 코드(executable code)를 넣지 않습니다."""
 
 
+WORKSPACE = """\
+# 대화형 실험 (`workspace`)
+- 보드의 그래프, `motion`, `plot3d` 로 보여 줄 수 있으면 보드로 만듭니다. 여러 조건을 바꾸며 보아야 하는데 보드로 그릴 수 없는 장면일 때, 또는 배우는 사람이 실험을 부탁할 때만 `workspace` 로 실험을 만듭니다.
+- 만들기 전에 `help` 의 card "lab" 을 읽습니다. 평면은 "lab-canvas", 입체는 "lab-3d", 조작은 "lab-controls", 확인은 "lab-check", 이미 있는 실험 고치기는 "lab-fix" 입니다. 지금 필요한 카드만 읽습니다.
+- 처음 화면과 조작한 화면을 `preview` 로 보고 수치를 다른 길로 확인한 뒤 `publish` 합니다. 돌려받은 `result …` 줄을 `edit` 로 넣고 `look` 으로 봅니다.
+- 실행이 꺼져 있거나 거절되면 다시 조르지 말고 보드로 보여 줍니다. 실험을 열지 않아도 대표 화면과 글만으로 이해되어야 합니다."""
+
+
 def program_rules(prefix: str = "") -> str:
-    """코드 도구를 켰을 때만 프롬프트에 붙인다."""
-    return prefix + PROGRAM if runtime.enabled() else ""
+    """코드 도구를 켰을 때만 프롬프트에 붙인다. 실험은 고르는 법만 적고 만드는 법은 카드에 둔다."""
+    return f"{prefix}{PROGRAM}\n\n{WORKSPACE}" if runtime.enabled() else ""
 
 
 @lru_cache(maxsize=None)
-def cards() -> dict[str, str]:
+def _every_card() -> dict[str, str]:
     return {p.stem: p.read_text(encoding="utf-8") for p in sorted(CARDS.glob("*.md"))}
+
+
+def cards() -> dict[str, str]:
+    """지금 읽을 수 있는 카드. 켜고 끄는 것은 부를 때마다 본다."""
+    on = runtime.enabled()
+    return {name: text for name, text in _every_card().items() if on or name.split("-")[0] != LAB}
 
 
 def card_list() -> str:
