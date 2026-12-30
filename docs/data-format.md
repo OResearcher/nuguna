@@ -175,9 +175,10 @@ PDF 的 `paper.json` 在同一次写入中保存正文、`translation.done_pages
 
 讲解稿（`source`）是一份纯文本：`=== id 标题` 开始一步，下面是 `text`、`eq`、`plot`、`plot3d`、`svg`、`table`、`ask`、`goal`、`note`、`code`、`symbols`（公式里字母的意思：`字母 | 意思 | 单位`；`eq` 里的 `pieces` 把公式分成有意义的几块）等块，`a = 1 in [0, 4]` 这样的一行就是一个滑块。写法见 `easyread/study/board/cards/board.md`。
 
-每行 `result <id>` 引用当前版本或草稿的可选 `results` 字典中的一项（每步最多 8 个结果块）。键是规范化数据的 SHA-256 小写十六进制串，值含 `id`、`kind`、`title`、`columns` 和 `rows`。`kind` 为 `picture` 时改含 `width`、`height` 和 `svg`（最多 48 KiB）。Nuguna 1.23 及更早版本不认识这种结果。只保留稿子实际引用的数据，相同数据只存一次。每次会话最多 32 项，规范化数据合计最多 1 MiB。回退版本时一并恢复。
+每行 `result <id>` 引用当前版本或草稿的可选 `results` 字典中的一项（每步最多 8 个结果块）。键是规范化数据的 SHA-256 小写十六进制串，值含 `id`、`kind`、`title`、`columns` 和 `rows`。`kind` 为 `picture` 时改含 `width`、`height` 和 `svg`（最多 48 KiB）。Nuguna 1.23 及更早版本不认识这种结果。`kind` 为 `artifact` 时是交互实验，字段见下。1.24 及更早版本不认识，讲解正文里也要写出要点。只保留稿子实际引用的数据，相同数据只存一次。每次会话最多 32 项，规范化数据合计最多 1 MiB。回退版本时一并恢复。
 
 - 有计算结果的步骤在 `steps` 中多一个 `resultIds` 列表。提问时只附上当前步骤的数据，大表只附首尾行和行数。
+- `artifact` 含 `version`（1）、`title`（1–80 字符）、`description`（1–240 字符）、`files`（文件名到全文，按名称排序，必须有 `main.js`，最多 12 个，合计最多 65536 个 UTF-8 字节）、`libraries`（`[]` 或 `["three"]`）和 `image`（不带前缀的 JPEG Base64，最多 131072 字符）。单项规范化数据最多 256 KiB。读取时重新检查内容和 ID，损坏的一项不显示，不影响其他结果。提问时只附标题、说明、文件名和库名，不附源码和截图。源码随讲解保存，不要写入密钥或个人资料。
 - `table` 支持 1–8 列、1–500 行，单元格为有限数字或最多 256 字符的纯文本。标题、列名各最多 80 字符。
 - `series` 使用两列有限数字，至少两行，第一列严格递增。图表和数据表使用同一份数据。两种格式的数字绝对值均不得超过 2⁵³−1。
 

@@ -1,4 +1,4 @@
-"""Bounded calculation snapshots. All strings are data, never executable markup."""
+"""Bounded result snapshots of a lesson. All strings are data: an experiment's files are stored here, never run here."""
 from __future__ import annotations
 
 import hashlib
@@ -6,8 +6,10 @@ import json
 import math
 import re
 
+from . import artifact
+
 KINDS = ("table", "series")      # Kinds a program asks for with "output".
-STORED = (*KINDS, "picture")     # A picture comes along with a tool's own value.
+STORED = (*KINDS, "picture", "artifact")  # A picture comes along with a tool's own value, an artifact from the workspace tool.
 PICTURE = ("title", "width", "height", "svg")
 MAX_SVG = 48 * 1024
 MAX_STDOUT = 64 * 1024  # Same UTF-8 limit as both desktop adapters.
@@ -82,8 +84,27 @@ def _picture(obj):
     return {"kind": "picture", "title": _label(obj["title"], "title"), "width": width, "height": height, "svg": svg}
 
 
-def _check(kind, obj):
-    return _picture(obj) if kind == "picture" else _validate(kind, obj)
+def _artifact(obj):
+    """An interactive experiment (contract v1). The key order is part of its id."""
+    if not isinstance(obj, dict) or obj.keys() != set(artifact.FIELDS):
+        raise ValueError("An experiment needs exactly " + ", ".join(artifact.FIELDS))
+    if type(obj["version"]) is not int or obj["version"] != artifact.VERSION:
+        raise ValueError("Unknown experiment version")
+    return {"kind": "artifact", "version": artifact.VERSION, "title": _label(obj["title"], "title", artifact.MAX_TITLE),
+            "description": _label(obj["description"], "description", artifact.MAX_DESCRIPTION),
+            "files": artifact.files(obj["files"], runnable=True), "libraries": artifact.libraries(obj["libraries"]),
+            "image": artifact.image(obj["image"])}
+
+
+_OTHER = {"picture": (PICTURE, _picture), "artifact": (artifact.FIELDS, _artifact)}
+
+
+def _stored(item):
+    """Validate one saved item again. Fields it should not have are left behind."""
+    if item["kind"] in KINDS:
+        return _validate(item["kind"], {k: item.get(k) for k in ("title", "columns", "rows")})
+    fields, check = _OTHER[item["kind"]]
+    return check({k: item.get(k) for k in fields})
 
 
 class Results:
@@ -95,8 +116,7 @@ class Results:
                 if not isinstance(item, dict) or item.get("id") != key or item.get("kind") not in STORED:
                     continue
                 try:
-                    data = _check(item["kind"], {k: item.get(k) for k in (PICTURE if item["kind"] == "picture" else ("title", "columns", "rows"))})
-                    self._put(data, expected=key)
+                    self._put(_stored(item), expected=key)
                 except ValueError:
                     # A damaged result is reported at its cell, without blocking unrelated edits.
                     continue
@@ -108,7 +128,9 @@ class Results:
             raise ValueError("Calculation result changed")
         if key not in self.items:
             if len(raw) > MAX_BYTES or self.size + len(raw) > MAX_SESSION_BYTES or len(self.items) >= MAX_ITEMS:
-                raise ValueError("Calculation result budget exceeded. Reduce rows or columns.")
+                raise ValueError("Calculation result budget exceeded. " + (
+                    "Shorten the files, or keep an experiment already published in this session." if data["kind"] == "artifact"
+                    else "Reduce rows or columns."))
             self.items[key] = {"id": key, **data}
             self.size += len(raw)
         return key
@@ -133,6 +155,10 @@ class Results:
         rest = json.dumps(value, ensure_ascii=False)
         return json.dumps({**_summary(self.items[key]), "value": value if len(rest) <= 12_000 else rest[:12_000] + "…"}, ensure_ascii=False)
 
+    def publish(self, data):
+        """Keep an experiment and return what the AI needs to place it."""
+        return _summary(self.items[self._put(_artifact(data))])
+
     def attached(self, steps):
         # The board parser knows which lines are cells and which are code examples.
         ids = dict.fromkeys(key for step in steps for key in step.get("resultIds", []))
@@ -146,6 +172,9 @@ def _summary(item):
         words = [w.strip() for w in re.findall(r">([^<>]+)<", item["svg"])]
         return {"cell": "result " + item["id"], "kind": "picture", "title": item["title"], "width": item["width"],
                 "height": item["height"], "labels": [w[:60] for w in words if w][:40]}
+    if item["kind"] == "artifact":  # Never the sources or the screenshot.
+        return {"cell": "result " + item["id"], "kind": "artifact", "title": item["title"], "description": item["description"],
+                "files": list(item["files"]), "libraries": item["libraries"]}
     rows = item["rows"]
     return {"cell": "result " + item["id"], "kind": item["kind"], "title": item["title"],
             "columns": item["columns"], "rowCount": len(rows), "first": rows[0], "last": rows[-1]}
@@ -162,7 +191,7 @@ def step_data(board, step):
         if not isinstance(key, str) or key not in items:
             continue
         item = items[key]
-        entry = item if item["kind"] != "picture" and len(_encoded(item)) <= budget else _summary(item)
+        entry = item if item["kind"] in KINDS and len(_encoded(item)) <= budget else _summary(item)
         size = len(_encoded(entry))
         if size > budget:
             break
