@@ -142,7 +142,9 @@ class PermissionTest(ReuseBase):
         for text in (json.dumps(board), "{", "[]"):
             path.write_text(text, encoding="utf-8")
             self.assertEqual(self.refs(self.open()), [f"shared:{good}"])
-        for text in ("{", "[]", '{"results": "x"}', '{"results": [1, "../x"]}'):
+        for text in ("{", "[]", '{"results": "x"}', '{"results": [1, "../x"]}',
+                     json.dumps({"schema": 2, "results": [good]}),
+                     json.dumps({"schema": 1, "results": [good, None]})):
             (store.folder(self.ws, THIRD) / share.FILE).write_text(text, encoding="utf-8")
             self.assertEqual((share.shared(self.ws, THIRD), self.refs(self.open())), ([], []))
 

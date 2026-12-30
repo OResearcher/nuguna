@@ -31,8 +31,12 @@ def _allowed(ws, pid: str) -> list[str]:
         kept = disk.read_json(store.folder(ws, pid) / FILE)
     except ValueError:  # A damaged file permits nothing.
         return []
-    ids = kept.get("results") if isinstance(kept, dict) else None
-    return [x for x in ids if isinstance(x, str) and _ID.fullmatch(x)] if isinstance(ids, list) else []
+    if not isinstance(kept, dict) or type(kept.get("schema")) is not int or kept["schema"] != SCHEMA:
+        return []
+    ids = kept.get("results")
+    if not isinstance(ids, list) or len(ids) > MAX_KEPT or not all(isinstance(x, str) and _ID.fullmatch(x) for x in ids):
+        return []
+    return ids
 
 
 def shared(ws, pid: str) -> list[str]:

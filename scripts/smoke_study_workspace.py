@@ -17,6 +17,7 @@ import threading
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
+from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -67,7 +68,46 @@ def exercise(app, ws, captures):
     with session.Session(app.board_room, ws, PID, "chat", BY, threading.Event()) as again:
         loaded = again.call("workspace", {"action": "load", "resultId": key})
         assert not loaded["error"], loaded["text"]
+    verify_reuse(app, ws, item)
     return item
+
+
+def verify_reuse(app, ws, item):
+    """A reader may share one saved experiment. A model in another problem can only copy it."""
+    from easyread.study.board import session, store
+
+    api = f"{app.base}/api/p/{ws.id}/study"
+    ref = "shared:" + item["id"]
+
+    def allow(on):
+        data = json.dumps({"problem": PID, "result": item["id"], "on": on}).encode()
+        headers = {"Content-Type": "application/json", "X-Token": app.token, "Origin": app.base}
+        with urlopen(Request(api + "/share", data, headers), timeout=10) as response:
+            assert json.load(response)["shared"] == ([item["id"]] if on else [])
+
+    with session.Session(app.board_room, ws, "p012-01", "chat", BY, threading.Event()) as other:
+        def call(action, **args):
+            out = other.call("workspace", {"action": action, **args})
+            assert not out["error"], out["text"]
+            return json.loads(out["text"])
+
+        def refs():
+            found = call("search")
+            assert found["experiments"] == "on", found
+            return {x["ref"] for x in found["items"]}
+
+        assert ref not in refs()
+        allow(True)
+        assert ref in refs()
+        assert call("fork", ref=ref)["libraries"] == ["three"]
+        allow(False)
+        assert ref not in refs()
+        assert other.call("workspace", {"action": "fork", "ref": ref})["error"]
+        assert other.workspace.files == item["files"]
+        call("write", files={"main.js": "document.body.textContent = 'changed'"})
+        assert store.load(ws, PID)["results"][item["id"]]["files"] == item["files"]
+        assert other.call("workspace", {"action": "publish", "title": "Copy", "description": "Copy"})["error"]
+    print("PASS reader permission, search, independent copy, withdrawal and preview guard", flush=True)
 
 
 def run(tmp: Path):
@@ -85,7 +125,7 @@ def run(tmp: Path):
         def handle(self):
             try:
                 super().handle()
-            except (ConnectionResetError, BrokenPipeError):
+            except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
                 pass  # The preview queue aborts its long poll on desktop shutdown.
 
         def _get(self):
