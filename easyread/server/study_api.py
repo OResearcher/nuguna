@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from ..app.i18n import tr
 from ..study import files, manage, reread, whys
-from ..study.board import session
+from ..study.board import session, share
 from ..study.board.results import playback
 from ..study.board import store as boards
 from ..study.jobs import MAX_KEYS
@@ -19,7 +19,7 @@ def get(app, ws, rest: list[str]) -> dict | None:
         making = any(j["kind"] == "lesson" and j["key"] == rest[1] and j["state"] == "running" for j in app.study.list(ws.id))
         board = boards.load(ws, rest[1])
         return {"lesson": playback(board), "draft": playback(boards.load_draft(ws, rest[1])) if making else None,
-                "photo": session.photo(ws, rest[1])}
+                "photo": session.photo(ws, rest[1]), "shared": share.shared(ws, rest[1])}
     if len(rest) == 2 and rest[0] == "history":
         return {"versions": boards.history(ws, rest[1])}
     if len(rest) == 2 and rest[0] == "record":  # 누가 어떻게 만들었나. job: 만드는 중이거나 마지막에 실패한 작업
@@ -77,6 +77,9 @@ def post(app, ws, rest: list[str], body: dict) -> dict | None:
         if not board:
             raise ValueError(tr("没有更早的版本"))
         return {"lesson": board}
+    if action == "share":  # 실험 하나를 이 책의 다른 문제에서 베껴 쓰게 허용하거나 거두기. 배우는 사람만 한다（AI 도구에는 없다）
+        pid = str(body.get("problem") or "")
+        return {"problem": pid, "shared": share.change(ws, pid, body.get("result"), body.get("on"))}
     if action == "cancel":
         return {"jobs": app.study.cancel(ws.id, str(body.get("job") or ""))}
     if action == "clear":  # 끝난 작업 지우기（job을 주면 그 하나만）

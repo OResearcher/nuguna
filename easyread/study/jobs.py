@@ -206,7 +206,7 @@ class StudyJobs:
                 self._finish(job, "error", tr("前面连续失败了 {n} 次，先停下了", n=GIVE_UP))
 
     def _tell(self, job: dict):
-        """만드는 쪽이 부른다: 지금 하는 일(read write look calc)과 본 단계 수·모든 단계 수."""
+        """만드는 쪽이 부른다: 지금 하는 일(read write look calc, workspace-search 처럼 workspace-… 다섯 가지)과 본 단계 수·모든 단계 수."""
         def tell(stage: str, done: int, total: int) -> None:
             with self.lock:
                 if job["state"] == "running":

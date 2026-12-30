@@ -16,7 +16,7 @@ import threading
 from ...app.i18n import tr
 from ...app.log import log
 from .. import files, mcp_server
-from . import calc, prompt, runtime, store
+from . import calc, prompt, reuse, runtime, store
 from .room import RoomError
 from .results import Results
 from .repair import RepairLoop
@@ -24,6 +24,8 @@ from .trace import Trace
 from .workspace import ArtifactWorkspace
 
 LOOK_MAX = 4  # 한 번에 보는 사진 수
+ASK_LIMIT = 15  # 저장된 도구의 목록만 묻고 기다리는 시간(초). 답이 없어도 검색은 계속한다
+_SHOWN = {"search", "fork", "write", "preview", "publish"}  # 화면의 진행 표시에 "workspace-…" 로 알리는 workspace 의 일
 _SYMBOLS = re.compile(r"^symbols[ \t]*\n(?:[ \t]+.*\n|[ \t]*\n)*", re.M)  # 머리의 symbols 칸
 _open: dict[str, "Session"] = {}
 _lock = threading.Lock()
@@ -46,7 +48,7 @@ class Session:
         self.repairs = RepairLoop()
         self.workspace = ArtifactWorkspace(
             send=lambda work: self.room.run({"kind": "artifact", "paper": str(ws.id), "session": self.id, **work}, cancel=self.cancel, limit=runtime.LIMIT),
-            saved=lambda: Results(store.load(ws, pid) or {}).items, keep=self.results.publish)
+            saved=self._kept, keep=self.results.publish, shelf=reuse.Shelf(ws, pid, self._kept, self._programs))
         self.source = "" if mode == "make" else now.get("source", "")
         self.old = now.get("source", "") if mode == "make" else ""
         self.steps: list[dict] = []  # 마지막으로 그려 본 단계들 {id, title, line, end, …}
@@ -238,7 +240,19 @@ class Session:
         """선택 도구: 실험 파일은 workspace.py 가 들고, 실행은 Electron 이 한다. 기록에는 한 일과 개수만 남긴다."""
         return self.workspace.execute(
             args, note=lambda **facts: self.trace.note(self._row, **facts),
-            failed=lambda text: self.trace.found(self._row, "error", [text]))
+            failed=lambda text: self.trace.found(self._row, "error", [text]),
+            begin=lambda action: self._stage("workspace-" + action) if action in _SHOWN else None)
+
+    def _kept(self) -> dict:
+        """지금 저장된 해설에 든 결과. 만드는 중인 초안의 것은 아니다."""
+        return Results(store.load(self.ws, self.pid) or {}).items
+
+    def _programs(self, query: str) -> dict:
+        """검색이 묻는 것: 코드 설정과 query 에 맞는 저장 도구. 실행도 권한 요청도 하지 않는다."""
+        ask = {"action": "suggest", "task": query} if query else {"action": "list", "limit": 1}
+        res = self.room.run(runtime.work(ask, self.ws.id, self.id), cancel=self.cancel, limit=ASK_LIMIT)
+        answer = json.loads(runtime.result(res, structured=True))
+        return {**answer, "tools": []} if self.repairs.stopped and isinstance(answer, dict) else answer
 
     def tool_program(self, args: dict) -> str:
         """선택 도구: 코드 실행은 Electron 이 한다. 앱이 준 권한·결과 글만 다룬다."""

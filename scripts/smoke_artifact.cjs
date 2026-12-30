@@ -126,7 +126,38 @@ async function attack({ site, socket, hosts }) {
   return result;
 }
 
+async function templates() {
+  const folder = path.join(__dirname, "../easyread/web/study-templates");
+  const ids = ["projectile-motion", "fourier-series", "gear-model", "sorting-game"];
+  // Match the desktop's two preview slots. Run each pair in order on a fresh page.
+  const queue = [...ids];
+  async function next() {
+    while (queue.length) {
+      const name = queue.shift();
+      await check(name, async () => {
+        const sample = JSON.parse(fs.readFileSync(path.join(folder, name + ".json"), "utf8"));
+        assert.ok(sample.actions.length, "a sample needs an interaction check");
+        const before = await run("preview", { ...sample, actions: [] });
+        const after = await run("preview", sample);
+        photo(before.image);
+        photo(after.image);
+        assert.notEqual(before.image, after.image, "the suggested actions did not change the picture");
+        assert.notEqual(before.text, after.text, "show the changed measurement in text too");
+        if (process.env.NUGUNA_CAPTURE_DIR) {
+          for (const [state, preview] of Object.entries({ before, after })) {
+            const target = path.join(process.env.NUGUNA_CAPTURE_DIR, name + "-" + state);
+            fs.writeFileSync(target + ".jpg", Buffer.from(preview.image, "base64"));
+            fs.writeFileSync(target + ".txt", preview.text);
+          }
+        }
+      });
+    }
+  }
+  await Promise.all([next(), next()]);
+}
+
 async function main() {
+  if (process.argv.includes("--templates")) return templates();
   const mark = randomUUID(), log = path.join(folder, "net.json"), hits = [];
   const server = http.createServer((request, response) => {
     hits.push(request.method + " " + request.url);
@@ -145,6 +176,16 @@ async function main() {
     const { width, height } = photo(image).getSize();
     assert.ok(width === 960 && Math.abs(height - 640) < 3, `the picture is ${width}×${height}`);
   });
+  await check("offline TeX supports display equations and reports invalid input", async () => {
+    const math = tex => run("preview", { files: {
+      "index.html": '<div data-display data-tex="' + tex + '"></div>',
+      "main.js": 'if (document.querySelector(".katex-display .mfrac")) document.body.append("typeset");'
+    } });
+    assert.match((await math("\\frac{1}{2}")).text, /typeset/);
+    await assert.rejects(math("\\frac{"), /KaTeX|ParseError|parse error/i);
+    await assert.rejects(math("x".repeat(1025)), /1024/);
+  });
+
   await check("three.js draws with WebGL", async () => {
     const { image, text } = await run("preview", cube);
     assert.match(text, /three 188/);

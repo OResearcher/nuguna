@@ -370,7 +370,10 @@
     } else if (j.state === "running") {
       const spent = S.took(j.started, "", now), usual = S.typical(all, j.kind);
       if (!bare) out.push(t("进行中"));
-      const doing = { read: t("读题"), calc: t("验算"), write: t("写讲解"), look: t("看着图修改") }[j.stage];
+      const doing = { read: t("读题"), calc: t("验算"), write: t("写讲解"), look: t("看着图修改"),
+        "workspace-search": t("查找工具和实验"), "workspace-fork": t("复制实验到工作区"),
+        "workspace-write": t("编写实验代码"), "workspace-preview": t("预览实验"), "workspace-publish": t("保存实验")
+      }[j.stage];
       if (doing) out.push(doing + (j.total ? " " + j.done + "/" + j.total : ""));
       if (spent) out.push(t("已 {t}", { t: S.dur(spent) }));
       if (usual) out.push(t("通常约 {t}", { t: S.dur(usual, true) }));

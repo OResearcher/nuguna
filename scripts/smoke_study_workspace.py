@@ -17,6 +17,7 @@ import threading
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
+from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -28,6 +29,13 @@ def exercise(app, ws, captures):
     from easyread.study.board import agent, results, session, store
 
     example = json.loads((ROOT / "tests/fixtures/study/rotating-field.json").read_text(encoding="utf-8"))
+
+    example["files"]["index.html"] = example["files"]["index.html"].replace(
+        '<p class="note">', r'<p class="note"><span data-tex="n_s=\frac{120f}{P}">rpm formula</span> ')
+    # Also runs in the fresh window used for recording.
+    example["files"]["main.js"] += """
+if (!document.querySelector('[data-tex] .katex-html .mfrac')) throw new Error('Missing typeset fraction');
+"""
 
     def scripted_model(ecfg, text, cwd, stop, meter, kit, limit):
         def call(name, **args):
@@ -67,7 +75,46 @@ def exercise(app, ws, captures):
     with session.Session(app.board_room, ws, PID, "chat", BY, threading.Event()) as again:
         loaded = again.call("workspace", {"action": "load", "resultId": key})
         assert not loaded["error"], loaded["text"]
+    verify_reuse(app, ws, item)
     return item
+
+
+def verify_reuse(app, ws, item):
+    """A reader may share one saved experiment. A model in another problem can only copy it."""
+    from easyread.study.board import session, store
+
+    api = f"{app.base}/api/p/{ws.id}/study"
+    ref = "shared:" + item["id"]
+
+    def allow(on):
+        data = json.dumps({"problem": PID, "result": item["id"], "on": on}).encode()
+        headers = {"Content-Type": "application/json", "X-Token": app.token, "Origin": app.base}
+        with urlopen(Request(api + "/share", data, headers), timeout=10) as response:
+            assert json.load(response)["shared"] == ([item["id"]] if on else [])
+
+    with session.Session(app.board_room, ws, "p012-01", "chat", BY, threading.Event()) as other:
+        def call(action, **args):
+            out = other.call("workspace", {"action": action, **args})
+            assert not out["error"], out["text"]
+            return json.loads(out["text"])
+
+        def refs():
+            found = call("search")
+            assert found["experiments"] == "on", found
+            return {x["ref"] for x in found["items"]}
+
+        assert ref not in refs()
+        allow(True)
+        assert ref in refs()
+        assert call("fork", ref=ref)["libraries"] == ["three"]
+        allow(False)
+        assert ref not in refs()
+        assert other.call("workspace", {"action": "fork", "ref": ref})["error"]
+        assert other.workspace.files == item["files"]
+        call("write", files={"main.js": "document.body.textContent = 'changed'"})
+        assert store.load(ws, PID)["results"][item["id"]]["files"] == item["files"]
+        assert other.call("workspace", {"action": "publish", "title": "Copy", "description": "Copy"})["error"]
+    print("PASS reader permission, search, independent copy, withdrawal and preview guard", flush=True)
 
 
 def run(tmp: Path):
@@ -80,15 +127,19 @@ def run(tmp: Path):
 
     ws = Workspace(sample.make(tmp / "library"))
     app = server.App(config.load())
+    # Opening the lesson normally queues the next problem. This scripted check must never start a real model.
+    app.study.submit = lambda *args, **kwargs: []
 
     class Handler(server.Handler):
         def handle(self):
             try:
                 super().handle()
-            except (ConnectionResetError, BrokenPipeError):
+            except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
                 pass  # The preview queue aborts its long poll on desktop shutdown.
 
         def _get(self):
+            if self.path.startswith("/api/board-room/next?"):
+                self.path = "/api/board-room/next?wait=1"
             if self.path == "/web/tabs.html":
                 # Real preload/IPC origin, no unrelated library or update requests.
                 return self._send(200, b'<!doctype html><script>window.easyreadTabs = {}</script>'
@@ -96,11 +147,16 @@ def run(tmp: Path):
             return super()._get()
 
     Handler.app = app
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as httpd:
+    class Server(ThreadingHTTPServer):
+        # Wait for the reader's thumbnail requests to finish before removing its library on Windows.
+        daemon_threads = False
+
+    # The reader may render the current page, but do not pre-render the entire PDF in a background thread.
+    with patch("easyread.pdf.pdfwork.warm_variants"), Server(("127.0.0.1", 0), Handler) as httpd:
         app.base = f"http://127.0.0.1:{httpd.server_port}"
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         exe = subprocess.check_output(["node", "-p", "require('electron')"], cwd=ROOT, text=True).splitlines()[-1]
-        env = {**os.environ, "NUGUNA_ROOM_KEY": app.room_key, "SMOKE_BASE": app.base}
+        env = {**os.environ, "NUGUNA_ROOM_KEY": app.room_key, "SMOKE_BASE": app.base, "SMOKE_BOOK": ws.id}
         env.pop("ELECTRON_RUN_AS_NODE", None)
         with subprocess.Popen([exe, str(Path(__file__).with_suffix(".cjs"))], cwd=ROOT, env=env) as child:
             try:
@@ -121,8 +177,10 @@ def run(tmp: Path):
                 saved = tmp / "result.tmp"
                 saved.write_text(json.dumps(item), encoding="utf-8")
                 saved.rename(tmp / "result.json")
-                if child.wait(timeout=40) != 0:
+                if child.wait(timeout=80) != 0:
                     raise RuntimeError("Desktop playback failed")
+                assert (tmp / "lesson.webm").stat().st_size > 1000
+                print("PASS saved lesson, consent, withdrawal and WebM export through the reader", flush=True)
             finally:
                 if child.poll() is None:
                     child.terminate()

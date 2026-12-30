@@ -17,7 +17,8 @@ from easyread.study.board import artifact, prompt, runtime, session
 from tests.study import sample
 from tests.study.fake_room import FakeRoom
 
-LABS = {"lab", "lab-3d", "lab-canvas", "lab-check", "lab-controls", "lab-fix"}
+LABS = {"lab", "lab-3d", "lab-canvas", "lab-check", "lab-controls", "lab-fix",
+        "lab-animation", "lab-model", "lab-game"}
 FIXTURE = Path(__file__).parents[1] / "fixtures" / "study" / "rotating-field.json"
 BY = {"model": "Claude Sonnet", "engine": "claude", "effort": ""}
 NODE = shutil.which("node")

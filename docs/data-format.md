@@ -166,6 +166,7 @@ PDF 的 `paper.json` 在同一次写入中保存正文、`translation.done_pages
 | `reads/page-012.json`、`reads/p012-03.json`、`reads/new-012-<毫秒>.json` | 模型任务 | 重新识别的结果，等用户确认：`{schema, key, kind, page, at, by, hint, problems}`，`kind` 是 `page`（整页重找）、`problem`（一道题重读）、`add`（框选的范围）。确认采用或放弃后删除；重做时覆盖 |
 | `boards/p012-01/board.json` | 模型任务、聊天 | 一道题的讲解：`schema`（3）、`id`、`version`、`at`、`by`、`from`（`make` 新做、`chat` 聊天里改、`back` 换回旧版）、`title`、`steps`（`{id, title}`）、`source`（讲解稿的全文）、`usage`、`seconds`（示例：`rl.board`） |
 | `boards/p012-01/v/0001.json` | 模型任务、聊天 | 以前的版本，格式相同，最多 20 份 |
+| `boards/p012-01/shared.json` | 页面 | 允许本书其他题复制的实验：`{schema, results: [实验 ID]}`。只对现在的讲解里内容完全相同的实验有效，改过的实验要重新允许。随讲解一起删除和恢复，重做的讲解从未允许开始 |
 | `work/board-<题 id>/draft.json` | 模型任务 | 正在做的稿子，页面用它一步步显示，做完就删 |
 | `trash/<时间>/<题 id>/` | 页面 | 删除的讲解，30 天后清掉（最多 40 批） |
 | `answers.json` | 旧版模型任务、迁移 | 旧版“为什么？”的回答 `{schema, answers: {<提问 id>: {text, by, at}}, moved}`。打开题集时这些问答会搬进论文聊天（一道题一段对话），原记录不删，搬过的提问 id 记在 `moved`，不会重复搬（示例：`answers.json`） |

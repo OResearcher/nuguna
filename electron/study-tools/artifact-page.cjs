@@ -2,6 +2,7 @@
 // The page an experiment runs in: what it may load, and this app's fixed code
 // around it. Project text is only ever served as its own file or read as data.
 const { randomUUID } = require("node:crypto");
+const { typeset } = require("./artifact-math.cjs");
 
 const shell = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nuguna</title>';
 const types = { css: "text/css", js: "text/javascript", json: "application/json", html: "text/html" };
@@ -28,7 +29,7 @@ function headers(origin, type) {
 
 // Every file has an address nobody can guess and is handed out once. A script
 // can therefore not run again in a frame, out of reach of protect().
-function createSite(origin, { files, actions }, libraries) {
+function createSite(origin, { files, actions }, libraries, math) {
   const waiting = new Map();
   const put = (path, body, type) => {
     waiting.set(origin + path, { body, type });
@@ -36,16 +37,24 @@ function createSite(origin, { files, actions }, libraries) {
   };
   const file = name => put(randomUUID() + "/" + name, files.get(name), name.split(".")[1]);
   const names = [...files.keys()].sort();
+  const styles = names.filter(name => name.endsWith(".css")).map(file);
+  const scripts = [...names.filter(name => name.endsWith(".js") && name !== "main.js"), "main.js"].map(file);
+  if (math) {
+    styles.unshift(put(randomUUID() + "/katex.css", math.style, "css"));
+    scripts.unshift(put(randomUUID() + "/katex.js", math.script, "js"),
+      put(randomUUID() + "/formulas.js", "(" + typeset + ")();", "js"));
+  }
   put("", shell, "html");
   put("project.json", JSON.stringify({
     body: files.get("index.html") ?? "",
-    styles: names.filter(name => name.endsWith(".css")).map(file),
+    styles,
     modules: libraries.map(library => {
       const folder = randomUUID() + "/";
       for (const [name, text] of library.files) put(folder + name, text, "js");
       return origin + folder + library.entry;
     }),
-    scripts: [...names.filter(name => name.endsWith(".js") && name !== "main.js"), "main.js"].map(file),
+    scripts,
+    math: !!math,
     actions
   }), "json");
   return {
@@ -123,6 +132,7 @@ async function play() {
     body.innerHTML = project.body;
     for (const url of project.modules) await load("script", url, { type: "module", src: url });
     for (const url of project.scripts) await load("script", url, { src: url });
+    if (project.math) await document.fonts.ready;
     await settle();
     for (const action of project.actions) {
       act(action);

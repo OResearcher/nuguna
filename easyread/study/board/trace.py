@@ -4,7 +4,8 @@
     say     그 앞에 AI 가 한 말           steps   만지거나 본 단계의 번호
     found   앱이 짚은 것 [{"kind", "text"}]   kind: problem（고쳐야 함） crowded（글자가 겹침） doubt（다시 생각） unseen（안 봄） error（도구 오류）
     back    맺으려다 돌려보내짐           n       계산한 줄 수나 찍은 장 수（workspace: 쓴 파일 수나 조작 수）
-    action  program, workspace 가 한 일. 실험의 소스·사진·콘솔 글은 적지 않는다
+    action  program, workspace 가 한 일. 실험의 소스·사진·콘솔 글과 검색어는 적지 않는다
+    ref     workspace 의 fork 가 베껴 온 것（template:…, saved:…, shared:…）
 글로 풀어 쓰는 일은 화면（web/js/study/record.js）이 한다.
 """
 from __future__ import annotations

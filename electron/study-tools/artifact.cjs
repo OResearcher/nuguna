@@ -28,9 +28,8 @@ function createTurns(size) {
   };
 }
 
-function createArtifacts({ store, begin, check, confirm, record, windows }) {
-  const takeTurn = createTurns(2);
-
+// Starts an experiment for `check`, which throws once its job may not go on.
+function createLauncher({ store, check, confirm, record }) {
   // The settings are read and the reader is asked for every start.
   async function permit(job, request) {
     const policy = await store.getPolicy();
@@ -61,11 +60,17 @@ function createArtifacts({ store, begin, check, confirm, record, windows }) {
       await record("javascript", "workspace", status);
     }
   }
+  return launch;
+}
 
-  function failure(error, job) {
-    if (job?.controller.signal.aborted) return { ok: false, text: "Program cancelled" };
-    return { ok: false, text: String(error.message).slice(0, 2000), ...(error.blocked && { blocked: true }) };
-  }
+function failure(error, job) {
+  if (job?.controller.signal.aborted) return { ok: false, text: "Program cancelled" };
+  return { ok: false, text: String(error.message).slice(0, 2000), ...(error.blocked && { blocked: true }) };
+}
+
+function createArtifacts({ store, begin, check, confirm, record, windows }) {
+  const takeTurn = createTurns(2);
+  const launch = createLauncher({ store, check, confirm, record });
 
   async function preview(work, external, pending = async () => true) {
     let job, leave;
@@ -108,4 +113,4 @@ function createArtifacts({ store, begin, check, confirm, record, windows }) {
   }
   return { preview, open };
 }
-module.exports = { createArtifacts };
+module.exports = { createArtifacts, createLauncher, failure };

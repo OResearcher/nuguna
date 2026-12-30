@@ -47,13 +47,52 @@ async function mountCard(artifact) {
   };
 }
 
+// A real saved lesson, including the consent dialog and the reader's token.
+// Only the native destination picker is replaced. Never write outside the temporary library.
+async function savedLesson(book) {
+  const frame = document.createElement("iframe");
+  frame.width = "760";
+  frame.height = "850";
+  frame.src = "/study/" + encodeURIComponent(book);
+  document.body.append(frame);
+  const until = async (check, description) => {
+    for (let i = 0; i < 200; i++) {
+      if (check()) return;
+      await new Promise(done => setTimeout(done, 60));
+    }
+    throw new Error("Timed out: " + description + " " + frame.contentDocument.body.innerText.slice(-350));
+  };
+  const find = selector => frame.contentDocument.querySelector(selector);
+  await until(() => frame.contentWindow.PR?.study?.data, "book");
+  frame.contentWindow.PR.study.go({ mode: "learn", problem: "p012-02", scene: "field" });
+  await until(() => find(".st-share"), "copy permission");
+  const shared = () => find(".st-share").getAttribute("aria-checked");
+  if (shared() !== "false") throw new Error("The saved experiment was already shared");
+  find(".st-share").click();
+  await until(() => find("dialog[open] [data-cf=ok]"), "consent");
+  find("dialog[open] [data-cf=ok]").click();
+  await until(() => shared() === "true", "allow copying");
+  find(".st-share").click();
+  await until(() => shared() === "false", "withdraw copying");
+  const save = find(".br-head .ba-film");
+  if (!save) throw new Error("Missing save action");
+  save.click();
+  await until(() => find(".ba-progress")?.value >= 1, "video");
+  find(".ba-video-row button").click();
+  await until(() => !save.hasAttribute("aria-disabled"), "save");
+  if (find(".ba-error")) throw new Error(find(".ba-error").textContent);
+  frame.remove();
+}
+
 async function exercise() {
   await createStore(path.join(tmp, "study-tools")).setPolicy(policy);
   const shell = new BrowserWindow({ show: false, webPreferences: {
     sandbox: true, contextIsolation: true, nodeIntegration: false,
     preload: path.resolve(__dirname, "../electron/preload.cjs"),
   } });
+  const filePath = path.join(tmp, "lesson.webm");
   const studyTools = registerStudyTools({
+    dialog: { showSaveDialog: async () => ({ filePath, canceled: false }) },
     app, ipcMain, getWindow: () => shell,
     trustedWindow(event) {
       assert.equal(event.senderFrame, shell.webContents.mainFrame);
@@ -82,6 +121,8 @@ async function exercise() {
     assert(experiment, "No experiment window");
     assert.equal(await experiment.webContents.executeJavaScript(
       "typeof window.easyreadDesktop === 'undefined' && typeof require === 'undefined'"), true);
+    assert.equal(await experiment.webContents.executeJavaScript(
+      "!!document.querySelector('[data-tex] .katex-mathml math mfrac') && document.fonts.check('16px KaTeX_Main')"), true);
     const replay = await experiment.webContents.executeJavaScript(`(() => {
       const rpm = document.getElementById("rpm"), start = rpm.textContent;
       const frequency = document.getElementById("frequency");
@@ -91,6 +132,10 @@ async function exercise() {
     })()`);
     assert.deepEqual(replay, ["1800 rpm", "900 rpm", "188", true]);
     experiment.destroy();
+    await shell.webContents.executeJavaScript(`(${savedLesson})(${JSON.stringify(process.env.SMOKE_BOOK)})`);
+    const video = await fs.readFile(filePath);
+    assert.equal(video.readUInt32BE(), 0x1a45dfa3);
+    assert.ok(video.length > 1000);
     await studyTools.settings({ action: "set", policy: { ...policy, mode: "off" } });
     assert.match(await open(), /JavaScript/, "Disabled policy must block replay");
   } finally {

@@ -61,7 +61,7 @@
   /* 같은 단계를 다시 그릴 까닭이 있는지: 그 단계의 글이나 모두가 쓰는 정의가 바뀌었나 */
   const timed = step => step.env.params.some(p => p.play && step.uses.includes(p.name));
   const sigOf = step => JSON.stringify([step.id, sourceOf(step), step.env.defs, step.env.params,
-    cur.state === "ready" && !cur.peek, timed(step) ? cur.lesson?.version : null]);
+    cur.state === "ready" && !cur.peek, timed(step) || step.resultIds?.length ? cur.lesson?.version : null]);
 
   function barHtml() {
     const job = live();
@@ -113,6 +113,7 @@
       scene.innerHTML = '<h1 class="st-title" data-st-text aria-live="polite">' + rich(step.title) + '</h1><div class="st-board"></div>' + helpHtml();
       if (!draft) scene.setAttribute("data-st-anchor", anchorOf(step)); else scene.removeAttribute("data-st-anchor");
       cur.board = B().mount($(".st-board"), step, {
+        onArtifact: draft ? null : PR.studyShare?.controls(cur.id, cur.saved),
         simulation: !draft && timed(step) ? S().simulation(cur.id, cur.lesson?.version, step.id) : null,
         askComparison: !draft && PR.chatAsk && PR.canChat?.()
           ? draft => PR.chatAsk({ draft, refs: [], study: cur.id, answerStyle: "easy" }) : null,
@@ -221,9 +222,9 @@
     if (token !== seq) return;
     cur.photo = (d && d.photo) || cur.photo;
     if (!d || !d.lesson) return d && d.draft && live() ? takeDraft(d.draft) : paintEmpty();
-    cur.lesson = d.lesson; cur.peek = false; cur.state = "ready";
+    cur.saved = d; cur.lesson = d.lesson; cur.peek = false; cur.state = "ready";
     if (!read(d.lesson)) return paintEmpty(t("读不出这个讲解"));
-    renderStep(); watchDraft();
+    renderStep(); PR.studyShare?.refresh(id, d); watchDraft();
   }
 
   /* ---------- 만드는 모습: 원고를 가끔 다시 읽어 새로 써진 단계를 보여 준다 ---------- */
