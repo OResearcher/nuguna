@@ -1,7 +1,7 @@
 /* 해설 속 실험（board-artifact.js）. 카드·제목·오류의 색과 글꼴은 board-result.css 의 .br 을 그대로 쓴다. */
 .ba { position: relative; }  /* 화면에 안 보이는 상태 글（.br-sr）이 카드 밖으로 넘치지 않게 */
 /* 제목과 단추는 한 줄에, 자리가 모자라면 화면 크기와 상관없이 단추가 아래로 내려간다（row 의 좁은 칸도） */
-.ba .br-head { flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 12px; }
+.ba .br-head { flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 10px 12px; margin-bottom: 12px; }
 .ba .br-title { flex: 1 1 11em; }
 .ba-open {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex: none; max-width: 100%;
@@ -15,6 +15,19 @@
 .ba-open[aria-disabled="true"] { background: var(--br-panel); color: var(--br-soft); cursor: progress; }
 .ba-open[aria-busy="true"] svg { animation: ba-wait 1.2s ease-in-out infinite; }
 @keyframes ba-wait { 50% { opacity: .35; } }
+/* 영상 저장은 곁다리 동작이라 채우지 않고 테두리만 둔다 */
+.ba-film { border-color: var(--br-axis); background: transparent; color: var(--br-ink); }
+.ba-film:hover { background: var(--br-panel); color: var(--br-ink); }
+.ba-film[aria-disabled="true"] { border-color: var(--br-line); }
+
+.ba-video { margin: 0 0 12px; }
+.ba-video[hidden], .ba-video-row[hidden] { display: none; }
+.ba-video-status { margin: 0; color: var(--br-ink); font-size: .94rem; line-height: 1.45; text-wrap: pretty; }
+.ba-video-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-top: 10px; }
+.ba-video-row .ba-open { padding-inline: 16px; }
+.ba-progress { flex: 1 1 9em; min-width: 0; height: 8px; accent-color: var(--br-accent); }
+.ba-time { color: var(--br-soft); font-size: .87rem; font-variant-numeric: tabular-nums; }
+.ba-time:empty { display: none; }
 
 .ba-figure { margin: 0; }
 .ba-image { display: block; width: auto; height: auto; max-width: 100%; max-height: 560px; margin: 0 auto; border: 1px solid var(--br-line); border-radius: var(--st-r-ctl, 10px); }
@@ -24,8 +37,8 @@
 @media (pointer: coarse) { .ba-open { min-height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .ba-open { transition: none; } .ba-open[aria-busy="true"] svg { animation: none; } }
 @media (forced-colors: active) {
-  .ba-open { border-color: ButtonText; }
+  .ba-open, .ba-film { border-color: ButtonText; }
   .ba-open[aria-disabled="true"] { border-color: GrayText; color: GrayText; }
   .ba-image { border-color: CanvasText; }
 }
-@media print { .ba-open, .ba-hint, .ba-error { display: none; } }
+@media print { .ba-open, .ba-hint, .ba-error, .ba-video { display: none; } }
