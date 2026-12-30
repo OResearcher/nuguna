@@ -81,7 +81,10 @@ class LearnTest(Base):
             for field in SKILL:
                 self.bad(s, {**LEARN, "skill": {**SKILL, field: text}})
         self.bad(s, dict(action="save", language="python", source=SOURCE, name="double", skill=SKILL))
-        self.assertEqual(learning.skill({**SKILL, "method": "😀" * 80})["method"], "😀" * 80)
+        self.assertEqual(learning.skill({**SKILL, "method": "가a" + "😀" * 79})["method"], "가a" + "😀" * 79)
+        for invalid in ("😀", "word\u202e", "\nword", "----"):
+            with self.assertRaises(ValueError):
+                learning.skill(dict(SKILL, purpose=invalid))
         self.assertEqual(learning.skill({**SKILL, "method": "가" * 160})["method"], "가" * 160)
 
     def test_a_repaired_saved_tool_is_learned_as_its_next_version(self):

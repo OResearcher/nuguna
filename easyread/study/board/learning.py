@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import re
 import unicodedata
 
 SKILL_FIELDS = ("purpose", "method", "caution")
@@ -30,8 +31,10 @@ def _line(value, where: str) -> str:
     text = value.strip(_JS_SPACE)
     if not text:
         raise ValueError(f"{where} is empty")
-    if any(unicodedata.category(c) in _NOT_PLAIN for c in text):
+    if any(unicodedata.category(c) in _NOT_PLAIN or "\u202a" <= c <= "\u202e" or "\u2066" <= c <= "\u2069" for c in value):
         raise ValueError(f"{where} must be one line of plain text")
+    if not any(c.isalnum() for c in text):
+        raise ValueError(f"{where} needs a letter or number")
     if len(text.encode("utf-16-le")) // 2 > MAX_SKILL:
         raise ValueError(f"{where} is too long; at most {MAX_SKILL} characters")
     return text
@@ -39,7 +42,7 @@ def _line(value, where: str) -> str:
 
 def general(source: str, cases: list) -> bool:
     """입력을 읽는 코드이고, 통과한 검증에 서로 다른 입력이 넉넉했나."""
-    return "inputData" in source and len({_key(case["input"]) for case in cases}) >= MIN_INPUTS
+    return re.search(r"\binputData\b", source, re.ASCII) is not None and len({_key(case["input"]) for case in cases}) >= MIN_INPUTS
 
 
 def _key(value) -> str:

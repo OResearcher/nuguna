@@ -43,7 +43,7 @@
           const title = t("第 {n} 次修正并复查", { n: r.attempt });
           return r.failedCase ? title + " · " + t("第 {n} 个样例与预期不符", { n: r.failedCase }) : title;
         }
-        if (r.action === "save") return t("保存工具");
+        if (r.action === "save" || r.action === "learn") return t("保存工具");
         if (r.action === "verify") {
           if (r.failedCase) return t("第 {n} 个样例与预期不符", { n: r.failedCase });
           return t("检查工具样例（{n} 个）", { n: r.caseCount });

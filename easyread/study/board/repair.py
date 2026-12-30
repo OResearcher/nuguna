@@ -76,6 +76,8 @@ class RepairLoop:
         verifying = work["action"] == "verify"
         retry = False
         if verifying:
+            if "source" in work:
+                self.general.discard(_identity(work))
             note(caseCount=len(work["cases"]), attempt=self.pending.attempts if self.pending else 0)
         try:
             response = dispatch(work)

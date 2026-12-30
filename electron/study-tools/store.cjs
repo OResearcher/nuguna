@@ -6,7 +6,7 @@ const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
 const { normalize } = require("../../easyread/web/js/common/tool-schema.js");
 const { normalizeLink, summary } = require("../../easyread/web/js/common/tool-contract.js");
-const { readSkill, learnTool } = require("./learning.cjs");
+const { readSkill, learnTool } = require("./learned-tool.cjs");
 
 const STATE_FILE = "study-tools.json";
 const FLOW_FILE = "study-flows.json";
