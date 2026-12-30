@@ -4,6 +4,7 @@
 const path = require("node:path");
 const { openIsolated } = require("./isolation.cjs");
 const { createLibraries } = require("./artifact-libraries.cjs");
+const { loadMath } = require("./artifact-math.cjs");
 const { createSite, protect, play } = require("./artifact-page.cjs");
 
 const world = 1200; // Any world but 0, the page's own, and 999, Electron's.
@@ -107,8 +108,8 @@ function createArtifactWindows({ open = openIsolated, libraries = createLibrarie
     const { win, wc, race } = room;
     let log;
     try {
-      const loaded = await race(Promise.all(project.libraries.map(libraries.load)));
-      room.serve(createSite(room.origin, project, loaded));
+      const [loaded, math] = await race(Promise.all([Promise.all(project.libraries.map(libraries.load)), loadMath(project.files)]));
+      room.serve(createSite(room.origin, project, loaded, math));
       await race(win.loadURL(room.origin));
       // Chromium can replace a sandboxed document with an error page before
       // will-navigate when its connection allowlist rejects the destination.

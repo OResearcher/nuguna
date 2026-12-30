@@ -121,6 +121,8 @@ async function exercise() {
     assert(experiment, "No experiment window");
     assert.equal(await experiment.webContents.executeJavaScript(
       "typeof window.easyreadDesktop === 'undefined' && typeof require === 'undefined'"), true);
+    assert.equal(await experiment.webContents.executeJavaScript(
+      "!!document.querySelector('[data-tex] .katex-mathml math mfrac') && document.fonts.check('16px KaTeX_Main')"), true);
     const replay = await experiment.webContents.executeJavaScript(`(() => {
       const rpm = document.getElementById("rpm"), start = rpm.textContent;
       const frequency = document.getElementById("frequency");

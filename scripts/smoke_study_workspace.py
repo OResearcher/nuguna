@@ -30,6 +30,13 @@ def exercise(app, ws, captures):
 
     example = json.loads((ROOT / "tests/fixtures/study/rotating-field.json").read_text(encoding="utf-8"))
 
+    example["files"]["index.html"] = example["files"]["index.html"].replace(
+        '<p class="note">', r'<p class="note"><span data-tex="n_s=\frac{120f}{P}">rpm formula</span> ')
+    # Also runs in the fresh window used for recording.
+    example["files"]["main.js"] += """
+if (!document.querySelector('[data-tex] .katex-html .mfrac')) throw new Error('Missing typeset fraction');
+"""
+
     def scripted_model(ecfg, text, cwd, stop, meter, kit, limit):
         def call(name, **args):
             res = kit["call"](name, args)

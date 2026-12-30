@@ -71,12 +71,15 @@ const out = runs.map(actions => {
   }
   const fire = (node, type) => (node.heard[type] || []).forEach(fn => fn({ target: node, currentTarget: node, preventDefault() {} }));
   const warnings = [], errors = [];
+  const frames = new Set();
+  let serial = 0;
   const context = vm.createContext({
     console: { warn: (...a) => warnings.push(a.join(" ")), error: (...a) => errors.push(a.join(" ")), log() {} },
     document: { getElementById: id => nodes[id] || null },
     window: { addEventListener() {}, devicePixelRatio: 1 },
     performance: { now: () => 0 },
-    requestAnimationFrame() {},
+    requestAnimationFrame() { frames.add(++serial); return serial; },
+    cancelAnimationFrame(id) { frames.delete(id); },
     matchMedia: () => ({ matches: false, addEventListener() {}, addListener() {} }),
   });
   names.forEach(name => vm.runInContext(files[name], context, { filename: name, timeout: 2000 }));
@@ -99,7 +102,7 @@ const out = runs.map(actions => {
       text: node.textContent, hidden: node.hidden, disabled: node.disabled,
       value: node.value, max: node.max, attrs: node.attributes,
     }])),
-    focused, warnings, errors,
+    focused, warnings, errors, pendingFrames: frames.size,
   };
 });
 console.log(JSON.stringify(out));
@@ -385,6 +388,11 @@ class GearModelBehavior(unittest.TestCase):
                 self.assertTrue(nodes["viewbar"]["hidden"])
                 self.assertTrue(any("3D view unavailable" in w for w in result["warnings"]))
                 self.assertEqual(result["errors"], [])
+
+    def test_rapid_pause_and_resume_keeps_one_animation_loop(self):
+        press = {"type": "click", "id": "play"}
+        paused, resumed = run_template(self.item, [[press] * 2, [press] * 3])
+        self.assertEqual((paused["pendingFrames"], resumed["pendingFrames"]), (0, 1))
 
     def test_actions_steps_views_and_reset(self):
         results = run_template(self.item, [

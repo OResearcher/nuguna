@@ -176,6 +176,16 @@ async function main() {
     const { width, height } = photo(image).getSize();
     assert.ok(width === 960 && Math.abs(height - 640) < 3, `the picture is ${width}×${height}`);
   });
+  await check("offline TeX supports display equations and reports invalid input", async () => {
+    const math = tex => run("preview", { files: {
+      "index.html": '<div data-display data-tex="' + tex + '"></div>',
+      "main.js": 'if (document.querySelector(".katex-display .mfrac")) document.body.append("typeset");'
+    } });
+    assert.match((await math("\\frac{1}{2}")).text, /typeset/);
+    await assert.rejects(math("\\frac{"), /KaTeX|ParseError|parse error/i);
+    await assert.rejects(math("x".repeat(1025)), /1024/);
+  });
+
   await check("three.js draws with WebGL", async () => {
     const { image, text } = await run("preview", cube);
     assert.match(text, /three 188/);
