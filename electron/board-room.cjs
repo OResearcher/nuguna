@@ -76,8 +76,8 @@ function start({ BrowserWindow, base, roomKey, studyTools, log = () => {} }) {
         continue;
       }
       if (!next.work || stopped) continue;
-      // Never send program source to the preview renderer or stall rendering for approval.
-      if (next.work.kind === "program") {
+      // Never send program or experiment source to the preview renderer or stall rendering for approval.
+      if (next.work.kind === "program" || next.work.kind === "artifact") {
         program(url, next).catch(e => { if (e.name !== "AbortError") log("program queue: " + e.message); });
         continue;
       }
