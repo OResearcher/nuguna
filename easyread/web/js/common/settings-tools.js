@@ -70,6 +70,8 @@
     if (t.favorite === true) tool.favorite = true;
     if (t.disabled === true) tool.disabled = true;
     if (typeof t.category === "string" && t.category.trim()) tool.category = t.category.trim();
+    const skill = PR.toolLearning?.skill(t.skill);
+    if (skill) tool.skill = skill;
     return tool;
   }
 
@@ -86,6 +88,7 @@
       javascript: !!r.javascript,
       approval: APPROVALS.includes(r.approval) ? r.approval : "always",
       tools, history, canUndoRemove: r.canUndoRemove === true,
+      ...(r.learning === true && { learning: true }),
       running: Number.isFinite(running) && running > 0 ? Math.floor(running) : 0,
     };
   }
@@ -216,6 +219,7 @@
 
   function toolMetaHtml(tool) {
     const parts = ['<span class="tool-lang">' + escape(languageLabel(tool.language)) + "</span>"];
+    if (PR.toolLearning?.skill(tool.skill)) parts.push(PR.toolLearning.badge());
     if (tool.category) parts.push('<span class="tool-tag">' + escape(tool.category) + '</span>');
     if (tool.disabled) parts.push('<span class="tool-tag">' + escape(PR.t("已停用")) + '</span>');
     if (tool.revision) {
