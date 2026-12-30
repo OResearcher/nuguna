@@ -1,58 +1,18 @@
 "use strict";
 const { createHash, randomUUID } = require("node:crypto");
-const { validatePolicy, metadata } = require("./store.cjs");
+const { validatePolicy } = require("./store.cjs");
 const { validateCases, verifyCases } = require("./verify.cjs");
-const { recommendTools } = require("./recommend.cjs");
+const { languages, listFields, listing, planCandidates } = require("./catalog.cjs");
+const { createLearning, checkFields, countInputs } = require("./learning.cjs");
 const { createFlows } = require("./flow.cjs");
 const { createArtifacts } = require("./artifact.cjs");
 const { infer, normalize, matches } = require("../../easyread/web/js/common/tool-schema.js");
 const { split } = require("../../easyread/web/js/study/board-picture.js");
 
 const limit = 64 * 1024;
-const languages = ["python", "javascript"];
-const listFields = ["query", "offset", "limit"];
 const languageNames = { python: "Python", javascript: "Node.js" };
 // Previews include those waiting for a window. An open experiment counts until it is closed.
 const capacity = { program: 2, preview: 8, experiment: 4 };
-const listLimits = { query: 80, defaultLimit: 20, maxLimit: 25 };
-
-function listOptions(work) {
-  let query = "";
-  if (work.query !== undefined) {
-    if (typeof work.query !== "string") throw new Error("query must be text");
-    query = work.query.trim();
-    if ([...query].length > listLimits.query) throw new Error(`query is too long; at most ${listLimits.query} characters`);
-  }
-  const offset = work.offset === undefined ? 0 : work.offset;
-  if (!Number.isSafeInteger(offset) || offset < 0) throw new Error("offset must be an integer of at least 0 within the safe range");
-  const limit = work.limit === undefined ? listLimits.defaultLimit : work.limit;
-  if (!Number.isInteger(limit) || limit < 1 || limit > listLimits.maxLimit)
-    throw new Error(`limit must be an integer from 1 to ${listLimits.maxLimit}`);
-  return { query: query.toLowerCase(), offset, limit };
-}
-
-function listTools(tools, { query, offset, limit }) {
-  const found = query
-    ? tools.filter(tool => tool.name.toLowerCase().startsWith(query) || tool.id.toLowerCase().startsWith(query) ||
-        tool.language.toLowerCase().includes(query))
-    : tools;
-  const total = found.length;
-  const page = found.slice(offset, offset + limit);
-  const next = offset + page.length;
-  return { tools: page, total, offset, nextOffset: next < total ? next : null };
-}
-
-// The AI has to know what a tool takes before it can use it. The backend cuts
-// long replies, so a form that does not fit is left out whole.
-function withInputs(tools, forms) {
-  let room = 18000 - JSON.stringify(tools).length;
-  return tools.map(tool => {
-    const inputs = forms.get(tool.id), size = inputs ? JSON.stringify(inputs).length + 10 : 0;
-    if (!size || size > room) return tool;
-    room -= size;
-    return { ...tool, inputs };
-  });
-}
 
 // A lesson keeps a picture as it is, so a broken one becomes the reason for the AI to fix.
 function checkedPicture(text) {
@@ -82,7 +42,7 @@ function key(work, code) {
   return createHash("sha256").update(JSON.stringify([work.paper, work.session, code.language, code.source])).digest("hex");
 }
 function createEngine({ store, workspace, host, experiments, confirm, installed = async () => true, enabled = () => true }) {
-  // A proof holds how many examples passed and the form they share, never the examples.
+  // A proof holds how many examples passed, how many inputs differed and the form they share, never the examples.
   // Zero checks means a successful ordinary run. Only verify can grant a positive count.
   const active = new Map(), proofs = new Map(), busySources = new Set();
   let changing = false, revision = 0;
@@ -120,6 +80,9 @@ function createEngine({ store, workspace, host, experiments, confirm, installed 
   }
   const flows = createFlows({ store, begin, check, abort, checked, confirm, place, run, record });
   const artifacts = createArtifacts({ store, begin, check, confirm, record, windows: experiments });
+  const learning = createLearning({ store, stopLearned() {
+    for (const job of active.values()) if (job.learned) job.controller.abort();
+  } });
   function stop() {
     revision++;
     proofs.clear();
@@ -182,14 +145,7 @@ function createEngine({ store, workspace, host, experiments, confirm, installed 
     if (action === "planCandidates") {
       const { task } = request;
       if (typeof task !== "string" || !task.trim() || [...task].length > 1200) throw new Error("Invalid task");
-      const snapshot = await store.snapshot({ contracts: true });
-      const allowed = languages.filter(lang => snapshot.mode !== "off" && snapshot[lang]);
-      const tools = snapshot.tools.filter(tool => !tool.disabled && allowed.includes(tool.language))
-        .map(tool => ({ ...metadata(tool), ...(tool.inputs && { inputs: tool.inputs }), ...(tool.outputs && { outputs: tool.outputs }) }));
-      const ids = new Set(recommendTools(tools, task, 10).map(tool => tool.id));
-      const byId = new Map(tools.map(tool => [tool.id, tool]));
-      return { languages: allowed, matches: ids.size,
-        tools: [...ids].map(id => byId.get(id)).concat(tools.filter(tool => !ids.has(tool.id))) };
+      return planCandidates(task, await store.snapshot({ contracts: true }));
     }
     if (["listFlows", "flowDetail", "verifyAndSaveFlow", "verifyPlanTool", "tryFlow", "removeFlow"].includes(action))
       return flows.settings(request);
@@ -224,6 +180,8 @@ function createEngine({ store, workspace, host, experiments, confirm, installed 
       if (typeof id !== "string" || !id) throw new Error("Missing tool id");
       abort(id);
       await store.remove(id);
+    } else if (action === "setLearning") {
+      await learning.set(request.enabled);
     } else if (action === "undoRemove") {
       await store.undoRemove();
     } else if (action === "organize") {
@@ -245,26 +203,21 @@ function createEngine({ store, workspace, host, experiments, confirm, installed 
   async function perform(work, external, pending = async () => true, reportFailedCase = false) {
     const version = revision;
     const verifying = work.action === "verify";
-    let status = "denied", policy, code, controller, reserved, form, blocked = false, crashed = false, misfit = false;
+    // Neither runs anything: both keep code that has already run here.
+    const storing = work.action === "save" || work.action === "learn";
+    let status = "denied", policy, code, job, controller, reserved, form, blocked = false, crashed = false, misfit = false;
     try {
       if (!enabled() || changing || external.aborted) throw new Error("Program unavailable");
       if (!verifying && work.cases !== undefined) throw new Error("Only verify accepts cases");
-      if (work.action !== "save" && (work.baseId !== undefined || work.requireVerified !== undefined))
+      if ((!storing && work.baseId !== undefined) || (work.action !== "save" && work.requireVerified !== undefined))
         throw new Error("Only save accepts revision options");
-      const suggest = work.action === "suggest";
-      if (!suggest && work.task !== undefined) throw new Error("Only suggest accepts task");
-      if (work.action === "list" || suggest) {
-        if (suggest && (typeof work.task !== "string" || !work.task.trim() || [...work.task.trim()].length > 160 ||
-            [...listFields, "language", "toolId", "source", "input", "name", "output"].some(k => work[k] !== undefined)))
-          throw new Error("suggest requires only task, 1 to 160 characters");
-        const options = listOptions(work);
-        const { tools, mode, approval, python, javascript } = await store.snapshot({ forms: true });
+      checkFields(work);
+      if (work.action !== "suggest" && work.task !== undefined) throw new Error("Only suggest accepts task");
+      if (work.action === "list" || work.action === "suggest") {
+        const answer = listing(work);
+        const snapshot = await store.snapshot({ forms: true });
         if (version !== revision || changing || external.aborted || !enabled()) throw new Error("Program cancelled");
-        const current = { mode, approval, python, javascript };
-        const usable = mode === "off" ? [] : tools.filter(t => !t.disabled && current[t.language]);
-        const allowed = usable.map(metadata), forms = new Map(usable.map(t => [t.id, t.inputs]));
-        const page = suggest ? { tools: recommendTools(allowed, work.task.trim(), 5) } : listTools(allowed, options);
-        return { ok: true, text: JSON.stringify({ ...current, ...page, tools: withInputs(page.tools, forms) }) };
+        return { ok: true, text: answer(snapshot) };
       }
       const extra = listFields.filter(field => work[field] !== undefined);
       if (extra.length) throw new Error(`${extra.join(", ")} can only be used with action "list"`);
@@ -277,16 +230,16 @@ function createEngine({ store, workspace, host, experiments, confirm, installed 
         blocked = true;
         throw new Error("Programs disabled. Use built-in board tools.");
       }
-      if (!["run", "save", "verify"].includes(work.action)) throw new Error("Invalid action");
-      if (work.toolId !== undefined && (!work.toolId || work.source !== undefined || work.language !== undefined || work.action === "save"))
+      if (!["run", "save", "verify", "learn"].includes(work.action)) throw new Error("Invalid action");
+      if (work.toolId !== undefined && (!work.toolId || work.source !== undefined || work.language !== undefined || storing))
         throw new Error("Ambiguous tool request");
       if (verifying) {
         policy = { ...policy, mode: "workspace" };
         if (work.input !== undefined || work.output !== undefined || work.name !== undefined)
           throw new Error("Only cases are allowed for verification");
       }
-      if (work.action !== "save") {
-        const job = begin(version);
+      if (!storing) {
+        job = begin(version);
         controller = job.controller;
         if (work.toolId) job.ids.add(work.toolId);
       }
@@ -294,6 +247,7 @@ function createEngine({ store, workspace, host, experiments, confirm, installed 
       if (!program) throw new Error("Tool not found");
       // Not a refusal of permission: other tools and programs remain available.
       if (work.toolId && program.disabled) throw new Error("This tool is disabled in settings");
+      if (work.toolId && work.session) await learning.checkReuse(program, job);
       if (languages.includes(program?.language) && !policy[program.language]) blocked = true;
       code = checked(program, policy);
       // Only an AI needs the reminder. People see the form itself.
@@ -305,7 +259,7 @@ function createEngine({ store, workspace, host, experiments, confirm, installed 
       check();
       const digest = key(work, code);
       if (busySources.has(digest)) throw new Error("Verification or save in progress for this source");
-      if (verifying || work.action === "save") {
+      if (verifying || storing) {
         reserved = digest;
         busySources.add(digest);
       }
@@ -318,8 +272,16 @@ function createEngine({ store, workspace, host, experiments, confirm, installed 
         if ((work.requireVerified || work.baseId !== undefined) && !checks)
           throw new Error("Verify this source successfully in this session before saving");
         if (checks === undefined) throw new Error("Run this source successfully in this session before saving");
-        const meta = await store.save({ ...code, name: work.name,
+        // The code may already be there as a learned tool. Its skill is told by suggest alone.
+        const { skill, ...meta } = await store.save({ ...code, name: work.name,
           ...(checks ? { checks, baseId: work.baseId, inputSchema, outputSchema } : {}) });
+        proofs.delete(digest);
+        return { ok: true, text: JSON.stringify(meta) };
+      }
+      if (work.action === "learn") {
+        if (!await pending()) throw new Error("Request expired");
+        check();
+        const meta = await learning.learn(work, code, proofs.get(digest), check);
         proofs.delete(digest);
         return { ok: true, text: JSON.stringify(meta) };
       }
@@ -372,7 +334,8 @@ function createEngine({ store, workspace, host, experiments, confirm, installed 
       }
       if (!work.toolId && (verifying || (!busySources.has(digest) && !proofs.has(digest)))) {
         // No form (null) when the examples share no simple shape: the input stays plain JSON.
-        proofs.set(digest, { checks: report?.passed ?? 0, inputSchema: verifying ? infer(input) : null,
+        proofs.set(digest, { checks: report?.passed ?? 0, inputs: verifying ? countInputs(input) : 0,
+          inputSchema: verifying ? infer(input) : null,
           outputSchema: verifying ? infer(cases.map(c => c.expected)) : null });
         if (proofs.size > 128) proofs.delete(proofs.keys().next().value);
       }
