@@ -3,6 +3,7 @@
 /* 제목과 단추는 한 줄에, 자리가 모자라면 화면 크기와 상관없이 단추가 아래로 내려간다（row 의 좁은 칸도） */
 .ba .br-head { flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 10px 12px; margin-bottom: 12px; }
 .ba .br-title { flex: 1 1 11em; }
+.ba-actions { display: flex; flex-wrap: wrap; max-width: 100%; gap: 8px; }
 .ba-open {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex: none; max-width: 100%;
   min-height: 36px; padding: 6px 16px 6px 13px; border: 1px solid transparent; border-radius: 999px;

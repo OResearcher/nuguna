@@ -192,7 +192,9 @@
     if (!live || canOpen()) {
       const { button, status } = opener(item, t, titleId, live);
       const video = filmer(item, t, titleId, live);
-      head.append(button, video.button); card.append(status, video.panel);
+      const actions = el("div", "ba-actions");
+      actions.append(button, video.button);
+      head.append(actions); card.append(status, video.panel);
     }
     const figure = el("figure", "ba-figure"), image = el("img", "ba-image"), caption = el("figcaption", "ba-caption", item.description);
     image.alt = t("实验画面：{title}", { title: item.title });

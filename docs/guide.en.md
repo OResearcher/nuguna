@@ -185,9 +185,11 @@ Use **Edit form** to add units, set both limits for a slider, or list text choic
 
 Experiments run offline in a separate desktop window. They cannot use the internet or read your files, even with full access selected. If you turn off code execution, the saved explanation still shows the picture and text. The experiment's code is saved with the explanation, so keep passwords and personal details out of it. Check important values independently.
 
-**Use an experiment again.** Try “Show me how the angle changes the range of a projectile” or “Let me sort the numbers one swap at a time.” The AI can search for a suitable example and adapt a copy. The creation record shows the search, copying, and preview steps.
+**Use an experiment again.** Try “Show me how the angle changes the range of a projectile” or “Help me practice sorting materials into conductors, semiconductors, and insulators.” The AI can search for a suitable example and adapt a copy. The creation record shows the search, copying, and preview steps.
 
 To use a saved experiment in another problem, turn on **Allow copying to other problems in this book** below its picture. This lets the AI read and copy the source code in this book. A different version needs separate permission. Turning the switch off prevents new copies and keeps earlier copies intact.
+
+**Save video** starts a fresh run of the experiment after you choose a location. Change the controls in the recording window. Only that experiment is recorded, without audio. Choose **Finish and save** on the lesson card or wait for the 30-second limit. **Cancel** or closing the recording window discards the recording. The desktop app saves one WebM video at a time.
 
 **Run automatically when inputs change** is optional and starts off each time you open a tool. It is available for forms in the offline workspace with automatic approval. Each pause after editing can start a new run, recorded in history. Use it only for code you trust. Switch it off to return to manual runs. Switching to JSON also turns it off.
 

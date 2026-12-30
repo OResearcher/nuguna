@@ -19,6 +19,7 @@
 }
 .st-main .st-share[aria-disabled="true"] { cursor: progress; }
 .st-main .st-share:focus-visible { outline: 2px solid var(--br-focus); outline-offset: 2px; }
+@media print { .st-main .st-share { display: none; } }
 @media (forced-colors: active) {
   .st-main .st-share::before { border: 1px solid ButtonText; content: "○"; text-align: center; line-height: 18px; }
   .st-main .st-share[aria-checked="true"]::before { content: "●"; }

@@ -120,6 +120,8 @@ def run(tmp: Path):
 
     ws = Workspace(sample.make(tmp / "library"))
     app = server.App(config.load())
+    # Opening the lesson normally queues the next problem. This scripted check must never start a real model.
+    app.study.submit = lambda *args, **kwargs: []
 
     class Handler(server.Handler):
         def handle(self):
@@ -129,6 +131,8 @@ def run(tmp: Path):
                 pass  # The preview queue aborts its long poll on desktop shutdown.
 
         def _get(self):
+            if self.path.startswith("/api/board-room/next?"):
+                self.path = "/api/board-room/next?wait=1"
             if self.path == "/web/tabs.html":
                 # Real preload/IPC origin, no unrelated library or update requests.
                 return self._send(200, b'<!doctype html><script>window.easyreadTabs = {}</script>'
@@ -136,11 +140,16 @@ def run(tmp: Path):
             return super()._get()
 
     Handler.app = app
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as httpd:
+    class Server(ThreadingHTTPServer):
+        # Wait for the reader's thumbnail requests to finish before removing its library on Windows.
+        daemon_threads = False
+
+    # The reader may render the current page, but do not pre-render the entire PDF in a background thread.
+    with patch("easyread.pdf.pdfwork.warm_variants"), Server(("127.0.0.1", 0), Handler) as httpd:
         app.base = f"http://127.0.0.1:{httpd.server_port}"
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         exe = subprocess.check_output(["node", "-p", "require('electron')"], cwd=ROOT, text=True).splitlines()[-1]
-        env = {**os.environ, "NUGUNA_ROOM_KEY": app.room_key, "SMOKE_BASE": app.base}
+        env = {**os.environ, "NUGUNA_ROOM_KEY": app.room_key, "SMOKE_BASE": app.base, "SMOKE_BOOK": ws.id}
         env.pop("ELECTRON_RUN_AS_NODE", None)
         with subprocess.Popen([exe, str(Path(__file__).with_suffix(".cjs"))], cwd=ROOT, env=env) as child:
             try:
@@ -161,8 +170,10 @@ def run(tmp: Path):
                 saved = tmp / "result.tmp"
                 saved.write_text(json.dumps(item), encoding="utf-8")
                 saved.rename(tmp / "result.json")
-                if child.wait(timeout=40) != 0:
+                if child.wait(timeout=80) != 0:
                     raise RuntimeError("Desktop playback failed")
+                assert (tmp / "lesson.webm").stat().st_size > 1000
+                print("PASS saved lesson, consent, withdrawal and WebM export through the reader", flush=True)
             finally:
                 if child.poll() is None:
                     child.terminate()
