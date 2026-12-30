@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from easyread.library.store import Workspace
-from easyread.study.board import prompt, runtime, session
+from easyread.study.board import artifact, prompt, runtime, session
 from tests.study import sample
 from tests.study.fake_room import FakeRoom
 
@@ -71,12 +71,8 @@ def files_in(text: str) -> dict[str, str]:
 
 class Contract(unittest.TestCase):
     def check_files(self, files):
-        self.assertIn("main.js", files)
-        self.assertLessEqual(len(files), 12)
-        self.assertLessEqual(sum(len(text.encode("utf-8")) for text in files.values()), 65536)
+        self.assertEqual(artifact.files(files, runnable=True), files)
         for name, text in files.items():
-            self.assertRegex(name, r"\A[A-Za-z][A-Za-z0-9_-]{0,47}[.](html|css|js)\Z")
-            self.assertNotIn("\0", text)
             self.assertNotRegex(text, r"https?://|\bfetch\(|^\s*(?:import|export)\b|<script|<link|\son\w+=|@import|\beval\(")
             self.assertNotRegex(text, r"Math\.random|Date\.now|new Date")  # 볼 때마다 같은 화면
         html = files.get("index.html", "")
@@ -88,20 +84,12 @@ class Contract(unittest.TestCase):
             self.assertIn(name, ids)
 
     def check_preview(self, libraries, actions):
-        self.assertIn(libraries, ([], ["three"]))
-        self.assertLessEqual(len(actions), 6)
-        for action in actions:
-            self.assertRegex(action["id"], r"\A[A-Za-z][A-Za-z0-9_-]{0,47}\Z")
-            if action["type"] == "input":
-                self.assertEqual(set(action), {"type", "id", "value"})
-                self.assertIsInstance(action["value"], str)
-                self.assertLessEqual(len(action["value"]), 128)
-            else:
-                self.assertEqual((action["type"], set(action)), ("click", {"type", "id"}))
+        self.assertEqual(artifact.libraries(libraries), libraries)
+        self.assertEqual(artifact.actions(actions), actions)
 
     def check_words(self, title, description):
-        self.assertTrue(1 <= len(title) <= 80)
-        self.assertTrue(1 <= len(description) <= 240)
+        self.assertTrue(1 <= len(title) <= artifact.MAX_TITLE)
+        self.assertTrue(1 <= len(description) <= artifact.MAX_DESCRIPTION)
 
 
 class DiscoveryTest(unittest.TestCase):

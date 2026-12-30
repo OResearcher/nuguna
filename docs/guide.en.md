@@ -178,12 +178,12 @@ Use **Edit form** to add units, set both limits for a slider, or list text choic
 
 **Experiments in explanations.** When you need to change conditions and watch what happens, and an ordinary graph cannot show it, the AI can build a small experiment for the explanation. For example, a 3D view can show how three-phase currents make a rotating magnetic field. You do not need to choose a library or write code.
 
-1. Allow code execution in Settings → AI models → Code execution. Then tell "Ask AI" what you want to change and what you want to see, for example "let me change the number of poles and the frequency and see how fast the field turns".
+1. Enable JavaScript under Settings → AI models → Code execution. In an existing explanation, try asking the AI “Let me change the number of poles and the frequency and see how fast the field turns.”
 2. The AI runs the experiment and checks the picture before adding it. If you chose to be asked before each run, you confirm the AI's test runs and each time you open the experiment.
 3. The explanation shows a still picture and what to look for. Choose **Open experiment** to use it in a new window. Closing the window stops it.
 4. To change it, just ask: "swap phases B and C" or "start at 50 Hz". The AI makes a new version from the existing experiment. If you prefer the old one, choose **Undo**, and the earlier experiment returns with the earlier explanation.
 
-Experiments run offline in a separate window. They cannot use the internet or read your files, even with full access selected. On phones, on the web, in exported files and with code execution off, you cannot open an experiment, but its picture and the written explanation are still there. The experiment's code is saved with the explanation, so do not ask the AI to put passwords or personal details in it. Experiments made by AI can be wrong, so check important values another way.
+Experiments run offline in a separate desktop window. They cannot use the internet or read your files, even with full access selected. If you turn off code execution, the saved explanation still shows the picture and text. The experiment's code is saved with the explanation, so keep passwords and personal details out of it. Check important values independently.
 
 **Run automatically when inputs change** is optional and starts off each time you open a tool. It is available for forms in the offline workspace with automatic approval. Each pause after editing can start a new run, recorded in history. Use it only for code you trust. Switch it off to return to manual runs. Switching to JSON also turns it off.
 
