@@ -205,6 +205,21 @@ test("a video is asked for, filmed, encoded and saved under the chosen name only
   assert.deepEqual([log.at(-1), history, videos.running(), ask("exportProgress")], ["closed", ["javascript workspace success"], 0, null]);
 });
 
+test("only a saved video offers timing advice, without the path, frames or timestamps", async t => {
+  const results = [];
+  for (const stop of ["cancelExport", "finishExport"]) {
+    const run = await setup(t, { replace: { onSaved: async (_, timing) => {
+      results.push([timing, await fs.readFile(run.file, "utf8")]);
+    } } });
+    const result = run.ask("exportArtifact");
+    await until(run.recording);
+    for (const elapsed of [0, 42, 350, 670]) run.recording().progress(elapsed);
+    run.ask(stop);
+    assert.equal((await result).ok, stop === "finishExport");
+  }
+  assert.deepEqual(results, [[{ stalled: true }, "video 1234"]]);
+});
+
 test("nothing is asked or started while programs are off, JavaScript is not allowed or the experiment is damaged", async t => {
   for (const [change, text] of [[{ mode: "off" }, "Programs disabled"], [{ javascript: false }, "Language disabled"]]) {
     const { ask, log, history } = await setup(t, { policy: change });

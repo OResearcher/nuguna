@@ -155,7 +155,7 @@ function createSkillEngine({ skills, store, now = Date.now }) {
   async function follow(kind, describe) {
     try { return await keep({ kind, ...describe() }); } catch { return null; }
   }
-  const video = async project => follow("video", () => videoTechnique(project));
+  const video = async (project, timing) => follow("video", () => videoTechnique(project, timing));
   async function tool(work, result) {
     if (work?.action !== "learn" || result?.ok !== true) return null;
     return follow("general", () => toolTechnique(JSON.parse(result.text).name, work.skill));

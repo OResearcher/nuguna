@@ -21,7 +21,8 @@ function tempDir(t) {
 }
 
 const indexFile = dir => path.join(dir, "skills.json");
-const skillFile = (dir, id) => path.join(dir, id, "SKILL.md");
+const folder = id => `nuguna-3d-${id.slice(0, 12)}`;
+const skillFile = (dir, id) => path.join(dir, folder(id), "SKILL.md");
 const bytes = dir => fs.readFileSync(indexFile(dir), "utf8");
 const state = dir => JSON.parse(bytes(dir));
 
@@ -96,7 +97,7 @@ test("a kept skill is stored whole with one portable copy", async (t) => {
     "- [ ] Drag once and see the far side", "",
   ].join("\n");
   assert.equal(await store.markdown(kept.id), file);
-  assert.deepEqual(tree(dir), { [kept.id]: null, [path.join(kept.id, "SKILL.md")]: file, "skills.json": bytes(dir) });
+  assert.deepEqual(tree(dir), { [folder(kept.id)]: null, [path.join(folder(kept.id), "SKILL.md")]: file, "skills.json": bytes(dir) });
 });
 
 test("the same technique is counted once per occurrence and never copied or reworded", async (t) => {
@@ -135,7 +136,7 @@ test("a skill the user turned off or removed stays that way", async (t) => {
   assert.equal(await store.keep(card({ steps: ["Newer steps"] })), null);
 
   assert.deepEqual(await store.remove(gone.id), { enabled: true, skills: [{ ...off, disabled: true }] });
-  assert.equal(fs.existsSync(path.join(dir, gone.id)), false);
+  assert.equal(fs.existsSync(path.join(dir, folder(gone.id))), false);
   assert.doesNotMatch(JSON.stringify(tree(dir)), /UNWANTED|GONE_TEXT/i);
 
   const again = createSkillStore(dir);
@@ -248,9 +249,9 @@ test("an edited or missing copy never changes a skill, and an edited one is not 
 
   // Removing takes the copy, even an edited one, and leaves what else the user put there.
   fs.writeFileSync(file, "Edited");
-  fs.writeFileSync(path.join(dir, kept.id, "notes.txt"), "mine");
+  fs.writeFileSync(path.join(dir, folder(kept.id), "notes.txt"), "mine");
   await store.remove(kept.id);
-  assert.deepEqual(fs.readdirSync(path.join(dir, kept.id)), ["notes.txt"]);
+  assert.deepEqual(fs.readdirSync(path.join(dir, folder(kept.id))), ["notes.txt"]);
 });
 
 test("a new skill never replaces a file it did not write", async (t) => {
@@ -268,10 +269,10 @@ test("a new skill never replaces a file it did not write", async (t) => {
     await assert.rejects(store.keep(card()), /Another file is in the place/);
     assert.deepEqual(tree(dir), before);
   }
-  fs.rmSync(path.join(dir, id), { recursive: true });
-  fs.writeFileSync(path.join(dir, id), "A file where the folder goes");
+  fs.rmSync(path.join(dir, folder(id)), { recursive: true });
+  fs.writeFileSync(path.join(dir, folder(id)), "A file where the folder goes");
   await assert.rejects(store.keep(card()), /Another file is in the place/);
-  assert.equal(fs.readFileSync(path.join(dir, id), "utf8"), "A file where the folder goes");
+  assert.equal(fs.readFileSync(path.join(dir, folder(id)), "utf8"), "A file where the folder goes");
 });
 
 test("links lead nowhere outside the folder", async (t) => {
@@ -283,8 +284,8 @@ test("links lead nowhere outside the folder", async (t) => {
   const untouched = () => assert.deepEqual(tree(outside), { "SKILL.md": "outside" });
 
   // The folder of a skill, for a known skill, its removal and a new one.
-  fs.rmSync(path.join(dir, id), { recursive: true });
-  fs.symlinkSync(outside, path.join(dir, id), "junction");
+  fs.rmSync(path.join(dir, folder(id)), { recursive: true });
+  fs.symlinkSync(outside, path.join(dir, folder(id)), "junction");
   assert.equal((await store.keep(card())).uses, 2);
   untouched();
   assert.deepEqual((await store.remove(id)).skills, []);
@@ -293,7 +294,7 @@ test("links lead nowhere outside the folder", async (t) => {
   fs.writeFileSync(indexFile(dir), JSON.stringify({ ...fresh, removed: [] }));
   await assert.rejects(store.keep(card()), /Another file is in the place/);
   untouched();
-  fs.rmSync(path.join(dir, id), { recursive: true });
+  fs.rmSync(path.join(dir, folder(id)), { recursive: true });
 
   // The copy itself.
   await store.keep(card());
@@ -303,7 +304,7 @@ test("links lead nowhere outside the folder", async (t) => {
     untouched();
     await store.remove(id);
     untouched();
-    assert.equal(fs.existsSync(path.join(dir, id)), false);
+    assert.equal(fs.existsSync(path.join(dir, folder(id))), false);
   }
 
   // The index and the library.
@@ -362,7 +363,7 @@ test("a failed write changes nothing, and the next request still works", async (
   fs.promises.rename = async (from, to) => path.basename(to) === "SKILL.md" ? full() : rename(from, to);
   await assert.rejects(store.keep(card({ title: "Late" })), /disk full/);
   const late = (await store.snapshot()).skills[1];
-  assert.deepEqual(fs.readdirSync(path.join(dir, late.id)), []);
+  assert.deepEqual(fs.readdirSync(path.join(dir, folder(late.id))), []);
   fs.promises.rename = rename;
   await store.keep(card({ title: "Late" }));
   assert.equal(fs.readFileSync(skillFile(dir, late.id), "utf8"), await store.markdown(late.id));
@@ -396,7 +397,7 @@ test("removing also clears what an interrupted write left behind", async (t) => 
   const { dir, store } = await openStore(t);
   const { id } = await store.keep(card());
   const uuid = "0b9f8a52-6c1d-4a37-9a3e-1f2d3c4b5a69";
-  for (const file of [path.join(dir, `.skills.json.${uuid}.tmp`), path.join(dir, id, `.SKILL.md.${uuid}.tmp`)])
+  for (const file of [path.join(dir, `.skills.json.${uuid}.tmp`), path.join(dir, folder(id), `.SKILL.md.${uuid}.tmp`)])
     fs.writeFileSync(file, "GONE_TEXT");
   fs.writeFileSync(path.join(dir, ".skills.json.backup.tmp"), "mine");
   await store.remove(id);

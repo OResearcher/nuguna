@@ -8,6 +8,7 @@ const { app, BrowserWindow, ipcMain } = require("electron");
 const { start } = require("../electron/board-room.cjs");
 const { registerStudyTools } = require("../electron/study-tools/index.cjs");
 const { createStore } = require("../electron/study-tools/store.cjs");
+const { createSkillStore } = require("../electron/study-tools/skill-store.cjs");
 
 const { SMOKE_BASE: base, EASYREAD_HOME: tmp } = process.env;
 const roomKey = process.env.NUGUNA_ROOM_KEY;
@@ -97,18 +98,36 @@ async function savedLesson(book) {
   find(".ba-video-row button").click();
   await until(() => !save.hasAttribute("aria-disabled"), "save");
   if (find(".ba-error")) throw new Error(find(".ba-error").textContent);
+  library.open();
+  await until(ready, "reopen library");
+  find('[data-lib="skills"]').click();
+  const idle = () => !find("dialog.tool-library section").inert;
+  await until(() => find("#tlSkillEnabled") && idle(), "skill list");
+  const box = find("#tlSkillEnabled");
+  if (!box.checked || frame.contentDocument.querySelectorAll('[data-lib="skillDetail"]').length !== 2)
+    throw new Error("Expected the 3D and video skills");
+  box.click();
+  await until(() => idle() && !box.checked, "withdraw skill consent");
+  find('[data-lib="skillDetail"]').click();
+  await until(() => idle() && find("#tlSkillDisabled"), "inspect retained skill");
+  find('[data-lib="skillExport"]').click();
+  await until(idle, "export retained skill");
   frame.remove();
 }
 
 async function exercise() {
   await createStore(path.join(tmp, "study-tools")).setPolicy(policy);
+  const skills = createSkillStore(path.join(tmp, "study-skills"));
+  assert.equal((await skills.snapshot()).enabled, false);
+  await skills.setEnabled(true);
   const shell = new BrowserWindow({ show: false, webPreferences: {
     sandbox: true, contextIsolation: true, nodeIntegration: false,
     preload: path.resolve(__dirname, "../electron/preload.cjs"),
   } });
   const filePath = path.join(tmp, "lesson.webm");
   const studyTools = registerStudyTools({
-    dialog: { showSaveDialog: async () => ({ filePath, canceled: false }) },
+    dialog: { showSaveDialog: async (_, options) => ({
+      filePath: options.defaultPath.endsWith(".md") ? path.join(tmp, "SKILL.md") : filePath, canceled: false }) },
     app, ipcMain, getWindow: () => shell,
     trustedWindow(event) {
       assert.equal(event.senderFrame, shell.webContents.mainFrame);
@@ -152,6 +171,14 @@ async function exercise() {
     const video = await fs.readFile(filePath);
     assert.equal(video.readUInt32BE(), 0x1a45dfa3);
     assert.ok(video.length > 1000);
+    const state = await skills.snapshot();
+    assert.equal(state.enabled, false);
+    assert.deepEqual(state.skills.map(s => s.kind), ["3d", "video"]);
+    const exported = await fs.readFile(path.join(tmp, "SKILL.md"), "utf8");
+    assert.ok((await Promise.all(state.skills.map(s => skills.markdown(s.id)))).includes(exported));
+    const lookup = await studyTools.execute({ kind: "skill", action: "search", paper: "demo", session: "new" },
+      new AbortController().signal);
+    assert.deepEqual(JSON.parse(lookup.text), { enabled: false, skills: [] });
     await studyTools.settings({ action: "set", policy: { ...policy, mode: "off" } });
     assert.match(await open(), /JavaScript/, "Disabled policy must block replay");
   } finally {

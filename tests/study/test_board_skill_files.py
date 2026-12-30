@@ -181,7 +181,8 @@ class CaptureTest(SkillBase):
                 self.assertNotIn("found", s.trace.rows()[-1])
 
     def test_a_bad_technique_is_left_out_but_the_experiment_is_published(self):
-        bad = [3, {}, {**TECHNIQUE, "kind": "3d"}, {**TECHNIQUE, "steps": "one"}, {**TECHNIQUE, "steps": []}, {**TECHNIQUE, "steps": ["a"] * 6},
+        bad = [3, {}, {**TECHNIQUE, "title": "title\U000e0041"}, {**TECHNIQUE, "kind": "3d"},
+               {**TECHNIQUE, "steps": "one"}, {**TECHNIQUE, "steps": []}, {**TECHNIQUE, "steps": ["a"] * 6},
                {**TECHNIQUE, "title": "가" * 81}, {**TECHNIQUE, "purpose": "😀" * 120 + "a"}, {**TECHNIQUE, "check": " "},
                {**TECHNIQUE, "caution": "?!"}, {**TECHNIQUE, "steps": ["a\nb"]}, {**TECHNIQUE, "check": "a\ud800"},
                {**TECHNIQUE, "check": "a\u2066b"}, {**TECHNIQUE, "check": "a\u200fb"}, {**TECHNIQUE, "check": "a\u2028b"}]

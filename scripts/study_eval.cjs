@@ -31,7 +31,11 @@ app.whenReady().then(async () => {
   // Nobody is here to approve, so only the offline workspace is open. "full", which
   // could start programs on this computer, is never set.
   const store = createStore(path.join(home, "study-tools"));
-  if (process.env.STUDY_EVAL_LEARNING === "1") await store.setLearning(true);
+  if (process.env.STUDY_EVAL_LEARNING === "1") {
+    await store.setLearning(true);
+    const { createSkillStore } = require("../electron/study-tools/skill-store.cjs");
+    await createSkillStore(path.join(home, "study-skills")).setEnabled(true);
+  }
   await store.setPolicy({ mode: "workspace", approval: "auto", python: true, javascript: true });
   const shell = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
   const studyTools = registerStudyTools({

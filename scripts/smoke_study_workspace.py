@@ -52,6 +52,7 @@ if (!document.querySelector('[data-tex] .katex-html .mfrac')) throw new Error('M
             assert f"{rpm} rpm" in preview["text"], preview["text"][:500]
             print(f"Preview verified at {rpm} rpm", flush=True)
         summary = call("workspace", action="publish", title=example["title"], description=example["description"])
+        assert "Kept as a skill file" in summary["text"], summary["text"][:300]
         cell = re.search(r"result [0-9a-f]{64}", summary["text"])
         assert cell, summary["text"][:300]
         source = f"title 회전자계\n=== field 회전 속도\ntext\n  주파수가 60 Hz일 때 4극 자기장은 분당 1800번 돌아요.\n{cell[0]}\n"
@@ -103,6 +104,10 @@ def verify_reuse(app, ws, item):
             assert found["experiments"] == "on", found
             return {x["ref"] for x in found["items"]}
 
+        hit, = call("skills", query="3D")["skills"]
+        assert hit["kind"] == "3d" and "steps" not in hit
+        card = call("skill", id=hit["id"])["skill"]
+        assert card["steps"] and "files" not in card
         assert ref not in refs()
         allow(True)
         assert ref in refs()

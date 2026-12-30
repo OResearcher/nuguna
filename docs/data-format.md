@@ -185,6 +185,8 @@ PDF 的 `paper.json` 在同一次写入中保存正文、`translation.done_pages
 
 工具库从 1.31 起有两个可选字段。根对象仅在开启学习时写入 `learning: true`。学到的工具必须有至少两次验证记录（`checks >= 2`）和 `skill` 对象，后者仅含 `purpose`、`method`、`caution`。每项是去除首尾空白、包含字母或数字的单行文本，最多 160 个 UTF-16 代码单元。输入示例、运行结果和会话标识不作为技能字段保存。关闭开关保留已有技能。1.30 及更早版本会拒绝含新增字段的文件，回退前先关闭学习并移除学到的工具。
 
+可复用技能单独保存在桌面用户数据目录的 `study-skills/skills.json`，包含 `version: 1`、`enabled`（默认关闭）、`skills`（最多 200 条）及 `removed`（最近 2000 个已删除的 ID）。每项含 `id,kind,title,purpose,steps,caution,check,uses,disabled`。类别为 `general`、`3d` 或 `video`，标题最多 80 个 UTF-16 代码单元，步骤 1–5 条，其余文字每行最多 240 个单元。ID 由类别和规范化标题确定，重复时只增加次数。每项在 `study-skills/nuguna-<kind>-<id前12位>/SKILL.md` 下有独立副本，文件头含 `name` 和 `description`。应用从索引读取和导出，修改副本不影响模型。删除技能会删除本机副本。
+
 桌面端把代码工具单独保存在用户数据目录的 `study-tools/study-tools.json`。旧工具保留 `id`、`name`、`language`、`source`。通过样例后保存的工具还记录样例数 `checks`（1–5）和版本 `revision`（从 1 开始）。修订版用 `baseId` 引用同语言的上一版，版本号加 1，旧工具按第 1 版计算。删除上一版不影响已保存的修订版。历史记录只含时间、语言、模式和状态，`verified` 表示本组全部通过，`mismatch` 表示结果与预期不符。工具库不保存样例、预期值和运行输出。
 
 工具可选字段为 `favorite: true`、`disabled: true` 和 `category`（去除首尾空白后 1–40 个 UTF-16 单元）。默认值省略。1.21 及更早版本不能读取带这些字段的文件。最近移除的一个工具只在内存中保留至撤销或退出。

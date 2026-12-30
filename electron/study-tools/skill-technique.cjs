@@ -3,37 +3,20 @@
 // of an experiment only choose among the fixed sentences below. None of their text,
 // names or numbers is ever copied.
 
-const fields = ["title", "purpose", "steps", "caution", "check"];
-const maxTitle = 80, maxLine = 240, maxSteps = 5, maxCopied = 40;
-// Control characters, halves of a character, and marks that reorder the text around them.
-const hidden = /[\p{Cc}\p{Cs}\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/u;
-const meaningful = /[\p{L}\p{N}]/u;
-
-function checkedLine(value, name, max = maxLine) {
-  const text = typeof value === "string" && !hidden.test(value) ? value.trim() : "";
-  if (text.length > max || !meaningful.test(text))
-    throw new Error(`Invalid technique: ${name} must be one line of text with at most ${max} characters`);
-  return text;
-}
+const { validateCard } = require("./skill-format.cjs");
+const maxSteps = 5, maxCopied = 40;
 
 function checkedTechnique(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== fields.length ||
-      !fields.every(name => Object.hasOwn(value, name)))
-    throw new Error(`Invalid technique: it needs exactly ${fields.join(", ")}`);
-  const { title, purpose, steps, caution, check } = value;
-  if (!Array.isArray(steps) || !steps.length || steps.length > maxSteps)
-    throw new Error(`Invalid technique: steps must be a list of 1 to ${maxSteps} lines`);
-  return {
-    title: checkedLine(title, "title", maxTitle),
-    purpose: checkedLine(purpose, "purpose"),
-    steps: Array.from(steps, step => checkedLine(step, "each step")),
-    caution: checkedLine(caution, "caution"),
-    check: checkedLine(check, "check")
-  };
+  try {
+    if (!value || typeof value !== "object" || Array.isArray(value) || Object.hasOwn(value, "kind"))
+      throw new Error();
+    const { kind, ...method } = validateCard({ kind: "general", ...value });
+    return method;
+  } catch {
+    throw new Error("Invalid technique: provide a title, purpose, one to five steps, caution and check in plain text");
+  }
 }
 
-// An AI describes the method in its own words. A long passage from the project, or the
-// name of its workbook or session, belongs to that project and not to the method.
 function isCopied({ title, purpose, steps, caution, check }, files, names) {
   const flat = text => text.replace(/\s+/g, " ");
   const sources = [...files.values()].map(flat);
@@ -153,9 +136,21 @@ function experimentTechnique(project) {
   });
 }
 
-function videoTechnique(project) {
+function videoTechnique(project, { stalled = false } = {}) {
   const seen = observe(project), scene = pick(scenes, seen), control = pick(controls, seen);
   const subject = `${control.lead} ${scene.object} ${control.filmed}`;
+  if (stalled) return checkedTechnique({
+    title: `${scene.object} 녹화할 때 끊김 줄이기`,
+    purpose: "동영상 녹화 중 프레임 간격이 여러 번 길어졌을 때 다음 녹화를 준비해요.",
+    steps: [
+      seen.three ? "3D 도형과 재질은 한 번만 만들고, 매 프레임 위치와 방향만 바꿔요." :
+        "고정된 배경과 글자는 미리 그리고, 바뀌는 부분만 다시 그려요.",
+      "프레임 수 대신 실제로 흐른 시간으로 움직임을 계산해요.",
+      "같은 동작을 짧게 다시 녹화하고 두 영상을 비교해요."
+    ],
+    caution: "컴퓨터의 다른 작업도 영향을 줄 수 있어요. 원인을 확인하기 전에 화질부터 낮추지 마세요.",
+    check: "녹화한 WebM을 재생해 움직임이 튀는 구간과 전체 재생 시간을 비교해요."
+  });
   return checkedTechnique({
     title: `${subject}을 영상으로 담기`,
     purpose: `${subject}을 짧은 영상으로 남겨, 실험을 열지 않고도 보여 줄 때 써요.`,

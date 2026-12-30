@@ -134,6 +134,20 @@ class SummaryTest(unittest.TestCase):
 
 
 class BoundsTest(unittest.TestCase):
+    def test_streaming_result_reaps_the_cli_before_the_observer_is_discarded(self):
+        from easyread.engines import engines
+
+        raw = io.StringIO('{"type":"result"}\n')
+        proc = mock.Mock(stdout=raw, stderr=io.StringIO(), poll=mock.Mock(return_value=None))
+        with mock.patch.object(engines, "_popen", return_value=proc), mock.patch.object(run._case, "seen", {}, create=True):
+            with run.real_model():
+                cli = engines._popen(["claude", "--tools", "Read", "--allowedTools", "mcp__nuguna__workspace"], Path.cwd())
+                self.assertEqual(next(iter(cli.stdout)), '{"type":"result"}\n')
+            proc.kill.assert_called_once()
+            proc.wait.assert_called_once_with(timeout=20)
+            self.assertIs(proc.stdout, raw)
+            self.assertTrue(raw.closed and proc.stderr.closed)
+
     def test_only_study_tools_and_no_user_settings(self):
         args = run.bounded(["claude", "-p", "--allowedTools", "Read,WebFetch,mcp__nuguna__edit", "--tools", "Read,WebFetch"])
         self.assertEqual(args[args.index("--tools") + 1], "")

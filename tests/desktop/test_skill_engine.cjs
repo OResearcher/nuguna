@@ -251,6 +251,16 @@ test("without a technique the real templates give fitting, fixed Korean instruct
   }
 });
 
+test("repeated frame stalls leave a distinct troubleshooting method for the next recording", async () => {
+  const { engine } = setup();
+  const project = checkedArtifact({ kind: "artifact", version: 1, title: "secret", files, libraries: ["three"] });
+  const normal = await engine.video(project), slow = await engine.video(project, { stalled: true });
+  assert.notEqual(normal.id, slow.id);
+  assert.match(slow.title, /끊김/);
+  assert.match(slow.steps[0], /재질/);
+  assert.doesNotMatch(JSON.stringify(slow), /secret|load/);
+});
+
 test("only what the code really does is taken for a feature", async () => {
   const cards = [];
   for (const source of [

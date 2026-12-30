@@ -1,11 +1,11 @@
 "use strict";
 // Techniques the AI wrote down after work that succeeded, each with a portable copy in
-// <id>/SKILL.md. The index is the only thing read back. The copies are for the user to
+// <skill-name>/SKILL.md. The index is the only thing read back. The copies are for the user to
 // take along, so an edited one can never change what an AI is told.
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
-const { hasExactKeys, validateId, validateCard, validateStored, skillId, renderSkill } = require("./skill-format.cjs");
+const { hasExactKeys, validateId, validateCard, validateStored, skillId, slug, renderSkill } = require("./skill-format.cjs");
 
 const INDEX_FILE = "skills.json";
 const SKILL_FILE = "SKILL.md";
@@ -134,7 +134,7 @@ function createSkillStore(dir) {
   // Whatever is there stays: for a known skill it is a copy the user may have edited,
   // and a new skill is refused unless the very same copy is there.
   async function stageCopy(skill, known) {
-    const home = path.join(root, skill.id), file = path.join(home, SKILL_FILE), data = renderSkill(skill);
+    const home = path.join(root, slug(skill)), file = path.join(home, SKILL_FILE), data = renderSkill(skill);
     const folder = await lstat(home);
     const found = folder?.isDirectory() ? await lstat(file) : folder;
     if (found) {
@@ -153,9 +153,9 @@ function createSkillStore(dir) {
     }
   }
 
-  async function removeCopy(id) {
+  async function removeCopy(skill) {
     await sweep(root, INDEX_FILE);
-    const home = path.join(root, id), file = path.join(home, SKILL_FILE);
+    const home = path.join(root, slug(skill)), file = path.join(home, SKILL_FILE);
     if (!(await lstat(home))?.isDirectory()) return;
     await sweep(home, SKILL_FILE);
     const found = await lstat(file);
@@ -209,8 +209,9 @@ function createSkillStore(dir) {
       return enqueue(async () => {
         validateId(id);
         const state = await read();
-        if (state.skills.some(skill => skill.id === id)) {
-          await removeCopy(id);
+        const target = state.skills.find(skill => skill.id === id);
+        if (target) {
+          await removeCopy(target);
           state.skills = state.skills.filter(skill => skill.id !== id);
           state.removed = [...state.removed, id].slice(-MAX_REMOVED);
           await write(state);

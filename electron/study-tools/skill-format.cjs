@@ -102,4 +102,4 @@ function renderSkill(skill) {
   ].join("\n");
 }
 
-module.exports = { hasExactKeys, validateId, validateCard, validateStored, skillId, renderSkill };
+module.exports = { hasExactKeys, validateId, validateCard, validateStored, skillId, slug, renderSkill };

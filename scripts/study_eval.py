@@ -109,14 +109,27 @@ _case = threading.local()  # what the CLI started by this thread said about itse
 def real_model():
     from easyread.engines import engines
     launch = engines._popen
+    children = []
 
     def popen(args, cwd):
         proc = launch(owned(bounded(args)), cwd)
+        children.append(proc)
         proc.stdout = Observed(proc.stdout, _case.seen, proc.kill)
         return proc
 
     with patch.object(engines, "_popen", popen):
-        yield
+        try:
+            yield
+        finally:
+            # Streaming may stop at the result event before the CLI exits. Reap
+            # the owned jobs and break the Observed -> proc.kill reference cycle.
+            for proc in children:
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait(timeout=20)
+                proc.stdout = proc.stdout.stream
+                proc.stdout.close()
+                proc.stderr.close()
 
 
 # ---------- the stand-in ----------
