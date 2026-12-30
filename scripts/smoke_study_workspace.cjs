@@ -74,6 +74,22 @@ async function savedLesson(book) {
   await until(() => shared() === "true", "allow copying");
   find(".st-share").click();
   await until(() => shared() === "false", "withdraw copying");
+  // The actual reader bridge owns consent. A model tool request cannot enable it.
+  const library = frame.contentWindow.PR.toolLibrary;
+  const ready = () => find("#tlLearning") && !find("dialog.tool-library section").inert;
+  for (const [step, expected] of [false, true, false].entries()) {
+    library.open();
+    await until(ready, "tool library");
+    const box = find("#tlLearning");
+    if (box.checked !== expected) throw new Error("Wrong persisted learning preference");
+    if (step === 2) {
+      find('dialog.tool-library [data-lib="close"]').click();
+      break;
+    }
+    box.click();
+    await until(() => ready() && box.checked !== expected, "change learning preference");
+    find('dialog.tool-library [data-lib="close"]').click();
+  }
   const save = find(".br-head .ba-film");
   if (!save) throw new Error("Missing save action");
   save.click();

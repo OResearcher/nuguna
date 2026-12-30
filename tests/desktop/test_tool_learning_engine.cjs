@@ -15,30 +15,10 @@ const skill = { purpose: "Double a measured length", method: "Multiply the lengt
 const cases = [{ input: { n: 1234567 }, expected: 2469134 }, { input: { n: 7654321 }, expected: 15308642 }];
 const work = { session: "s1", paper: "paper-secret", language: "python", source };
 
-// Adds the agreed learning API to a store that does not have it yet.
-function withLearning(store) {
-  if (store.learn) return store;
-  const skills = new Map();
-  let learning = false;
-  const add = tool => tool && skills.has(tool.id) ? { ...tool, skill: skills.get(tool.id) } : tool;
-  return { ...store,
-    async setLearning(value) { await store.getPolicy(); learning = value; },
-    async learn({ skill, ...tool }) {
-      const saved = await store.save(tool);
-      skills.set(saved.id, skill);
-      return saved;
-    },
-    async snapshot(options) {
-      const view = await store.snapshot(options);
-      return { ...view, tools: view.tools.map(add), ...(learning ? { learning: true } : {}) };
-    },
-    async get(id) { return add(await store.get(id)); } };
-}
-
 async function setup(t, { on = true, workspace, ...options } = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "nuguna-learning-"));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
-  const base = withLearning(createStore(dir)), learned = [], runs = [], asked = [];
+  const base = createStore(dir), learned = [], runs = [], asked = [];
   await base.setPolicy(policy);
   const store = { ...base, learn(input) { learned.push(input); return base.learn(input); } };
   const adapter = workspace ?? (async ({ input }) => JSON.stringify(input.n * 2));
@@ -161,12 +141,12 @@ test("a skill is exactly three short plain lines", async t => {
   await verify();
   const { caution, ...two } = skill;
   for (const bad of [undefined, null, "text", [], ["a", "b", "c"], two, { ...skill, paper: "p" }])
-    await refused(learn({ skill: bad }), /exactly purpose, method, caution/);
+    await refused(learn({ skill: bad }), /Invalid tool skill/);
   for (const text of ["", "  ", 7, null, "a\nb", "a\u0000", "a\u0085b", "a\u2028b", "x".repeat(161), "😀".repeat(81)])
-    await refused(learn({ skill: { ...skill, method: text } }), /skill method must be plain text/);
+    await refused(learn({ skill: { ...skill, method: text } }), /Invalid tool skill: method/);
   assert.deepEqual(learned, []);
   // A refusal keeps the proof, so the AI can correct its words. Length counts UTF-16 units.
-  const longest = { purpose: "x".repeat(160), method: "😀".repeat(80), caution: "곱셈만" };
+  const longest = { purpose: "x".repeat(160), method: "😀".repeat(79) + "ok", caution: "곱셈만" };
   assert.equal((await learn({ skill: longest })).ok, true);
   assert.deepEqual(learned[0].skill, longest);
 });

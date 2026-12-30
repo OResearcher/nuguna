@@ -180,7 +180,7 @@ def run(tmp: Path):
                 if child.wait(timeout=80) != 0:
                     raise RuntimeError("Desktop playback failed")
                 assert (tmp / "lesson.webm").stat().st_size > 1000
-                print("PASS saved lesson, consent, withdrawal and WebM export through the reader", flush=True)
+                print("PASS saved lesson, consent, withdrawal, learning switch and WebM export through the reader", flush=True)
             finally:
                 if child.poll() is None:
                     child.terminate()

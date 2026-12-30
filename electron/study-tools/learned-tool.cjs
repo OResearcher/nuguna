@@ -6,7 +6,7 @@ const SKILL_KEYS = ["purpose", "method", "caution"];
 const MAX_SKILL_CHARS = 160;
 const MIN_CHECKS = 2;
 // Control characters, plus the invisible ones that reorder the text around them.
-const HIDDEN_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+const HIDDEN_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069\ud800-\udfff]/u;
 const MEANINGFUL = /[\p{L}\p{N}]/u;
 
 function isPlainObject(value) {

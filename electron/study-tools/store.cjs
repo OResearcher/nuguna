@@ -726,4 +726,4 @@ function createStore(dir) {
   };
 }
 
-module.exports = { createStore, validatePolicy, validateFlow, metadata };
+module.exports = { createStore, toolId, validatePolicy, validateFlow, metadata };

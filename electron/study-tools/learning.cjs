@@ -1,27 +1,12 @@
 "use strict";
-const { createHash } = require("node:crypto");
+const { validateSkill } = require("./learned-tool.cjs");
+const { toolId } = require("./store.cjs");
 
 // Learning keeps a checked tool together with a short skill saying when to use it.
 // It is off until the user turns it on, and apart from saving, which the user asks for.
 // Nothing here runs a tool, asks for a permission, or sees an example's values.
 
-const skillKeys = ["purpose", "method", "caution"];
-const maxSkillChars = 160;
 const minInputs = 2;
-const controlChars = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
-
-// Returns a trimmed copy with exactly the three texts, or says what is wrong.
-function validateSkill(value) {
-  const own = value && typeof value === "object" && !Array.isArray(value) ? Object.keys(value) : [];
-  if (own.length !== skillKeys.length || !skillKeys.every(key => own.includes(key)))
-    throw new Error(`skill needs exactly ${skillKeys.join(", ")}`);
-  return Object.fromEntries(skillKeys.map(key => {
-    const text = typeof value[key] === "string" && !controlChars.test(value[key]) ? value[key].trim() : "";
-    if (!text || text.length > maxSkillChars)
-      throw new Error(`skill ${key} must be plain text of 1 to ${maxSkillChars} characters on one line`);
-    return [key, text];
-  }));
-}
 
 // For showing: a damaged skill is left out, never passed on.
 function readSkill(value) {
@@ -43,11 +28,6 @@ function checkFields(work) {
   }
   const extra = ["toolId", "input", "output"].filter(key => work[key] !== undefined);
   if (extra.length) throw new Error(`learn does not accept ${extra.join(", ")}`);
-}
-
-// The id the store gives this exact code. It is part of the saved format.
-function idOf({ language, source }) {
-  return createHash("sha256").update(JSON.stringify([language, source]), "utf8").digest("hex");
 }
 
 function createLearning({ store, stopLearned }) {
@@ -78,7 +58,7 @@ function createLearning({ store, stopLearned }) {
     if (!(proof?.inputs >= minInputs))
       throw new Error(`Verify this source successfully in this session with at least ${minInputs} different inputs before learning`);
     if (!/\binputData\b/.test(code.source)) throw new Error("Only source that takes its values from inputData can be learned");
-    const checkedSkill = validateSkill(skill), id = idOf(code);
+    const checkedSkill = validateSkill(skill), id = toolId(code.language, code.source);
     if (tools.some(tool => tool.disabled && (tool.id === id || tool.id === baseId)))
       throw new Error("This tool is disabled in settings");
     const { checks, inputSchema, outputSchema } = proof;
@@ -89,4 +69,4 @@ function createLearning({ store, stopLearned }) {
   return { set, checkReuse, learn };
 }
 
-module.exports = { createLearning, checkFields, countInputs, validateSkill, readSkill };
+module.exports = { createLearning, checkFields, countInputs, readSkill };

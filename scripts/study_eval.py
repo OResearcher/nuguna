@@ -228,7 +228,7 @@ def electron_path(modules: Path) -> Path:
 
 
 @contextmanager
-def desktop(tmp: Path, modules: Path):
+def desktop(tmp: Path, modules: Path, *, learning: bool = False):
     """The app's server and its Electron side. Yields (app, workspace, child process)."""
     from easyread.app import config
     from easyread.library.store import Workspace
@@ -250,7 +250,8 @@ def desktop(tmp: Path, modules: Path):
         app.base = f"http://127.0.0.1:{httpd.server_port}"
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         env = {**os.environ, "NUGUNA_ROOM_KEY": app.room_key, "STUDY_EVAL_BASE": app.base,
-               "STUDY_EVAL_HOME": str(tmp), "STUDY_EVAL_MODULES": str(modules)}
+               "STUDY_EVAL_HOME": str(tmp), "STUDY_EVAL_MODULES": str(modules),
+               "STUDY_EVAL_LEARNING": "1" if learning else "0"}
         env.pop("ELECTRON_RUN_AS_NODE", None)
         child = subprocess.Popen(owned([str(exe), str(Path(__file__).with_suffix(".cjs"))]), cwd=ROOT, env=env)
         try:
