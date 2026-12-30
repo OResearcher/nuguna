@@ -217,6 +217,8 @@
       result(cell) {
         if (!cell.result) return node("p", "bd-missing", esc(t("数据格式有误")));
         const box = node("div");
+        /* 숨은 보드 검사（quiet）에서는 대표 화면만 그리고 실험을 열 수 없다 */
+        if (cell.result.kind === "artifact") { root.StudyBoardArtifact.mount(box, cell.result, t, { live: !opts.quiet, report: (message) => report(cell.line, message) }); return box; }
         if (cell.result.kind !== "picture") { root.StudyBoardResult.mount(box, cell.result, t); return box; }
         const { figure, lines } = Picture.figure(cell.result, { line: cell.line, tex: (at, text) => writeTex(at, text, false, env) }, report);
         pictures.push({ box: figure, cell: { lines } });

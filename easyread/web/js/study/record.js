@@ -51,6 +51,10 @@
         const language = { python: "Python", javascript: "JavaScript" }[r.language];
         return t("运行代码") + (language ? " · " + language : "");
       },
+      workspace: () => ({
+        list: t("查看工作区文件"), read: t("读取工作区文件"), write: t("编写实验代码"), remove: t("删除工作区文件"), reset: t("清空工作区"),
+        load: t("载入已有实验"), packages: t("查看可用的库"), preview: t("预览实验"), publish: t("完成实验"),
+      })[r.action] || t("使用工作区"),
       problem: () => t("读了题目"), help: () => t("查讲解的写法"), calc: () => (r.n ? t("验算 {n} 行", { n: r.n }) : t("验算")),
       edit: () => (r.whole ? t("写出讲解") : t("修改讲解")), look: () => t("看画出来的样子"), finish: () => (r.back ? t("想收尾，又被要求再看看") : t("做完了")), said: () => t("AI 的话"),
     }[r.do];
