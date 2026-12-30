@@ -52,6 +52,7 @@
         return t("运行代码") + (language ? " · " + language : "");
       },
       workspace: () => ({
+        search: t("查找工具和实验"), fork: t("复制实验到工作区"),
         list: t("查看工作区文件"), read: t("读取工作区文件"), write: t("编写实验代码"), remove: t("删除工作区文件"), reset: t("清空工作区"),
         load: t("载入已有实验"), packages: t("查看可用的库"), preview: t("预览实验"), publish: t("完成实验"),
       })[r.action] || t("使用工作区"),

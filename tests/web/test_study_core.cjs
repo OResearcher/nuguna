@@ -75,6 +75,11 @@ test("작업 상태 글: 대기는 앞에 몇 개, 하는 중은 몇 분째와 �
   assert.equal(S.typical(jobs, "scan"), 0);
   assert.equal(S.jobStatus(jobs[3], jobs, false, Date.parse(T("12:40"))), "进行中 · 已 2 分 40 秒 · 通常约 4 分钟");
   assert.equal(S.jobStatus(jobs[3], jobs, true, Date.parse(T("12:40"))), "已 2 分 40 秒 · 通常约 4 分钟");
+  for (const [stage, expected] of Object.entries({
+    search: "查找工具和实验", fork: "复制实验到工作区", write: "编写实验代码", preview: "预览实验", publish: "保存实验"
+  })) {
+    assert.equal(S.jobStatus({ state: "running", stage: "workspace-" + stage }, [], true), expected);
+  }
   assert.equal(S.jobStatus(jobs[4], jobs), "排队中 · 下一个就轮到");  // 우선순위 1이 먼저
   assert.equal(S.jobStatus(jobs[6], jobs), "排队中 · 前面还有 1 个");
   assert.equal(S.jobStatus(jobs[5], jobs, true), "前面还有 2 个");  // 미리 만드는 설명은 맨 뒤

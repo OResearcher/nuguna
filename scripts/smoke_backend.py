@@ -43,6 +43,11 @@ def probe_board(exe: Path, home: Path) -> None:
         root = exe.parent / "_internal" / "easyread"
         cards = sorted((root / "study" / "board" / "cards").glob("*.md"))
         assert len(cards) >= 10 and (root / "web" / "vendor" / "study-plot.js").is_file(), f"카드 {len(cards)}장만 담겼다: {root}"
+        for name in ("animation", "model", "game"):
+            assert (root / "study" / "board" / "cards" / f"lab-{name}.md").is_file(), name
+        for name in ("projectile-motion", "fourier-series", "gear-model", "sorting-game"):
+            sample = root / "web" / "study-templates" / f"{name}.json"
+            assert json.loads(sample.read_text(encoding="utf-8"))["files"]["main.js"], name
     done = subprocess.run([str(exe), "--study-calc"], cwd=home, env=dict(os.environ, PYTHONUTF8="1"), input=json.dumps({"lines": ["diff(x^2, x)"]}),
                           capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert done.returncode == 0 and "2*x" in done.stdout.replace(" ", ""), done.stderr[-3000:] or done.stdout[-3000:]
