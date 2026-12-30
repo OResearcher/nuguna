@@ -152,6 +152,10 @@ Ask the AI to show a calculation as a table or line chart, or use a tool that dr
 
 Open **Tool library** from Code execution, the problem list or the **⋯** menu in an explanation. When the explanation is idle, choose **Create in explanation**, or open a tool and choose **Ask AI to use this tool**. Review and edit the draft before submitting it to regenerate the explanation.
 
+**Let AI learn reusable tools** is off by default. In the desktop Tool library, enable it and allow the language you need under Code execution. While answering a workbook question with an explanation, the AI can keep a general calculation tool after checking at least two distinct inputs. Ask it to calculate synchronous speed for several frequencies and pole counts, then try another problem. The AI decides whether to keep the tool. You can still explicitly ask it to save a tool.
+
+Open a learned tool to check its source, purpose, method and cautions. The desktop stores these locally. A model you use later may receive the tool name, input fields and notes across workbooks. Avoid private details. Turn learning off to hide learned tools from AI suggestions and AI use while keeping them available to you. You can also disable or remove individual tools. Before returning to 1.30, turn learning off and remove all learned tools because the older library cannot read the extra fields.
+
 **AI tool suggestions** helps you choose between an existing tool, a new tool and a sequence of tools.
 
 1. Describe the calculation, including the input, units and expected output. From an explanation, **Use current problem** copies the problem text into the editable field. Check it before sharing. **Find local tools** searches your device without contacting the model.

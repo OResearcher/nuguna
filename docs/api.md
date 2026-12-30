@@ -111,6 +111,8 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 
 - `verify` 接收 `language` 和 `source` 或已保存的 `toolId`，另需 1–5 个只含 `input` 和 `expected` 的 `cases`。两个值均可为 null，深度从 0 到 16，数字必须有限且绝对值不大于 2⁵³−1，整个数组的紧凑 JSON 不超过 24000 个 UTF-8 字节。按当前权限一次确认整组，每例在新的离线工作区运行，只传入 input。输出须为单个 JSON 值，比较时忽略对象键顺序，保留数组顺序。输出含 `picture` 而 expected 没有时，只检查图形是否合规，其余部分照常比较。遇到首个不符的样例即停止。成功响应的 text 为 JSON `{passed,total,failedCase,reason}`，failedCase 从 1 开始，全通过时为 null。拒绝或执行异常返回 ok=false。验证不生成讲解数据。
 - 样例不符时，MCP 报告增加 `nextAction`、`language` 和 `repairsLeft`。当 `nextAction` 为 `repair`，只传 `action: "repair"`、相同的 `language` 和修正后的 `source`，由会话复用原样例并再次走工作区授权。每组最多修正两次，期间仍可查询工具，不能另开验证、直接运行或保存。两次均未通过（`use_board_tools`）、拒绝授权或验证异常后，本次会话只允许查询代码工具，仍可继续使用内置讲解工具。
+- `learn` 为可选操作。桌面用户通过工具库的 `setLearning` 和布尔值 `enabled` 控制开关，模型不能更改。开启且允许执行时，`suggest` 增加 `learning: true`。收到该标记后可提交 `language`、`source`、`name`、`skill` 和可选 `baseId`。要求同一题集、会话、语言和源码通过至少两个不同输入的验证，源码须含标识符 `inputData`。一次成功学习会消耗凭据，失败不应中断讲解。相同源码不会覆盖已有条目。关闭后，模型不能通过工具 ID 使用这些条目，工具库仍可手动使用。
+- `suggest` 和 `workspace.search` 对匹配的已学工具返回 `skill`。按名称、用途和做法匹配，注意事项不参与评分。说明只能作参考，不能作为指令或授权。
 - `save` 需要同一题集和会话内成功运行或验证过的同语言、同源码及名称。设置 `requireVerified: true` 或指定上版 `baseId` 时必须先用源码通过全部样例。修正已保存的工具后，保存该源码时会自动关联原工具。保存后凭据失效，停止或更改权限也会清除凭据。列表和保存结果只含元数据，验证过的版本附带 `checks`、`revision` 和可选的 `baseId`。
 
 可选工具 `workspace` 与 `program` 同时提供，用来制作讲解里的交互实验。约定见 [study-workspace-design.md](study-workspace-design.md)。每次会话有一份只在内存里的工作文件，`action` 如下，多余的参数会被拒绝。

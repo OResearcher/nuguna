@@ -5,7 +5,7 @@ import hashlib
 import json
 from dataclasses import dataclass, field
 
-from . import runtime
+from . import learning, runtime
 
 MAX_REPAIRS = 2
 
@@ -31,10 +31,12 @@ class RepairLoop:
         self.stopped = False
         self.crashes = 0
         self.revised: dict[tuple[str, bytes], str] = {}
+        self.general: set[tuple[str, bytes]] = set()  # Verified sources that may be learned.
 
     def _stop(self):
         self.pending = None
         self.revised.clear()
+        self.general.clear()
         self.stopped = True
 
     def _prepare(self, work):
@@ -57,12 +59,16 @@ class RepairLoop:
             return {**work, "action": "verify", "cases": attempt.cases}
         if action == "repair":
             raise runtime.Error("Repair requires a pending verification mismatch")
-        if action == "save" and self.revised:
+        if action == "learn" and _identity(work) not in self.general:
+            raise runtime.Error(f"learn needs this exact source, reading inputData, to pass verify with at least "
+                                f"{learning.MIN_INPUTS} different inputs first. Learning is optional; continue the answer.")
+        if action in ("save", "learn") and self.revised:
             base = self.revised.get(_identity(work))
             if base:
                 if work.get("baseId", base) != base:
                     raise runtime.Error("Save the correction against the original tool")
-                return {**work, "baseId": base, "requireVerified": True}
+                kept = {**work, "baseId": base}
+                return {**kept, "requireVerified": True} if action == "save" else kept
         return work
 
     def execute(self, request, dispatch, note):
@@ -70,11 +76,14 @@ class RepairLoop:
         verifying = work["action"] == "verify"
         retry = False
         if verifying:
+            if "source" in work:
+                self.general.discard(_identity(work))
             note(caseCount=len(work["cases"]), attempt=self.pending.attempts if self.pending else 0)
         try:
             response = dispatch(work)
             if isinstance(response, dict) and response.get("blocked") is True:
-                self._stop()
+                if work["action"] != "learn":  # Learning is a bonus; its refusal must not end calculations.
+                    self._stop()
                 raise runtime.Error(response.get("text") or "Program permission denied")
             # A saved tool is known to work, so a crash means the example had the wrong shape.
             if verifying and work.get("toolId") and isinstance(response, dict) and response.get("crashed") is True:
@@ -90,6 +99,8 @@ class RepairLoop:
             if report["failedCase"] is None:
                 if self.pending and self.pending.base:
                     self.revised[_identity(work)] = self.pending.base
+                if "source" in work and learning.general(work["source"], work["cases"]):
+                    self.general.add(_identity(work))
                 self.pending = None
                 return text
             if self.pending is None:

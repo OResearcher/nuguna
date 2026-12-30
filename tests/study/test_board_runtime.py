@@ -607,7 +607,7 @@ class ProgramToolTest(Base):
         with mock.patch.dict(os.environ, {runtime.ENV: "1"}):
             program = next(d for d in mcp_server.defs() if d["name"] == "program")
             props = program["inputSchema"]["properties"]
-            self.assertEqual(props["action"]["enum"], ["list", "run", "save", "verify", "suggest", "repair"])
+            self.assertEqual(props["action"]["enum"], ["list", "run", "save", "verify", "suggest", "repair", "learn"])
             self.assertEqual(props["task"]["maxLength"], runtime.MAX_TASK)
             cases = props["cases"]
             self.assertEqual((cases["type"], cases["minItems"], cases["maxItems"]),

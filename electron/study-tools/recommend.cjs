@@ -3,8 +3,12 @@
 // Recommends tool metadata only. The caller owns permission filtering,
 // presentation and any decision to run a tool.
 
+const { readSkill } = require("./learning.cjs");
+
 const DEFAULT_LIMIT = 5;
 const MAX_LIMIT = 10;
+// The name is the clearer sign, so the same word in a skill counts a little less.
+const SKILL_WEIGHT = 0.8;
 
 const LETTER = /\p{L}/u;
 const CJK = /[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
@@ -62,6 +66,37 @@ function tokenQuality(queryToken, toolToken) {
   return 0;
 }
 
+// Sentences hold many short words that merely begin or end another one.
+function skillQuality(queryToken, skillToken) {
+  const quality = tokenQuality(queryToken, skillToken);
+  const enough = CJK.test(skillToken) ? 2 : 3;
+  return quality === 1 || Math.min(tokenLength(queryToken), tokenLength(skillToken)) >= enough ? quality : 0;
+}
+
+// The caution says when not to use the tool, so its words never recommend it.
+function skillTokens(skill) {
+  return skill ? [...new Set(tokenize(`${skill.purpose} ${skill.method}`).filter(isMeaningful))] : [];
+}
+
+function wordScore(queryTokens, entry) {
+  const best = (tokens, quality) => tokens.reduce((most, token) => Math.max(most, quality(token)), 0);
+  let named = 0;
+  let exact = 0;
+  let combined = 0;
+  let matched = 0;
+  for (const queryToken of queryTokens) {
+    const name = best(entry.toolTokens, token => tokenQuality(queryToken, token));
+    const skill = best(entry.skillTokens, token => skillQuality(queryToken, token)) * SKILL_WEIGHT;
+    named += name;
+    if (name === 1) exact += 1;
+    combined += Math.max(name, skill);
+    if (name || skill) matched += 1;
+  }
+  // Sentences also share single words by chance. Unless the query is one word, two must agree.
+  const sum = matched >= Math.min(2, queryTokens.length) ? combined : named;
+  return Math.round(1000 * (sum / queryTokens.length) + 500 * (exact / queryTokens.length));
+}
+
 function publicMetadata(tool) {
   if (!tool || typeof tool !== "object" || Array.isArray(tool)) return null;
   if (typeof tool.id !== "string" || !tool.id) return null;
@@ -71,6 +106,8 @@ function publicMetadata(tool) {
   if (Number.isInteger(tool.checks) && tool.checks >= 1 && tool.checks <= 5) metadata.checks = tool.checks;
   if (Number.isSafeInteger(tool.revision) && tool.revision >= 1) metadata.revision = tool.revision;
   if (typeof tool.baseId === "string" && tool.baseId) metadata.baseId = tool.baseId;
+  const skill = tool.skill === undefined ? null : readSkill(tool.skill);
+  if (skill) metadata.skill = skill;
   return metadata;
 }
 
@@ -112,6 +149,7 @@ function recommendTools(tools, query, limit) {
       idKey: normalize(metadata.id).trim(),
       nameKey: normalizedKey(metadata.name),
       toolTokens: tokenize(metadata.name),
+      skillTokens: skillTokens(metadata.skill),
       checked: metadata.checks === undefined ? 0 : 1,
       revision: metadata.revision === undefined ? 1 : metadata.revision,
       family: metadata.id
@@ -137,24 +175,7 @@ function recommendTools(tools, query, limit) {
         relevance = 2500;
     }
     if (relevance < 1500 && queryTokens.length > 0) {
-      let sum = 0;
-      let exact = 0;
-      for (const queryToken of queryTokens) {
-        let best = 0;
-        for (const toolToken of entry.toolTokens) {
-          const quality = tokenQuality(queryToken, toolToken);
-          if (quality > best) best = quality;
-        }
-        if (best > 0) {
-          sum += best;
-          if (best === 1) exact += 1;
-        }
-      }
-      if (sum > 0) {
-        const tokenScore = Math.round(1000 * (sum / queryTokens.length) +
-          500 * (exact / queryTokens.length));
-        if (tokenScore > relevance) relevance = tokenScore;
-      }
+      relevance = Math.max(relevance, wordScore(queryTokens, entry));
     }
     if (relevance > 0) candidates.push({ entry, relevance });
   }

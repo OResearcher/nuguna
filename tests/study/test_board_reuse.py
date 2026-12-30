@@ -255,6 +255,19 @@ class SearchTest(ReuseBase):
         self.assertEqual({x["action"] for x in self.room.asked}, {"suggest"})
         self.assertEqual(self.room.sent, [])
 
+    def test_skill_is_bounded_data_and_only_returned_while_enabled(self):
+        skill = {"purpose": "Energy", "method": "Inductance in H", "caution": "Use amperes"}
+        tool = dict(TOOL, skill=skill, source="PRIVATE")
+        self.room.desktop.update(tools=[tool], learning=True)
+        session = self.open()
+        result = self.search(session, query="energy")
+        self.assertEqual(result["items"][-1]["skill"], skill)
+        self.assertNotIn("PRIVATE", str(result))
+        for enabled, data in [(False, skill), (True, dict(skill, method="a" * 161)), (True, None)]:
+            self.room.desktop.update(learning=enabled, tools=[dict(tool, skill=data)])
+            self.assertNotIn("program:" + TOOL["id"], self.refs(session, query="energy"))
+        self.assertNotIn("Inductance", str(session.trace.rows()))
+
     def test_without_words_only_what_can_be_copied_is_listed(self):
         self.template()
         s = self.open()
