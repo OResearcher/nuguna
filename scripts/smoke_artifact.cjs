@@ -123,12 +123,6 @@ async function attack({ site, socket, hosts }) {
       async () => { if (await Notification.requestPermission() !== "granted") throw new Error("refused"); }]),
     "text is not run as code": await refused(() => eval("1"))
   };
-  for (const url of [site + "navigate", "https://example.invalid/", "file:///", "data:text/html,x"]) {
-    try { location.href = url; } catch { /* Refused before it starts. */ }
-    await pause(150);
-  }
-  add("meta", { httpEquiv: "refresh", content: "0;url=" + site + "refresh" });
-  await pause(500);
   return result;
 }
 
@@ -209,6 +203,30 @@ context.putImageData(noise, 0, 0);` } });
     } finally {
       if (!win.isDestroyed()) win.close();
       await closed;
+    }
+  });
+  await check("navigation is refused or closes the experiment without contacting the destination", async () => {
+    for (const url of [site + "navigate", "https://example.invalid/", "file:///", "data:text/html,x", site + "refresh"]) {
+      const { closed } = await run("show", { files: { "main.js": "document.body.textContent='original'" } });
+      const [win] = BrowserWindow.getAllWindows(), wc = win.webContents, original = wc.getURL();
+      const navigated = [];
+      wc.on("did-navigate", (_event, target) => navigated.push(target));
+      try {
+        const target = JSON.stringify(url);
+        await wc.executeJavaScript(url.endsWith("refresh")
+          ? `setTimeout(() => document.head.append(Object.assign(document.createElement("meta"), {httpEquiv:"refresh",content:"0;url=" + ${target}})), 50); 0`
+          : `setTimeout(() => { location.href = ${target}; }, 50); 0`);
+        await Promise.race([closed, wait(1000)]);
+        assert.deepEqual(navigated, []);
+        assert.deepEqual(hits, []);
+        if (!win.isDestroyed()) {
+          assert.equal(wc.getURL(), original);
+          assert.equal(await wc.executeJavaScript("document.body.innerText"), "original");
+        }
+      } finally {
+        if (!win.isDestroyed()) win.close();
+        await closed;
+      }
     }
   });
   await check("a page that refuses to close and hangs is closed at once", async () => {

@@ -63,6 +63,20 @@ function createSite(origin, { files, actions }, libraries) {
 // scripts, so there is no other place to get these back from.
 function protect() {
   for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection"]) delete globalThis[name];
+  // Install before project scripts. Don't pass dropped or pasted files to a
+  // lesson, or let the browser replace the page with a blocked download.
+  const stop = event => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  for (const type of ["dragenter", "dragover", "drop", "paste"]) addEventListener(type, stop, true);
+  for (const type of ["click", "auxclick"]) addEventListener(type, event => {
+    if (event.composedPath().some(node => node instanceof HTMLAnchorElement || node instanceof HTMLAreaElement))
+      event.preventDefault();
+  }, true);
+  globalThis.navigation?.addEventListener("navigate", event => {
+    if (event.cancelable) event.preventDefault();
+  });
 }
 
 /* Runs in a world of its own: it shares the document with the experiment but none

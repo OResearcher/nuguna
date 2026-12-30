@@ -7,7 +7,7 @@
 })(typeof window !== "undefined" ? window : typeof self !== "undefined" ? self : this, function (root) {
   "use strict";
   const NS = "http://www.w3.org/2000/svg";
-  const MAX_IMAGE = 131072, MAX_ERROR = 300;
+  const MAX_IMAGE = 131072;
   const opening = new Map();  // 실험 id → 여는 중인 요청. 단계를 오가며 다시 그려도 창을 두 번 열지 않는다
   let serial = 0;
 
@@ -38,15 +38,21 @@
     let job = opening.get(item.id);
     if (!job) {
       job = Promise.resolve().then(() => root.easyreadDesktop.studyTools({ action: "openArtifact", artifact: item }))
-        .then((answer) => (answer?.ok === true ? { ok: true, text: "" } : { ok: false, text: reason(answer?.text) }), () => ({ ok: false, text: "" }))
+        .then(answer => ({ ok: answer?.ok === true, text: answer?.text }), () => ({ ok: false }))
         .finally(() => opening.delete(item.id));
       opening.set(item.id, job);
     }
     return job;
   }
-  function reason(text) {
-    const chars = typeof text === "string" ? Array.from(text.slice(0, MAX_ERROR * 4).replace(/\s+/g, " ").trim()) : [];
-    return chars.length > MAX_ERROR ? chars.slice(0, MAX_ERROR - 1).join("") + "…" : chars.join("");
+  function reason(text, t) {
+    switch (text) {
+      case "Programs disabled": case "Language disabled": return t("打开实验需要在代码权限中允许 JavaScript。");
+      case "Permission declined": return t("未获运行许可。");
+      case "Program capacity reached. Try again later.": return t("请先关闭一个实验窗口，再试一次。");
+      case "Program timed out": return t("实验启动超时，请重试。");
+      case "Program cancelled": case "The experiment closed its window": return t("实验已停止。");
+      default: return t("没能打开实验。请重试或让 AI 检查实验。");
+    }
   }
 
   function opener(item, t, titleId, live) {
@@ -67,7 +73,7 @@
       const { ok, text } = await open(item);
       busy(false);
       if (ok) say(t("实验已在新窗口打开。"), false);
-      else say(text ? t("没能打开实验：{error}", { error: text }) : t("没能打开实验。请检查代码权限后重试。"), true);
+      else say(reason(text, t), true);
     };
     button.addEventListener("click", () => { if (button.getAttribute("aria-disabled") !== "true") follow(); });
     if (opening.has(item.id)) follow();

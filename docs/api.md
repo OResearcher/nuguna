@@ -123,6 +123,10 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 - 桌面端返回 `blocked: true` 后，本次会话不再发送预览，其他工具照常可用。
 - 工作记录只写动作、数量和结果 ID，不写源码、截图和控制台内容。
 
+桌面主进程通过原有的 `studyTools({action:"openArtifact", artifact})` IPC 打开已保存的实验。该调用只接受来自桌面标签页外壳的请求。成功时返回 `{ok:true}`，失败时返回 `{ok:false,text}`。拒绝授权、关闭执行或禁用 JavaScript 时还返回 `blocked:true`。预览成功时返回 `{ok:true,image,text}`，其中 `image` 为不带前缀的 Base64 JPEG，最多 131072 个字符。
+
+预览和打开都检查当前 JavaScript 权限，始终在独立的离线环境里运行。预览队列最多接收 8 项，同时运行 2 项，另可打开 4 个实验窗口。授权后启动和预览的时限为 20 秒。预览中的控制台错误会阻止发布。显示给读者的窗口在启动后不再计时，关闭窗口、更改权限或停止程序都会结束执行。
+
 做讲解由 AI 边写边看：它用 `problem`、`help`、`edit`、`look`、`calc`、`finish` 六个工具修改一份讲解稿，`look` 把稿子画出来的样子以图片返回，看过每一步才能 `finish`。设计见 [study-board-design.md](study-board-design.md)。书上或用户指定的答案与 AI 自己算出的不一致时，讲解里会写明。
 
 题集模式的任务是 `{"id", "kind": "scan"|"lesson", "key", "state": "queued"|"running"|"done"|"error"|"cancelled", "error", "model", "at", "started", "done_at", "prio"}`。`at` 是提交时间，`started` 是开始执行的时间（排队时为空），`prio` 越小越先执行（讲解 1、找题 2、预先生成的讲解 3）。讲解任务另带 `stage`（现在在做什么）、`done` 和 `total`（看过的步数和全部步数）、`request`。同一 `kind` 和 `key` 在排队或运行时不会重复建立，直接返回原任务。`model` 取“问 AI”模型名单（`GET /api/chat/models`）里的 `id`，为空用设置里这一用途的模型（`chat.study`，见该接口的 `study`），再没有就用默认模型；任务的 `role` 是 `scan`（找题）或 `lesson`（讲解）。题集模式的问 AI 用 `POST /api/p/<id>/chat`（带 `study`）。`effort` 为空表示默认，不被该模型接受的值返回 400。

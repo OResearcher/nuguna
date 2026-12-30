@@ -80,13 +80,14 @@ function openPage(session, contents, html) {
       element.dispatchEvent(new Event("load"));
     } }
   });
+  const events = new EventTarget();
   const context = vm.createContext({ document, Document, Element, HTMLElement, HTMLInputElement, HTMLSelectElement, HTMLTextAreaElement,
-    Event, MouseEvent: Event, RTCPeerConnection: class {},
+    Event, MouseEvent: Event, RTCPeerConnection: class {}, addEventListener: events.addEventListener.bind(events),
     // The page waits for things to settle. A test need not.
     setTimeout: (done, ms) => setTimeout(done, ms / 50), requestAnimationFrame: setImmediate,
     webkitRTCPeerConnection: class {}, fetch: path => session.request(contents.url + path.slice(1)),
     log: (level, message, sourceId = "", lineNumber = 0) => contents.emit("console-message", { level, message, sourceId, lineNumber }) });
-  return { html, loads, seen, context };
+  return { html, loads, seen, context, events };
 }
 
 class Contents extends EventEmitter {
@@ -231,6 +232,12 @@ test("the page is sandboxed, may load only its own files and has no WebRTC or fi
   assert.doesNotMatch(page.html, /<script/);
   assert.equal(page.context.RTCPeerConnection, undefined);
   assert.equal(page.context.webkitRTCPeerConnection, undefined);
+  for (const type of ["drop", "dragenter", "dragover", "paste"]) {
+    let delivered = false;
+    page.events.addEventListener(type, () => { delivered = true; });
+    assert.equal(page.events.dispatchEvent(new Event(type, { cancelable: true })), false);
+    assert.equal(delivered, false, type);
+  }
   assert.deepEqual(commands, ["attach 1.3", "Page.enable", 'Page.setInterceptFileChooserDialog {"enabled":true,"cancel":true}']);
 });
 

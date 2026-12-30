@@ -92,15 +92,15 @@ test("누르면 계약대로 한 번만 부르고, 여는 동안 다시 그려�
 
 test("실패하면 까닭을 읽어 주고 다시 누를 수 있다. IPC 의 오류 글은 보이지 않는다", async () => {
   const answers = [async () => ({ ok: false, text: "<b>실행이\n꺼져 있어요</b>" }), async () => { throw new Error("Error invoking remote method"); }, async () => null,
-    async () => ({ ok: false, text: "x".repeat(5000) }), async () => ({ ok: true })];
+    async () => ({ ok: false, text: "x".repeat(5000) }), async () => ({ ok: false, text: "Language disabled" }),
+    async () => ({ ok: false, text: "Program capacity reached. Try again later." }), async () => ({ ok: true })];
   const { show } = load(() => answers.shift()()), { host } = show(item()), [button] = tag(host, "button"), said = [];
   while (answers.length) { button.fire("click"); await flush(); said.push(status(host).textContent); assert.equal(button.attrs["aria-disabled"], undefined);
     assert.equal(status(host).attrs.class, answers.length ? "br-issue ba-error" : "br-sr"); }
-  assert.equal(said[0], "没能打开实验：<b>실행이 꺼져 있어요</b>");
-  assert.equal(said[1], "没能打开实验。请检查代码权限后重试。");
-  assert.equal(said[2], said[1]);
-  assert.ok(said[3].length < 320);
-  assert.equal(said[4], "实验已在新窗口打开。");
+  assert.deepEqual(said.slice(0, 4), Array(4).fill("没能打开实验。请重试或让 AI 检查实验。"));
+  assert.equal(said[4], "打开实验需要在代码权限中允许 JavaScript。");
+  assert.equal(said[5], "请先关闭一个实验窗口，再试一次。");
+  assert.equal(said[6], "实验已在新窗口打开。");
 });
 
 test("데스크톱이 아니면 단추 없이 그림과 설명, 여는 곳만 알린다", () => {

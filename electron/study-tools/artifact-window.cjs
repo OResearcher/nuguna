@@ -77,6 +77,13 @@ function createArtifactWindows({ open = openIsolated, libraries = createLibrarie
       const loaded = await race(Promise.all(project.libraries.map(libraries.load)));
       room.serve(createSite(room.origin, project, loaded));
       await race(win.loadURL(room.origin));
+      // Chromium can replace a sandboxed document with an error page before
+      // will-navigate when its connection allowlist rejects the destination.
+      wc.on("did-start-navigation", event => {
+        // Stopping or destroying the frame inside this callback is unsafe.
+        if (event.isMainFrame && !event.isSameDocument)
+          setImmediate(() => room.end("The experiment tried to leave its page"));
+      });
       await race(refuseFiles(wc.debugger));
       await race(wc.executeJavaScript(`(${protect})()`));
       log = watchConsole(room);
