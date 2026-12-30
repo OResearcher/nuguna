@@ -61,7 +61,7 @@ def change(ws, pid: str, result, on) -> list[str]:
     return shared(ws, pid)
 
 
-def others(ws, pid: str) -> tuple[dict[str, dict], bool]:
+def others(ws, pid: str, only: str | None = None) -> tuple[dict[str, dict], bool]:
     """Experiments shared by the other problems of this book, by content id, and whether some lessons were not read."""
     found = []
     for path in store.root(ws).glob("p*/" + FILE):
@@ -74,9 +74,14 @@ def others(ws, pid: str) -> tuple[dict[str, dict], bool]:
     out: dict[str, dict] = {}
     for _, other in found[:MAX_LESSONS]:
         allowed = _allowed(ws, other)
+        if only is not None and only not in allowed:
+            continue
         try:
             have = _experiments(ws, other) if allowed else {}
         except ValueError:  # Another problem's damaged lesson must not stop this one.
             continue
-        out.update({x: have[x] for x in allowed if x in have})
+        if only is not None and only in have:
+            return {only: have[only]}, False
+        if only is None:
+            out.update({x: have[x] for x in allowed if x in have})
     return out, len(found) > MAX_LESSONS

@@ -62,10 +62,10 @@ def _line(value, limit: int) -> str:
     return value.strip()
 
 
-def templates() -> dict[str, dict]:
+def templates(only: str | None = None) -> dict[str, dict]:
     paths = sorted(TEMPLATES.glob("*.json")) if TEMPLATES.is_dir() else []
     named = [p for p in paths if _TEMPLATE_ID.fullmatch(p.stem)][:MAX_TEMPLATES]
-    return {p.stem: item for p in named if (item := _template(p))}
+    return {p.stem: item for p in named if (only is None or p.stem == only) and (item := _template(p))}
 
 
 # ---------- matching ----------
@@ -141,7 +141,15 @@ class Shelf:
         kind, _, key = ref.partition(":") if isinstance(ref, str) else ("", "", "")
         if kind not in EXPERIMENTS:
             raise Error("ref must be a template, saved or shared ref from search. Cards are read with help, and program tools run with program.")
-        item = next((x for k, i, x in self._experiments()[0] if (k, i) == (kind, key)), None)
+        # A direct copy reads only its own source. A template never needs a scan of the learner's book.
+        if kind == "template":
+            item = templates(only=key).get(key)
+        elif kind == "saved":
+            item = self._saved().get(key)
+            if item and item["kind"] != "artifact":
+                item = None
+        else:
+            item = share.others(self._ws, self._pid, only=key)[0].get(key)
         if item is None:
             raise Error(f"there is no such {kind} experiment to copy, or it is no longer shared. Use search again.")
         return item

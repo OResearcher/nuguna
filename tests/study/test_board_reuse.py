@@ -170,7 +170,8 @@ class ForkTest(ReuseBase):
     def test_a_template_is_copied_without_running_and_needs_its_own_preview(self):
         self.template()
         s = self.open()
-        got = json.loads(self.ok(s, "fork", ref="template:rotating-field")["text"])
+        with mock.patch.object(share, "others", side_effect=AssertionError("unexpected book scan")):
+            got = json.loads(self.ok(s, "fork", ref="template:rotating-field")["text"])
         self.assertEqual([x["name"] for x in got["files"]], sorted(FILES))
         self.assertEqual((got["libraries"], got["actions"]), (["three"], [{"type": "click", "id": "swap"}]))
         self.assertNotIn("SOURCE-MARK", json.dumps(got))
