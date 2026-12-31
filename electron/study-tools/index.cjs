@@ -8,6 +8,7 @@ const { createArtifactWindows } = require("./artifact-window.cjs");
 const { createVideos } = require("./artifact-video.cjs");
 const { runWorkspace } = require("./workspace.cjs");
 const { runHost, hostReady } = require("./host.cjs");
+const { connectSkills } = require("./skill-bridge.cjs");
 const { createStore } = require("./store.cjs");
 
 async function host(options) {
@@ -90,28 +91,32 @@ function registerStudyTools({ app, ipcMain, dialog, trustedWindow, getWindow, jo
       properties: ["showOverwriteConfirmation", "createDirectory"] });
     return canceled ? "" : filePath;
   }
+  const skills = connectSkills({ app, store, dialog, getWindow, enabled });
   const windows = createArtifactWindows();
-  const videos = createVideos({ store, confirm, enabled, chooseFile,
+  const videos = createVideos({ store, confirm, enabled, chooseFile, onSaved: skills.video,
     windows: { record: options => windows.record({ ...options, title: words()[15] + " · " + options.title }) },
     record: (language, mode, status) => store.record({ time: Date.now(), language, mode, status })
       .catch(() => console.warn("Could not save program history")) });
   // New permissions end a running video, also one that began while they were being saved.
   const setPolicy = async policy => {
+    skills.reset();
     videos.stop();
     try { return await store.setPolicy(policy); } finally { videos.stop(); }
   };
   const engine = createEngine({ store: { ...store, setPolicy }, workspace: runWorkspace, experiments: windows,
     host: options => host({ ...options, jobBackend, runtimePath: getRuntimePath?.() }),
     installed: language => hostReady(language, getRuntimePath?.()), confirm, enabled });
+  const execute = skills.wrap(engine.execute);
   ipcMain.handle("nuguna:study-tools", async (event, request) => {
     trustedWindow(event);
     if (new URL(event.senderFrame.url).pathname !== shellPath) throw new Error("Not the desktop shell");
+    if (skills.handles(request?.action)) return skills.manage(request);
     if (videos.handles(request?.action)) return videos.request(request);
-    if (request?.action === "stop") videos.stop();
+    if (request?.action === "stop") { skills.reset(); videos.stop(); }
     const answer = await engine.settings(request);
     // The settings page counts what it can stop.
     return Number.isInteger(answer?.running) ? { ...answer, running: answer.running + videos.running() } : answer;
   });
-  return { ...engine, stop() { videos.stop(); engine.stop(); } };
+  return { ...engine, execute, stop() { skills.reset(); videos.stop(); engine.stop(); } };
 }
 module.exports = { registerStudyTools };

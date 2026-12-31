@@ -156,6 +156,10 @@ Open **Tool library** from Code execution, the problem list or the **⋯** menu 
 
 Open a learned tool to check its source, purpose, method and cautions. The desktop stores these locally. A model you use later may receive the tool name, input fields and notes across workbooks. Avoid private details. Turn learning off to hide learned tools from AI suggestions and AI use while keeping them available to you. You can also disable or remove individual tools. Before returning to 1.30, turn learning off and remove all learned tools because the older library cannot read the extra fields.
 
+**Reusable skills** in the desktop **Tool library** has a separate switch, **Let AI save and reuse skills**, off by default. Enable it and allow JavaScript under Code execution. Ask for a 3D experiment with a slider and have the AI check both the initial view and the changed view. Publishing a working experiment can save a method automatically. Saving a WebM can add recording advice. To also collect methods from newly learned calculation tools, enable tool learning.
+
+Try asking how to apply a saved method to a different problem. Search by purpose or filter by General, 3D or Video. Inspect the steps, caution and check before sharing an exported `SKILL.md`. The app keeps the files locally. The selected model may receive their contents across workbooks. Turning the switch off stops new AI access and collection while retaining the files. Disable or delete individual skills to exclude them. Exported copies remain separate.
+
 **AI tool suggestions** helps you choose between an existing tool, a new tool and a sequence of tools.
 
 1. Describe the calculation, including the input, units and expected output. From an explanation, **Use current problem** copies the problem text into the editable field. Check it before sharing. **Find local tools** searches your device without contacting the model.

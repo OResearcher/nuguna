@@ -32,7 +32,7 @@ async function writeVideo(file, data, check) {
   }
 }
 
-function createVideos({ store, confirm, record, windows, chooseFile, enabled = () => true, encoder = openEncoder, limitMs = 30000 }) {
+function createVideos({ store, confirm, record, windows, chooseFile, onSaved, enabled = () => true, encoder = openEncoder, limitMs = 30000 }) {
   let current = null; // One at a time: a recording takes the reader's attention and two windows.
   function check(job) {
     if (job.controller.signal.aborted || !enabled()) throw new Error("Program cancelled");
@@ -43,7 +43,11 @@ function createVideos({ store, confirm, record, windows, chooseFile, enabled = (
     const time = timeoutMs + limitMs + 10000, video = await encoder({ signal, timeoutMs: time });
     try {
       const length = await windows.record({ project, title: project.title, signal, timeoutMs: time, limitMs, stop: job.stop.signal,
-        add: video.add, progress: elapsed => Object.assign(job, { stage: "recording", elapsed }) });
+        add: video.add, progress: elapsed => {
+          // Expect about 42 ms at 24 fps. Keep only an indication of repeated long stalls.
+          if (job.stage === "recording" && elapsed - job.elapsed >= 200) job.stalls++;
+          Object.assign(job, { stage: "recording", elapsed });
+        } });
       job.stage = "saving";
       return await video.finish(length);
     } finally {
@@ -54,7 +58,7 @@ function createVideos({ store, confirm, record, windows, chooseFile, enabled = (
   async function save({ ticket, artifact }) {
     if (typeof ticket !== "string" || !ticketForm.test(ticket)) return { ok: false, text: "Invalid video request" };
     if (current) return { ok: false, text: "Video export in progress" };
-    const job = current = { ticket, stage: "waiting", elapsed: 0, controller: new AbortController(), stop: new AbortController() };
+    const job = current = { ticket, stage: "waiting", elapsed: 0, stalls: 0, controller: new AbortController(), stop: new AbortController() };
     try {
       const project = checkedArtifact(artifact);
       check(job);
@@ -72,6 +76,11 @@ function createVideos({ store, confirm, record, windows, chooseFile, enabled = (
           throw new Error("The video could not be saved");
         });
       });
+      // Only a completed write is evidence. An optional note must never make a saved video fail.
+      if (onSaved && !job.controller.signal.aborted) {
+        try { await onSaved(project, { stalled: job.stalls >= 2 }); }
+        catch { console.warn("Could not remember video technique"); }
+      }
       return { ok: true };
     } catch (error) {
       return failure(error, job);

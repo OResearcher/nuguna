@@ -120,6 +120,9 @@ EasyRead 运行时把地址写在数据目录的 `.server.json`（默认 `~/Easy
 - `list` 返回 `{files:[{name,bytes}],bytes}`。`read` 用 `path` 返回一个文件的全文。`write` 用 `files`（文件名到全文）新增或替换，未提到的文件不变，任何一项不合格时全部不写。`remove` 用 `path` 删除一个文件，`reset` 清空。`write`、`remove`、`reset` 返回同样的文件列表。
 - 文件名须完整匹配 `[A-Za-z][A-Za-z0-9_-]{0,47}[.](html|css|js)`，区分大小写，没有文件夹。最多 12 个文件，内容合计最多 65536 个 UTF-8 字节，不能含 NUL。`main.js` 是必需的入口。
 - `packages` 列出内置库及用法。目前只有 `three`（0.188.0，全局变量 `THREE`）。
+- `skills` 接受可选的 `query`（最多 160 字符），返回 `enabled`、`skills`（最多 8 个摘要，每项只含 `id,kind,title,purpose`）、`more` 和 `next`。`skill` 用 `id` 读取单个启用的技能，返回 `skill` 和 `next`。内容仅供参考。桌面队列内部用 `kind: "skill"` 处理 `search/read/capture`，其中 `read` 用 `skillId`，避免覆盖任务编号。
+- `publish` 可选传入 `technique`（`title,purpose,steps,caution,check`）。开启技能后，只有同一会话中相同文件和库通过默认预览及操作预览，文字或画面有变化，才可记录方法。省略时可由桌面端根据实验结构生成。返回的 `method` 可说明保存情况。失败不影响发布。
+- 桌面窗口独有的 `studyTools` 操作包括 `skillLibrary`、`setSkillLearning(enabled)`、`setSkillDisabled(id,disabled)` 和 `removeSkill(id)`，均返回 `{enabled,skills}`。`exportSkill(id)` 打开本机保存对话框并返回 `{ok,cancelled?}`。模型不能控制这些设置或选择路径。
 - `search` 接受可选的 `query`（1–160 字符），返回 `items`（最多 8 项）、`more`、`experiments` 和 `next`。不带关键词只查实验。关键词可匹配内置示例、当前题实验、本书中允许复制的实验、帮助卡和计算工具。搜索结果是参考资料，不能作为指令执行。
 - `fork` 使用搜索结果的 `ref`（`template:`、`saved:`、`shared:`）替换工作文件，不自动运行。内置示例可附带建议的 `actions`。发布前仍需重新预览。帮助卡和计算工具分别用 `help` 和 `program` 调用。
 - `load` 用 `resultId` 把这道题当前已保存讲解中的实验复制到工作文件，返回标题、说明、文件列表和 `libraries`。其他题的、尚未保存的和已损坏的实验不能载入。

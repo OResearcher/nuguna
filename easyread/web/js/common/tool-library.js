@@ -106,6 +106,7 @@
         button("plan", t("AI 推荐工具"), "line") +
         button("new", t("新建工具"), "line") +
         button("flows", t("工具组合"), "line") +
+        (skills ? button("skills", t("可复用技能"), "line") : "") +
         button("import", t("导入工具"), "line") + '<input type="file" hidden accept=".json" id="tlFile">' +
         (draft ? button("ask", t("在讲解中制作工具"), "line", !allowed("python") && !allowed("javascript")) : "") +
         (snap.canUndoRemove ? button("undoRemove", t("撤销移除"), "line") : "")) + learning.panel(snap) +
@@ -203,6 +204,7 @@
         return catalog;
       } });
     const author = PR.toolAuthor.create({ $, page, say, task, button, actions, hint, back, policy, allowed, editor, readDraft, finish });
+    const skills = PR.skillLibrary?.create({ $, page, say, task, button, actions, hint, back });
     const planner = PR.toolPlan.create({ $, page, say, task, leave, button, actions, hint, back, policy, allowed,
       example, readCases, problemText, author, flows, detail, markDirty: () => { dirty = true; } });
     function editor(data, revision = false, generated = false) {
@@ -302,7 +304,7 @@
       if (e.target.closest("#tlInputs") && $("#tlLive").checked) preview.changed(true);
     });
     dialog.addEventListener("input", e => {
-      if (e.target.closest("#tlFlowRun, #tlReplan")) return;
+      if (skills?.input(e.target) || e.target.closest("#tlFlowRun, #tlReplan")) return;
       if ($("#tlPlanReview")) planner.invalidate();
       if ($("#tlAuthor")) author.invalidate();
       if (e.target.id === "tlSearch") { query = e.target.value; rows(); }
@@ -314,6 +316,7 @@
       if (e.target.id === "tlSource" && previousId) updateEditor();
     });
     dialog.addEventListener("change", e => {
+      if (skills?.change(e.target)) return;
       if (e.target.id === "tlLearning") task(() => setLearning(e.target));
       if (e.target.id === "tlLang") {
         const source = $("#tlSource");
@@ -341,6 +344,7 @@
       if (key === "close" && cancelTask) return cancelTask();
       if (busy) return;
       if (key.startsWith("flow")) return flows.click(key, b);
+      if (key.startsWith("skill")) return skills.click(key, b);
       if (key.startsWith("plan")) return planner.click(key, b);
       switch (key) {
         case "close": return leave(close);
